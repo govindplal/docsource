@@ -1,0 +1,64 @@
+# docsource
+
+Everything I save on X and Instagram, in one private site. Videos stay videos, images stay images, text stays text. When a reel or a screenshot is only there for the information in it, Gemini turns it into readable text instead, and I can flip any post back
+
+## How it works
+
+```
+ X bookmarks ─┐  collector script, or            ┌──────────── GitHub Actions (hourly) ────────────┐
+              ├─ Instagram export, or pasted ──▶ │ R2 inbox → fetch post → store media in R2       │
+ IG saves ────┘  links, via Add on the site      │ → Gemini: show as media or as text? → index     │
+                                                 └───────────────────────────┬─────────────────────┘
+                                                                             ▼
+                                         Cloudflare Pages site (password) ◀── R2 (private bucket)
+```
+
+- **Fetching** runs on GitHub's machines, logged out. X posts come through the public FxTwitter API, Instagram posts through yt-dlp's Instagram client. Only public posts can be fetched
+- **Storage** is a private Cloudflare R2 bucket: media, the index and your choices. Nothing personal goes in this repo, so it can stay public
+- **Gemini** watches each video and reads each image, then writes a title, summary, the spoken words, the on-screen text, links and tags, and decides `media` or `content`. Every post is searchable by all of that
+- **The site** is plain HTML/CSS/JS in `site/` with Cloudflare Pages Functions in `functions/` for the password gate, the API and streaming media from R2
+
+## One-time setup
+
+You need a Cloudflare account, a Gemini API key and this repo
+
+1. **R2 bucket**: In Cloudflare, open R2 Object Storage and create a bucket named `docsource` (R2 asks for a payment method even on the free tier: 10 GB storage, no download fees)
+2. **R2 key**: In R2, Manage API tokens → Create API token → Object Read & Write, limited to the `docsource` bucket. Keep the Access Key ID, Secret Access Key and your Account ID (shown on the R2 overview)
+3. **Gemini key**: Create one at aistudio.google.com
+4. **GitHub secrets**: In this repo, Settings → Secrets and variables → Actions, add `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `GEMINI_API_KEY`
+5. **The site**: In Cloudflare, Workers & Pages → Create → Pages → connect this repo. No build command, output directory `site`. `wrangler.toml` binds the bucket. Then in the project's Settings → Variables and secrets add a secret `SITE_PASSWORD`, and redeploy
+6. **Optional, instant syncs**: Make a fine-grained GitHub token for this repo with Actions: read and write, and add it to the Pages project as secret `GITHUB_TOKEN` plus `GITHUB_REPO` = `govindplal/docsource`. Adding links on the site then starts a sync right away instead of within the hour
+
+## Getting your saves in
+
+Open the site, press **Add**, and paste links or upload a file. Any of these work:
+
+- **X bookmarks:** X's own data archive leaves bookmarks out. On a laptop, open x.com/i/bookmarks, open the console (F12), paste [`tools/collect-x-bookmarks.js`](tools/collect-x-bookmarks.js) and press Enter. It scrolls through everything and downloads a list of links
+- **Instagram saves:** Accounts Center → Your information and permissions → Export your information → Create export → Export to device → Customize information, tick only Saved, format JSON. Upload the zip as it is. Or use [`tools/collect-instagram-saved.js`](tools/collect-instagram-saved.js) on instagram.com/&lt;you&gt;/saved/all-posts/ the same way as the X one
+- **New saves later:** paste the post link into Add, from your phone too
+
+Each sync fetches up to 200 posts, so a big first import takes a few hourly runs. Posts that can't be fetched (deleted, private) show up as a note with a link to the original after 5 tries
+
+## Showing as media or text
+
+Gemini's choice is the default. Open a post and use **Show as Media / Text** to override it; your choice is kept in R2 and survives future syncs. Media is always kept, so switching back costs nothing
+
+## Running it locally
+
+```sh
+pip install -r requirements.txt          # plus ffmpeg on your PATH
+export LOCAL_STORE=./store               # a folder instead of R2
+python -m pipeline add links.txt         # or paste links as arguments
+python -m pipeline sync                  # GEMINI_API_KEY optional
+python -m pipeline serve                 # preview on http://localhost:8787
+python -m pipeline smoke                 # check the fetchers still work
+```
+
+Settings can also go in a `.env` file (see `pipeline/config.py`), for example `IG_DELAY`, `MAX_ITEMS_PER_RUN` or `GEMINI_MODEL`
+
+## When things break
+
+- **Instagram stops answering** ("rate-limit" or "login required" in the sync log): Instagram is refusing logged-out requests from GitHub's machines for now. Remaining Instagram posts wait for the next run. If it keeps happening, run `python -m pipeline sync` on your own machine with the R2 settings in `.env`
+- **yt-dlp falls behind Instagram changes:** each run installs the newest yt-dlp, and the `check` workflow tests the fetchers on every push
+- **Hourly runs stop:** GitHub pauses scheduled workflows in public repos after 60 days without commits. Re-enable it in the Actions tab, or set up the instant syncs above
+- **Gemini limits:** on the free tier a large import may be sorted over a few days. Posts are saved straight away and show as media until Gemini gets to them

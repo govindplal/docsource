@@ -1,0 +1,58 @@
+name: sync
+
+# Reads new links from the R2 inbox, fetches the posts, stores media in R2 and asks Gemini
+# how to show each one. Runs hourly, when you press "Run workflow", and right after you add
+# links on the site (if the site has a GITHUB_TOKEN).
+on:
+  schedule:
+    - cron: "17 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: sync
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ vars.R2_BUCKET || 'docsource' }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.8-flash' }}
+    steps:
+      - name: Check setup
+        id: setup
+        run: |
+          if [ -z "$R2_ACCOUNT_ID" ] || [ -z "$R2_ACCESS_KEY_ID" ] || [ -z "$R2_SECRET_ACCESS_KEY" ]; then
+            echo "::notice::R2 secrets aren't set yet, so there's nothing to sync. See the README."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+          [ -z "$GEMINI_API_KEY" ] && echo "::warning::GEMINI_API_KEY isn't set: posts are saved, AI sorting waits until it is." || true
+
+      - uses: actions/checkout@v6
+        if: steps.setup.outputs.ready == 'true'
+
+      - uses: actions/setup-python@v6
+        if: steps.setup.outputs.ready == 'true'
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install
+        if: steps.setup.outputs.ready == 'true'
+        run: |
+          command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+          pip install -U -r requirements.txt
+
+      - name: Sync
+        if: steps.setup.outputs.ready == 'true'
+        run: python -m pipeline sync

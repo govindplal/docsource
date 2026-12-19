@@ -1,0 +1,118 @@
+"""Local preview of the site: serves site/ plus the same /api and /media routes the
+Cloudflare Pages Functions provide, backed by LOCAL_STORE. No password locally."""
+from __future__ import annotations
+
+import json
+import mimetypes
+import re
+import time
+from email.parser import BytesParser
+from email.policy import default as email_policy
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+
+from .store import open_store
+
+SITE = Path(__file__).resolve().parent.parent / "site"
+
+
+def meta(store) -> dict:
+    state = store.get_json("data/state.json", {})
+    return {
+        "overrides": store.get_json("data/overrides.json", {}),
+        "status": {
+            "last_run": state.get("last_run"),
+            "queue": len(store.get_json("data/queue.json", [])),
+            "inbox": len([k for k in store.list("inbox/") if not k.startswith("inbox/done/")]),
+        },
+    }
+
+
+class Handler(BaseHTTPRequestHandler):
+    store = None
+
+    def log_message(self, fmt, *args):
+        pass
+
+    def _send(self, code, body: bytes, ctype="application/json", extra=None):
+        self.send_response(code)
+        self.send_header("Content-Type", ctype)
+        self.send_header("Content-Length", str(len(body)))
+        for k, v in (extra or {}).items():
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def _json(self, obj, code=200):
+        self._send(code, json.dumps(obj).encode())
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        if path == "/api/items":
+            data = self.store.get_bytes("data/index.json") or b'{"items":[]}'
+            return self._send(200, data)
+        if path == "/api/meta":
+            return self._json(meta(self.store))
+        if path.startswith("/media/"):
+            return self._media(path[1:])
+        file = (SITE / (path.lstrip("/") or "index.html")).resolve()
+        if SITE in file.parents and file.is_file():
+            ctype = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
+            return self._send(200, file.read_bytes(), ctype, {"Cache-Control": "no-store"})
+        return self._send(200, (SITE / "index.html").read_bytes(), "text/html")
+
+    def _media(self, key):
+        data = self.store.get_bytes(key)
+        if data is None:
+            return self._send(404, b"not found", "text/plain")
+        ctype = mimetypes.guess_type(key)[0] or "application/octet-stream"
+        rng = self.headers.get("Range")
+        m = re.match(r"bytes=(\d*)-(\d*)", rng or "")
+        if m:
+            start = int(m.group(1)) if m.group(1) else len(data) - int(m.group(2))
+            end = int(m.group(2)) if m.group(1) and m.group(2) else len(data) - 1
+            end = min(end, len(data) - 1)
+            return self._send(206, data[start:end + 1], ctype, {
+                "Content-Range": f"bytes {start}-{end}/{len(data)}", "Accept-Ranges": "bytes"})
+        return self._send(200, data, ctype, {"Accept-Ranges": "bytes"})
+
+    def do_POST(self):
+        path = self.path.split("?")[0]
+        length = int(self.headers.get("Content-Length") or 0)
+        if path == "/api/override":
+            body = json.loads(self.rfile.read(length) or b"{}")
+            overrides = self.store.get_json("data/overrides.json", {})
+            if body.get("display") in ("media", "content"):
+                overrides[body["id"]] = body["display"]
+            else:
+                overrides.pop(body.get("id"), None)
+            self.store.put_json("data/overrides.json", overrides)
+            return self._json({"ok": True, "overrides": overrides})
+        if path == "/api/add":
+            raw = self.rfile.read(length)
+            msg = BytesParser(policy=email_policy).parsebytes(
+                f"Content-Type: {self.headers.get('Content-Type')}\r\n\r\n".encode() + raw)
+            stamp = time.strftime("%Y%m%d-%H%M%S")
+            added = []
+            for part in msg.iter_parts() if msg.is_multipart() else []:
+                name, filename = part.get_param("name", header="content-disposition"), part.get_filename()
+                payload = part.get_payload(decode=True) or b""
+                if name == "links" and payload.strip():
+                    self.store.put_bytes(f"inbox/{stamp}-links.txt", payload)
+                    added.append("links.txt")
+                elif name == "file" and filename and payload:
+                    safe = re.sub(r"[^A-Za-z0-9._-]", "_", filename)[-80:]
+                    self.store.put_bytes(f"inbox/{stamp}-{safe}", payload)
+                    added.append(safe)
+            return self._json({"ok": bool(added), "added": added, "dispatched": False})
+        return self._send(404, b"{}")
+
+
+def serve(port: int = 8787) -> None:
+    Handler.store = open_store()
+    print(f"docsource preview on http://localhost:{port}")
+    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()

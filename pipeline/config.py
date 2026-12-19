@@ -1,0 +1,44 @@
+"""Settings, all read from environment variables (GitHub secrets in Actions, a .env file locally)."""
+import os
+from pathlib import Path
+
+
+def _load_dotenv() -> None:
+    env_file = Path(__file__).resolve().parent.parent / ".env"
+    if not env_file.exists():
+        return
+    for line in env_file.read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+_load_dotenv()
+
+
+def env(name: str, default: str | None = None) -> str | None:
+    value = os.environ.get(name)
+    return value if value not in (None, "") else default
+
+
+GEMINI_API_KEY = env("GEMINI_API_KEY")
+GEMINI_MODEL = env("GEMINI_MODEL", "gemini-3.8-flash")
+
+R2_ACCOUNT_ID = env("R2_ACCOUNT_ID")
+R2_ACCESS_KEY_ID = env("R2_ACCESS_KEY_ID")
+R2_SECRET_ACCESS_KEY = env("R2_SECRET_ACCESS_KEY")
+R2_BUCKET = env("R2_BUCKET", "docsource")
+
+# Point this at a folder to run everything without R2 (local testing)
+LOCAL_STORE = env("LOCAL_STORE")
+
+MAX_ITEMS_PER_RUN = int(env("MAX_ITEMS_PER_RUN", "200"))
+MAX_ANALYSES_PER_RUN = int(env("MAX_ANALYSES_PER_RUN", "200"))
+# Seconds to wait between Instagram requests, to stay under its anonymous rate limit
+IG_DELAY = float(env("IG_DELAY", "4"))
+# Give up on a post after this many failed attempts (across runs)
+MAX_ATTEMPTS = int(env("MAX_ATTEMPTS", "5"))
+# Longest video side kept, in pixels (720p reels are 720x1280)
+MAX_VIDEO_SIDE = int(env("MAX_VIDEO_SIDE", "1280"))

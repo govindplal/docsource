@@ -1,0 +1,14 @@
+# Cloudflare Pages project for docsource. The site is plain files in site/,
+# the password gate and API live in functions/, and media comes from R2.
+name = "docsource"
+pages_build_output_dir = "site"
+compatibility_date = "2026-12-01"
+
+[[r2_buckets]]
+binding = "MEDIA"
+bucket_name = "docsource"
+
+# Secrets go in the dashboard (Settings → Variables and secrets), not here:
+#   SITE_PASSWORD   the password for the site (required)
+#   GITHUB_TOKEN    optional, starts a sync as soon as you add links
+#   GITHUB_REPO     optional, e.g. govindplal/docsource

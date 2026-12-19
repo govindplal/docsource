@@ -1,0 +1,21 @@
+// Your "show as" choices plus the sync status line.
+
+async function readJSON(bucket, key, fallback) {
+  const obj = await bucket.get(key);
+  if (!obj) return fallback;
+  try { return await obj.json(); } catch { return fallback; }
+}
+
+export async function onRequestGet({ env }) {
+  const [overrides, state, queue, inbox] = await Promise.all([
+    readJSON(env.MEDIA, "data/overrides.json", {}),
+    readJSON(env.MEDIA, "data/state.json", {}),
+    readJSON(env.MEDIA, "data/queue.json", []),
+    env.MEDIA.list({ prefix: "inbox/", limit: 100 }),
+  ]);
+  const waitingFiles = inbox.objects.filter((o) => !o.key.startsWith("inbox/done/")).length;
+  return Response.json(
+    { overrides, status: { last_run: state.last_run || null, queue: queue.length, inbox: waitingFiles } },
+    { headers: { "cache-control": "no-store" } },
+  );
+}
