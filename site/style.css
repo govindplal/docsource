@@ -141,6 +141,8 @@ main { padding: 18px clamp(14px, 3vw, 36px) 64px; }
   background: var(--pencil); border-radius: 0 0 2px 2px;
 }
 .from { color: var(--pencil); font-weight: 600; flex: none; }
+.clip .meta { flex-wrap: wrap; row-gap: 2px; }
+.clip .meta .from { order: 3; flex-basis: 100%; }
 .clip.quoteish .q { margin-top: 10px; padding-left: 10px; border-left: 2px solid var(--rule); color: var(--muted); font-size: 14.5px; -webkit-line-clamp: 4; }
 
 .gone { border: 1px dashed var(--rule); border-radius: var(--r-paper); padding: 14px 16px; color: var(--muted); font-size: 14px; }
