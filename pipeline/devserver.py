@@ -22,6 +22,7 @@ def meta(store) -> dict:
         "overrides": store.get_json("data/overrides.json", {}),
         "status": {
             "last_run": state.get("last_run"),
+            "running": state.get("running"),
             "queue": len(store.get_json("data/queue.json", [])),
             "inbox": len([k for k in store.list("inbox/") if not k.startswith("inbox/done/")]),
         },

@@ -6,6 +6,7 @@ searchable whichever way it's shown.
 from __future__ import annotations
 
 import json
+import threading
 import time
 from pathlib import Path
 
@@ -74,19 +75,27 @@ SCHEMA = {
                          "on_screen_text", "links", "tags", "kind"],
 }
 
-_client = None
+_client = None  # set by tests to point every thread at one client
+_local = threading.local()
+_paused_until = [0.0]
+PAUSE_SECONDS = 120
 
 
 def enabled() -> bool:
     return bool(config.GEMINI_API_KEY)
 
 
+def paused() -> bool:
+    return time.time() < _paused_until[0]
+
+
 def _get_client():
-    global _client
-    if _client is None:
+    if _client is not None:
+        return _client
+    if getattr(_local, "client", None) is None:
         from google import genai
-        _client = genai.Client(api_key=config.GEMINI_API_KEY)
-    return _client
+        _local.client = genai.Client(api_key=config.GEMINI_API_KEY)
+    return _local.client
 
 
 def _upload(path: Path, mime: str):
@@ -144,8 +153,10 @@ def analyze(item: dict, files: list[tuple[Path, str]], workdir: Path) -> dict:
         response_mime_type="application/json", response_schema=SCHEMA, temperature=0.2,
     )
 
-    delay = 20
-    for attempt in range(5):
+    if paused():
+        raise RateLimited("Gemini is paused after a rate limit")
+    delay = 10
+    for attempt in range(4):
         try:
             resp = _get_client().models.generate_content(
                 model=config.GEMINI_MODEL, contents=contents, config=cfg)
@@ -153,12 +164,18 @@ def analyze(item: dict, files: list[tuple[Path, str]], workdir: Path) -> dict:
             result["model"] = config.GEMINI_MODEL
             return result
         except errors.APIError as e:
-            if getattr(e, "code", None) in (429, 500, 503, 504) and attempt < 4:
+            code = getattr(e, "code", None)
+            if code == 429:
+                if attempt == 0:
+                    time.sleep(15)
+                    continue
+                # Stop everyone asking for a while; skipped posts are analysed later
+                _paused_until[0] = time.time() + PAUSE_SECONDS
+                raise RateLimited(str(e)[:200]) from None
+            if code in (500, 502, 503, 504) and attempt < 3:
                 time.sleep(delay)
                 delay *= 2
                 continue
-            if getattr(e, "code", None) == 429:
-                raise RateLimited(str(e)) from None
             raise
         except json.JSONDecodeError:
             if attempt < 2:

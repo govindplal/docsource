@@ -5,6 +5,7 @@ import shutil
 import tempfile
 import time
 import traceback
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 
 from . import analyze, config, instagram, media as mediautil, x
@@ -73,7 +74,7 @@ def _run_ai(item: dict, files: list[tuple[Path, str]], workdir: Path) -> None:
     if not files:
         item["ai"], item["needs_ai"] = None, False
         return
-    if not analyze.enabled():
+    if not analyze.enabled() or analyze.paused():
         item["needs_ai"] = True
         return
     try:
@@ -81,8 +82,7 @@ def _run_ai(item: dict, files: list[tuple[Path, str]], workdir: Path) -> None:
         item["needs_ai"] = False
         item.pop("ai_error", None)
     except analyze.RateLimited:
-        item["needs_ai"] = True
-        raise
+        item["needs_ai"] = True  # analysed in the catch-up pass or a later run
     except Exception as e:  # keep the post even if Gemini fails on it
         item["needs_ai"] = True
         item["ai_error"] = str(e)[:300]
@@ -99,10 +99,7 @@ def process_link(store: Store, link: Link, workdir: Path) -> dict:
     except mediautil.MediaError as e:
         raise FetchError(f"media download failed: {e}") from None
     item["ai"] = None
-    try:
-        _run_ai(item, files, workdir)
-    except analyze.RateLimited:
-        pass  # caught up in a later run
+    _run_ai(item, files, workdir)
     return item
 
 
@@ -119,6 +116,23 @@ def _reanalyze(store: Store, item: dict, workdir: Path) -> None:
     _run_ai(item, files, workdir)
 
 
+def _fetch_one(store: Store, link: Link) -> dict:
+    workdir = Path(tempfile.mkdtemp(prefix="ds-"))
+    try:
+        return process_link(store, link, workdir)
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
+def _analyse_one(store: Store, item: dict) -> dict:
+    workdir = Path(tempfile.mkdtemp(prefix="ds-ai-"))
+    try:
+        _reanalyze(store, item, workdir)
+        return item
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
 def sync() -> dict:
     store = open_store()
     index = store.get_json("data/index.json", {"items": []})
@@ -127,15 +141,21 @@ def sync() -> dict:
     state = store.get_json("data/state.json", {"failures": {}})
     failures: dict = state.setdefault("failures", {})
     started = time.time()
+    deadline = started + config.RUN_MINUTES * 60
+    counts = {"done": 0, "failed": 0, "analysed": 0, "added": 0}
 
-    def save():
+    def save(running: bool = True):
         ordered = sorted(items.values(), key=lambda it: it.get("saved_at") or 0, reverse=True)
         store.put_json("data/index.json", {"generated_at": int(time.time()), "items": ordered})
         store.put_json("data/queue.json", [l.to_dict() for l in queue])
+        state["running"] = {
+            "since": int(started), "fetched": counts["done"], "failed": counts["failed"],
+            "analysed": counts["analysed"], "queue": len(queue), "updated_at": int(time.time()),
+        } if running else None
+        store.put_json("data/state.json", state)
 
     # 1. New files in the inbox
     queued = {l.key for l in queue}
-    added = 0
     for key in store.list("inbox/"):
         if key.startswith("inbox/done/"):
             continue
@@ -146,90 +166,131 @@ def sync() -> dict:
         ]
         queue.extend(fresh)
         queued.update(l.key for l in fresh)
-        added += len(fresh)
+        counts["added"] += len(fresh)
         store.move(key, "inbox/done/" + key[len("inbox/"):])
         log(f"inbox: {key} → {len(found)} links, {len(fresh)} new")
     save()
 
-    # 2. Fetch queued posts
-    done = failed = 0
+    # 2. Fetch queued posts, several at a time
     ig_blocked = False
-    for link in list(queue):
-        if done + failed >= config.MAX_ITEMS_PER_RUN:
-            break
-        if link.platform == "ig" and ig_blocked:
-            continue
-        workdir = Path(tempfile.mkdtemp(prefix="ds-"))
-        try:
-            item = process_link(store, link, workdir)
+    todo = iter(list(queue))
+    inflight: dict = {}
+    last_save = time.time()
+
+    def finish(link: Link, item: dict | None, error: Exception | None) -> None:
+        nonlocal ig_blocked
+        if item is not None:
             items[link.key] = item
             queue.remove(link)
             failures.pop(link.key, None)
-            done += 1
+            counts["done"] += 1
             ai = item.get("ai") or {}
             log(f"ok   {link.key}  {len(item.get('media') or [])} media  "
-                f"{ai.get('display', 'text' if not item.get('media') else 'pending AI')}")
-        except Exception as e:
-            failed += 1
-            permanent = isinstance(e, FetchError) and e.permanent
-            f = failures.setdefault(link.key, {"count": 0})
-            f.update(count=f["count"] + 1, error=str(e)[:300], last_try=int(time.time()))
-            log(f"fail {link.key}  attempt {f['count']}: {str(e)[:160]}")
-            if not isinstance(e, FetchError):
-                traceback.print_exc()
-            if permanent or f["count"] >= config.MAX_ATTEMPTS:
-                items[link.key] = {
-                    "id": link.key, "platform": link.platform, "url": link.url,
-                    "saved_at": link.saved_at, "status": "unavailable", "error": str(e)[:300],
-                    "media": [], "text": "",
-                }
-                queue.remove(link)
-            low = str(e).lower()
-            if link.platform == "ig" and not permanent and ("rate-limit" in low or "login" in low):
-                ig_blocked = True
+                f"{ai.get('display', 'text' if not item.get('media') else 'waiting for AI')}")
+            return
+        counts["failed"] += 1
+        permanent = isinstance(error, FetchError) and error.permanent
+        f = failures.setdefault(link.key, {"count": 0})
+        f.update(count=f["count"] + 1, error=str(error)[:300], last_try=int(time.time()))
+        log(f"fail {link.key}  attempt {f['count']}: {str(error)[:160]}")
+        if not isinstance(error, FetchError):
+            traceback.print_exception(error)
+        if permanent or f["count"] >= config.MAX_ATTEMPTS:
+            items[link.key] = {
+                "id": link.key, "platform": link.platform, "url": link.url,
+                "saved_at": link.saved_at, "status": "unavailable", "error": str(error)[:300],
+                "media": [], "text": "",
+            }
+            queue.remove(link)
+        low = str(error).lower()
+        if link.platform == "ig" and not permanent and ("rate-limit" in low or "login" in low):
+            if not ig_blocked:
                 log("Instagram is refusing anonymous requests from this machine; "
                     "remaining Instagram posts wait for the next run")
-        finally:
-            shutil.rmtree(workdir, ignore_errors=True)
-        if link.platform == "ig":
-            time.sleep(config.IG_DELAY)
-        if (done + failed) % 10 == 0:
-            save()
+            ig_blocked = True
+
+    with ThreadPoolExecutor(max_workers=config.WORKERS) as pool:
+        def submit_next() -> None:
+            if time.time() > deadline or counts["done"] + counts["failed"] + len(inflight) >= config.MAX_ITEMS_PER_RUN:
+                return
+            for link in todo:
+                if link.platform == "ig" and ig_blocked:
+                    continue
+                inflight[pool.submit(_fetch_one, store, link)] = link
+                return
+
+        for _ in range(config.WORKERS * 2):
+            submit_next()
+        while inflight:
+            finished, _ = wait(list(inflight), return_when=FIRST_COMPLETED)
+            for fut in finished:
+                link = inflight.pop(fut)
+                try:
+                    finish(link, fut.result(), None)
+                except Exception as e:
+                    finish(link, None, e)
+                submit_next()
+            if time.time() - last_save > 45:
+                save()
+                last_save = time.time()
     save()
 
-    # 3. Catch up on Gemini for posts fetched while it was unavailable or rate limited
-    analysed = 0
-    if analyze.enabled():
-        for item in list(items.values()):
-            if analysed >= config.MAX_ANALYSES_PER_RUN or not item.get("needs_ai"):
-                continue
-            workdir = Path(tempfile.mkdtemp(prefix="ds-ai-"))
-            try:
-                _reanalyze(store, item, workdir)
-                analysed += 1
-                log(f"ai   {item['id']}  {(item.get('ai') or {}).get('display', 'failed')}")
-            except analyze.RateLimited:
-                log("Gemini rate limit reached; the rest are analysed next run")
-                break
-            finally:
-                shutil.rmtree(workdir, ignore_errors=True)
-            if analysed % 10 == 0:
-                save()
-        save()
+    # 3. Catch up on Gemini for posts fetched while it was paused or failing
+    if analyze.enabled() and time.time() < deadline:
+        waiting = [it for it in items.values() if it.get("needs_ai")][: config.MAX_ANALYSES_PER_RUN]
+        if waiting:
+            log(f"catching up on AI for {len(waiting)} posts")
+        with ThreadPoolExecutor(max_workers=config.WORKERS) as pool:
+            pending = iter(waiting)
+            inflight = {}
+
+            def submit_ai() -> None:
+                if time.time() > deadline:
+                    return
+                for it in pending:
+                    if analyze.paused():
+                        # wait out the pause rather than skipping everything
+                        time.sleep(max(0.0, analyze._paused_until[0] - time.time()))
+                    inflight[pool.submit(_analyse_one, store, it)] = it
+                    return
+
+            for _ in range(config.WORKERS):
+                submit_ai()
+            rate_limited_in_row = 0
+            while inflight:
+                finished, _ = wait(list(inflight), return_when=FIRST_COMPLETED)
+                for fut in finished:
+                    it = inflight.pop(fut)
+                    try:
+                        fut.result()
+                    except Exception as e:
+                        it["ai_error"] = str(e)[:300]
+                    if it.get("needs_ai"):
+                        rate_limited_in_row += 1
+                    else:
+                        rate_limited_in_row = 0
+                        counts["analysed"] += 1
+                        log(f"ai   {it['id']}  {(it.get('ai') or {}).get('display')}")
+                    # Many refusals in a row: Gemini's daily limit, so leave the rest for tomorrow
+                    if rate_limited_in_row < 20:
+                        submit_ai()
+                if time.time() - last_save > 45:
+                    save()
+                    last_save = time.time()
 
     summary = {
         "finished_at": int(time.time()),
         "seconds": int(time.time() - started),
-        "new_links": added,
-        "fetched": done,
-        "failed": failed,
-        "analysed": analysed,
+        "new_links": counts["added"],
+        "fetched": counts["done"],
+        "failed": counts["failed"],
+        "analysed": counts["analysed"],
         "queue": len(queue),
         "waiting_for_ai": sum(1 for it in items.values() if it.get("needs_ai")),
         "total": len(items),
         "instagram_blocked": ig_blocked,
     }
     state["last_run"] = summary
-    store.put_json("data/state.json", state)
+    save(running=False)
     log(f"done: {summary}")
     return summary

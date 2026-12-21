@@ -14,19 +14,34 @@ window.addEventListener("message", (e) => {
   tell({ type: "found", kind: String(e.data.kind), ids: e.data.ids.map(String).slice(0, 500) });
 });
 
-const onListPage = () =>
-  (isX && location.pathname.startsWith("/i/bookmarks")) ||
-  (isIG && /^\/[^/]+\/saved(\/|$)/.test(location.pathname));
+// X moved bookmarks to /i/history, which also has a Likes tab: only read while Bookmarks is chosen
+function xBookmarksShown() {
+  if (location.pathname.startsWith("/i/bookmarks")) return true;
+  if (!location.pathname.startsWith("/i/history")) return false;
+  const tabs = [...document.querySelectorAll('[role="tab"]')];
+  if (!tabs.length) return false;
+  return tabs.some((t) => /bookmark/i.test(t.textContent) && t.getAttribute("aria-selected") === "true");
+}
+
+const onListPage = () => (isX && xBookmarksShown()) || (isIG && /^\/[^/]+\/saved(\/|$)/.test(location.pathname));
+
+// The post's own link: the first link of the form /user/status/123 (photo and analytics
+// links have more after the number, and quoted posts come after it)
+function xPostId(article) {
+  const own = [...article.querySelectorAll('a[href*="/status/"]')]
+    .find((a) => /^\/[^/]+\/status\/\d+\/?$/.test(a.getAttribute("href") || ""));
+  const href = own?.getAttribute("href")
+    || article.querySelector('a[href*="/status/"] time')?.closest("a")?.getAttribute("href") || "";
+  return href.match(/\/status\/(\d+)/)?.[1] || null;
+}
 
 function scan() {
   if (!onListPage()) return 0;
   const ids = [];
   if (isX) {
     for (const article of document.querySelectorAll("article")) {
-      // the first timestamp link in a post is the post itself; later ones are quoted posts
-      const href = article.querySelector('a[href*="/status/"] time')?.closest("a")?.getAttribute("href") || "";
-      const m = href.match(/\/status\/(\d+)/);
-      if (m) ids.push(m[1]);
+      const id = xPostId(article);
+      if (id) ids.push(id);
     }
     if (ids.length) tell({ type: "found", kind: "x-page", ids });
   } else {
@@ -64,9 +79,8 @@ async function importAll() {
     const ids = [];
     if (isX) {
       document.querySelectorAll("article").forEach((article) => {
-        const href = article.querySelector('a[href*="/status/"] time')?.closest("a")?.getAttribute("href") || "";
-        const m = href.match(/\/status\/(\d+)/);
-        if (m) ids.push(m[1]);
+        const id = xPostId(article);
+        if (id) ids.push(id);
       });
     } else {
       document.querySelectorAll('main a[href*="/p/"], main a[href*="/reel/"]').forEach((a) => {
@@ -78,7 +92,7 @@ async function importAll() {
     if (ids.length) tell({ type: "found", kind: isX ? "x-page" : "ig-page", ids });
     tell({ type: "import-progress", platform: isX ? "x" : "ig", count: seen.size });
     window.scrollBy(0, Math.round(window.innerHeight * 0.85));
-    await sleep(isX ? 1400 : 1800);
+    await sleep(isX ? 1200 : 1800);
     const atBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 80;
     idle = seen.size > before ? 0 : idle + (atBottom ? 1 : 0.34);
   }
@@ -89,3 +103,16 @@ async function importAll() {
 chrome.runtime.onMessage.addListener((msg) => {
   if (msg?.type === "import" && onListPage()) importAll();
 });
+
+// When you press Bookmark on a post anywhere on X, send that post straight away
+if (isX) {
+  document.addEventListener("click", (e) => {
+    const button = e.target.closest?.('button, [role="button"]');
+    const label = button?.getAttribute("aria-label") || button?.getAttribute("data-testid") || "";
+    if (!/bookmark/i.test(label) || /remove|bookmarked|undo/i.test(label)) return;
+    const article = button.closest("article");
+    let id = article && xPostId(article);
+    if (!id) id = location.pathname.match(/^\/[^/]+\/status\/(\d+)/)?.[1] || null;
+    if (id) tell({ type: "found", kind: "x-save", ids: [id] });
+  }, true);
+}

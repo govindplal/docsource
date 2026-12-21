@@ -37,7 +37,7 @@ Open the site, press **Add**, and paste links or upload a file. Any of these wor
 - **Instagram saves:** Accounts Center → Your information and permissions → Export your information → Create export → Export to device → Customize information, tick only Saved, format JSON. Upload the zip as it is. Or use [`tools/collect-instagram-saved.js`](tools/collect-instagram-saved.js) on instagram.com/&lt;you&gt;/saved/all-posts/ the same way as the X one
 - **New saves later:** paste the post link into Add, from your phone too
 
-Each sync fetches up to 200 posts, so a big first import takes a few hourly runs. Posts that can't be fetched (deleted, private) show up as a note with a link to the original after 5 tries
+A sync works on four posts at a time for up to about five and a half hours, so even a big first import is done in one or two runs. Instagram requests still go one at a time, a few seconds apart. Posts that can't be fetched (deleted, private) show up as a note with a link to the original after 5 tries
 
 ## The Chrome extension (automatic syncing)
 

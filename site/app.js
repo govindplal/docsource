@@ -150,19 +150,30 @@ async function load() {
 async function refreshMeta() {
   try {
     const meta = await getJSON("/api/meta");
+    const wasRunning = !!state.status?.running;
     state.status = meta.status || {};
     renderStatus();
+    // While a sync runs (or just after one), pull in new posts unless a post is open
+    if ((state.status.running || wasRunning) && !$("#detail").open && !state.q && window.scrollY < 400) {
+      const index = await getJSON("/api/items");
+      if ((index.items || []).length !== state.items.length) {
+        state.items = index.items || [];
+        apply();
+      }
+    }
   } catch { /* status is optional */ }
 }
 
 function renderStatus() {
   const s = state.status || {};
   const parts = [];
-  parts.push(s.last_run ? `Last synced ${ago(s.last_run.finished_at)}` : "Not synced yet");
+  const live = s.running && Date.now() / 1000 - (s.running.updated_at || 0) < 600 ? s.running : null;
+  if (live) parts.push(`Syncing now: ${live.fetched} saved in this run`);
+  else parts.push(s.last_run ? `Last synced ${ago(s.last_run.finished_at)}` : "Not synced yet");
   const waiting = (s.queue || 0) + (s.inbox ? 1 : 0);
   if (s.queue) parts.push(`${s.queue} waiting to be fetched`);
   else if (s.inbox) parts.push("new links waiting");
-  if (s.last_run?.waiting_for_ai) parts.push(`${s.last_run.waiting_for_ai} waiting for AI`);
+  if (!live && s.last_run?.waiting_for_ai) parts.push(`${s.last_run.waiting_for_ai} waiting for AI`);
   $("#status").textContent = parts.join(", ");
   return waiting;
 }
@@ -514,4 +525,4 @@ new IntersectionObserver((entries) => {
 if (window.innerWidth < 720) $("#q").placeholder = "Search";
 lastCols = columnCount();
 load();
-setInterval(refreshMeta, 60_000);
+setInterval(refreshMeta, 30_000);

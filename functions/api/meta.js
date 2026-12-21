@@ -15,7 +15,7 @@ export async function onRequestGet({ env }) {
   ]);
   const waitingFiles = inbox.objects.filter((o) => !o.key.startsWith("inbox/done/")).length;
   return Response.json(
-    { overrides, status: { last_run: state.last_run || null, queue: queue.length, inbox: waitingFiles } },
+    { overrides, status: { last_run: state.last_run || null, running: state.running || null, queue: queue.length, inbox: waitingFiles } },
     { headers: { "cache-control": "no-store" } },
   );
 }

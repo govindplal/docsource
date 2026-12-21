@@ -7,29 +7,44 @@ from __future__ import annotations
 
 import re
 
+import threading
+import time
+
 from yt_dlp import YoutubeDL
 from yt_dlp.extractor.instagram import InstagramIE
 from yt_dlp.utils import ExtractorError
 
+from . import config
 from .errors import FetchError
 
 
 class _RawInstagram(InstagramIE):
-    raw: dict | None = None
+    """Keeps the raw post data yt-dlp fetched, per thread."""
 
     def _extract_product(self, product_info, *args, **kwargs):
-        _RawInstagram.raw = product_info
+        _local.raw = product_info
         return super()._extract_product(product_info, *args, **kwargs)
 
 
-_ydl = None
+_local = threading.local()
+_gate = threading.Lock()
+_last_request = [0.0]
 
 
 def _client() -> _RawInstagram:
-    global _ydl
-    if _ydl is None:
-        _ydl = YoutubeDL({"quiet": True, "no_warnings": True, "socket_timeout": 30})
-    return _RawInstagram(_ydl)
+    if getattr(_local, "client", None) is None:
+        ydl = YoutubeDL({"quiet": True, "no_warnings": True, "socket_timeout": 30})
+        _local.client = _RawInstagram(ydl)
+    return _local.client
+
+
+def _wait_turn() -> None:
+    """One Instagram request at a time across all workers, IG_DELAY seconds apart."""
+    with _gate:
+        wait = _last_request[0] + config.IG_DELAY - time.time()
+        if wait > 0:
+            time.sleep(wait)
+        _last_request[0] = time.time()
 
 
 def _best_image(node: dict) -> str | None:
@@ -68,11 +83,12 @@ def _media_of(node: dict) -> dict | None:
 
 def fetch(code: str) -> dict:
     url = f"https://www.instagram.com/p/{code}/"
-    _RawInstagram.raw = None
+    _local.raw = None
+    _wait_turn()
     try:
         _client().extract(url)
     except ExtractorError as e:
-        if _RawInstagram.raw is None:
+        if _local.raw is None:
             msg = re.sub(r"^\[[^\]]*\]\s*[\w-]+:\s*", "", str(e).replace("\n", " "))
             msg = re.sub(r"\s*(If it is not, then|Use --cookies|See\s+https).*$", "", msg)
             if "empty media response" in msg:
@@ -83,7 +99,7 @@ def fetch(code: str) -> dict:
                 "restricted", "page not found", "deleted",
             )) and "rate-limit" not in low and "refusing for now" not in low
             raise FetchError(msg[:300], permanent=permanent) from None
-    raw = _RawInstagram.raw
+    raw = _local.raw
     if not raw:
         raise FetchError("Instagram returned no post data")
 
