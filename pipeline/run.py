@@ -175,6 +175,32 @@ def merge_browser_results(store: Store, items: dict[str, dict]) -> tuple[list[st
     return keys, applied
 
 
+def update_not_saved(store: Store, items: dict[str, dict]) -> int:
+    """Posts that aren't on the extension's latest full saved list (liked, never saved, or unsaved
+    since) are listed in data/not_saved.json, and the site hides them. Nothing is deleted.
+    A list much shorter than the library is treated as incomplete and ignored."""
+    hidden: list[str] = []
+    # Instagram only for now: X's bookmark list loads less reliably, and X likes aren't collected
+    for platform in ("ig",):
+        saved = store.get_json(f"data/saved_list_{platform}.json", None)
+        if not saved or not saved.get("ids"):
+            continue
+        ids, at = set(saved["ids"]), saved.get("at") or 0
+        prefix = platform + ":"
+        library = [it for it in items.values() if it["id"].startswith(prefix) and it.get("status") == "ok"]
+        if len(ids) < 0.7 * len(library):
+            log(f"{platform} saved list has {len(ids)} posts against {len(library)} in the library: looks incomplete, ignored")
+            continue
+        missing = [it["id"] for it in library
+                   if it["id"][len(prefix):] not in ids and (it.get("saved_at") or 0) < at]
+        hidden += missing
+        log(f"{platform}: {len(missing)} posts in the library aren't in the saved list; hidden")
+    previous = (store.get_json("data/not_saved.json", None) or {}).get("ids")
+    if previous != hidden:
+        store.put_json("data/not_saved.json", {"ids": hidden, "checked_at": int(time.time())})
+    return len(hidden)
+
+
 def sync() -> dict:
     store = open_store()
     index = store.get_json("data/index.json", {"items": []})
@@ -224,6 +250,7 @@ def sync() -> dict:
         return added
 
     read_inbox()
+    update_not_saved(store, items)
     save()
 
     # 2. Fetch queued posts, several at a time

@@ -96,7 +96,8 @@ async function importAll() {
     const atBottom = window.innerHeight + window.scrollY >= document.body.scrollHeight - 80;
     idle = seen.size > before ? 0 : idle + (atBottom ? 1 : 0.34);
   }
-  tell({ type: "import-done", platform: isX ? "x" : "ig", count: seen.size });
+  // The whole list, so docsource can hide posts you've since unsaved, or that were never saved
+  tell({ type: "import-done", platform: isX ? "x" : "ig", count: seen.size, ids: [...seen] });
   importing = false;
 }
 

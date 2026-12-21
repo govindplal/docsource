@@ -99,6 +99,22 @@ async function flush() {
 }
 
 // Open a list page out of sight, let it load its newest posts, then close it
+// After a full import: the complete list of what's saved, so docsource can hide the rest
+async function sendSavedList(platform, ids) {
+  if (!["x", "ig"].includes(platform) || ids.length < 20) return;
+  const s = await settings();
+  try {
+    const res = await fetch(`${s.site.replace(/\/+$/, "")}/api/saved-list`, {
+      method: "POST", credentials: "include",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ platform, ids }),
+    });
+    if (!res.ok) await log({ error: `docsource answered ${res.status} to the saved list`, errorAt: Date.now() });
+  } catch {
+    await log({ error: `Couldn't reach ${s.site}`, errorAt: Date.now() });
+  }
+}
+
 async function peek(url) {
   let win;
   try {
@@ -157,6 +173,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         return reply({ ok: true });
       case "import-done":
         await log({ importing: "", importCount: msg.count, lastImport: { platform: msg.platform, count: msg.count, at: Date.now() } });
+        await sendSavedList(msg.platform, msg.ids || []);
         await flush();
         if (sender.tab?.id) chrome.tabs.remove(sender.tab.id).catch(() => {});
         return reply({ ok: true });
