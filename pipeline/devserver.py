@@ -20,11 +20,13 @@ def meta(store) -> dict:
     state = store.get_json("data/state.json", {})
     return {
         "overrides": store.get_json("data/overrides.json", {}),
+        "keep": store.get_json("data/keep.json", {}),
         "status": {
             "last_run": state.get("last_run"),
             "running": state.get("running"),
             "queue": len(store.get_json("data/queue.json", [])),
             "inbox": len([k for k in store.list("inbox/") if not k.startswith("inbox/done/")]),
+            "ai_job": store.get_json("data/ai_job.json", None),
         },
     }
 
@@ -94,6 +96,14 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         if path == "/api/override":
             body = json.loads(self.rfile.read(length) or b"{}")
+            if "keep" in body:
+                keep = self.store.get_json("data/keep.json", {})
+                if body["keep"] in (True, False):
+                    keep[body["id"]] = body["keep"]
+                else:
+                    keep.pop(body.get("id"), None)
+                self.store.put_json("data/keep.json", keep)
+                return self._json({"ok": True, "keep": keep})
             overrides = self.store.get_json("data/overrides.json", {})
             if body.get("display") in ("media", "content"):
                 overrides[body["id"]] = body["display"]

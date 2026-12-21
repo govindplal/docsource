@@ -1,6 +1,7 @@
-# Sorts every post still waiting for AI on a Modal GPU (Whisper + Gemma 4), using Modal's
-# monthly free credits. Results land in R2 next to the sort page's, and the next sync merges
-# them. Posts that are already sorted, or have a result waiting, are left alone.
+# Sorts every post still waiting for AI on a Modal GPU (Gemma 4 reads captions first, then looks
+# and listens with Whisper only when it needs to), and gives every post a category, hiding the
+# ones kept only for fun. Uses Modal's monthly free credits. Results land in R2 next to the sort
+# page's and the next sync merges them. Choices already made are never overwritten.
 #
 # Needs two secrets from modal.com → Settings → API tokens: MODAL_TOKEN_ID and MODAL_TOKEN_SECRET
 name: AI backlog (Modal)
@@ -29,6 +30,7 @@ jobs:
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
       R2_BUCKET: ${{ vars.R2_BUCKET || 'docsource' }}
+      PYTHONPATH: ${{ github.workspace }}  # the job imports pipeline/sorting.py
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

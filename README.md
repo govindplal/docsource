@@ -55,6 +55,10 @@ To install: download this repo (or the zip), open `chrome://extensions`, switch 
 
 It only reads pages you can already see, and only sends post links: the sync job fetches the posts themselves
 
+## Categories and hiding
+
+The AI puts every post in a category (AI and Claude, Projects to build, Video editing and motion, Jobs and career, Places to visit, Food and restaurants and so on, listed in `pipeline/sorting.py`) and marks posts kept only for fun (comedy, dance, memes) as not useful. Those are hidden from the library, not deleted: the **Hidden** button shows them, and any post can be kept or hidden by hand from its detail view. It reads the caption first and only looks at the pictures and listens to the video when the caption isn't enough
+
 ## Showing as media or text
 
 The AI's choice is the default. Open a post and use **Show as Media / Text** to override it; your choice is kept in R2 and survives future syncs. Media is always kept, so switching back costs nothing

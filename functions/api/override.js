@@ -1,4 +1,14 @@
-// Saves your choice to show a post as media or as text, overriding the AI.
+// Saves your choices, overriding the AI's: show a post as media or as text (`display`),
+// and keep it in the library or hide it (`keep`). null puts a post back to the AI's choice.
+
+async function readJSON(bucket, key) {
+  const obj = await bucket.get(key);
+  return obj ? await obj.json().catch(() => ({})) : {};
+}
+
+async function writeJSON(bucket, key, data) {
+  await bucket.put(key, JSON.stringify(data), { httpMetadata: { contentType: "application/json" } });
+}
 
 export async function onRequestPost({ request, env }) {
   let body;
@@ -6,13 +16,17 @@ export async function onRequestPost({ request, env }) {
   const id = String(body.id || "");
   if (!/^(x|ig):[\w-]{1,40}$/.test(id)) return Response.json({ error: "Unknown post id" }, { status: 400 });
 
-  const obj = await env.MEDIA.get("data/overrides.json");
-  const overrides = obj ? await obj.json().catch(() => ({})) : {};
+  if ("keep" in body) {
+    const keep = await readJSON(env.MEDIA, "data/keep.json");
+    if (body.keep === true || body.keep === false) keep[id] = body.keep;
+    else delete keep[id];
+    await writeJSON(env.MEDIA, "data/keep.json", keep);
+    return Response.json({ ok: true, keep });
+  }
+
+  const overrides = await readJSON(env.MEDIA, "data/overrides.json");
   if (body.display === "media" || body.display === "content") overrides[id] = body.display;
   else delete overrides[id];
-
-  await env.MEDIA.put("data/overrides.json", JSON.stringify(overrides), {
-    httpMetadata: { contentType: "application/json" },
-  });
+  await writeJSON(env.MEDIA, "data/overrides.json", overrides);
   return Response.json({ ok: true, overrides });
 }

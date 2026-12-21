@@ -73,7 +73,13 @@ def _store_media(store: Store, item: dict, workdir: Path) -> list[tuple[Path, st
 
 def _run_ai(item: dict, files: list[tuple[Path, str]], workdir: Path) -> None:
     if not files:
+        # Text-only posts show as they are; the AI only gives them a category, when it can
         item["ai"], item["needs_ai"] = None, False
+        if analyze.backend() == "workers" and not analyze.paused():
+            try:
+                item["ai"] = analyze.categorise_text(item)
+            except Exception:
+                pass  # the Modal job or a later run can categorise it
         return
     if not analyze.enabled() or analyze.paused():
         item["needs_ai"] = True
@@ -148,6 +154,16 @@ def merge_browser_results(store: Store, items: dict[str, dict]) -> tuple[list[st
         keys.append(key)
         data = store.get_json(key, None) or {}
         it = items.get(data.get("id"))
+        add = data.get("add")
+        if it and isinstance(add, dict):
+            # Extra fields (a category, say) for a post that keeps its own choices: fill gaps only
+            current = it.get("ai") or {}
+            for field, value in add.items():
+                if current.get(field) in (None, "", []):
+                    current[field] = value
+            it["ai"] = current
+            applied += 1
+            continue
         ai = data.get("ai")
         if not it or not isinstance(ai, dict) or ai.get("display") not in ("media", "content"):
             continue

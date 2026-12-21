@@ -84,6 +84,14 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; }
   font-variation-settings: "wdth" 92;
 }
 .chip:hover { color: var(--ink); }
+.cat {
+  appearance: none; border: 0; background: none; cursor: pointer; max-width: 15rem; field-sizing: content;
+  padding: 8px 22px 12px 8px; font: inherit; font-size: 14px; color: var(--ink);
+  background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+  background-position: right 9px top 15px, right 5px top 15px; background-size: 4px 4px; background-repeat: no-repeat;
+  font-variation-settings: "wdth" 92; text-overflow: ellipsis;
+}
+.cat:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
 .chip[aria-pressed="true"] {
   color: var(--ink); font-weight: 620;
   /* the grease-pencil underline */

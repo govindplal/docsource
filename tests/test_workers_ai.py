@@ -45,6 +45,7 @@ class WorkersAITests(unittest.TestCase):
         analyze._exhausted[0] = False
         analyze._paused_until[0] = 0.0
         self.calls = []
+        self.sure = False
 
     def tearDown(self):
         for p in self.patches:
@@ -58,7 +59,8 @@ class WorkersAITests(unittest.TestCase):
             return FakeResponse(200, {"success": True, "result": {
                 "text": "Five tools you need", "transcription_info": {"language": "en"}}})
         answer = {"display": "content", "reason": "a list", "title": "Five tools.", "summary": "s",
-                  "content": "- a\n- b", "on_screen_text": "", "links": ["a.com"], "tags": ["Tools", "AI"], "kind": "tools"}
+                  "content": "- a\n- b", "on_screen_text": "", "links": ["a.com"], "tags": ["Tools", "AI"], "kind": "tools",
+                  "category": "AI and Claude", "useful": True, "place": "", "sure": self.sure}
         return FakeResponse(200, {"success": True, "result": {"choices": [{"message": {"content": "```json\n" + __import__("json").dumps(answer) + "\n```"}}]}})
 
     def item(self):
@@ -73,21 +75,35 @@ class WorkersAITests(unittest.TestCase):
         vision = [c for c in self.calls if "gemma" in c[0]]
         self.assertEqual(len(speech), 1)
         self.assertTrue(base64.b64decode(speech[0][1]["audio"]))
-        self.assertEqual(len(vision), 1)
-        payload = vision[0][1]
+        self.assertEqual(len(vision), 2)  # the caption alone, then a proper look
+        first = vision[0][1]["messages"][0]["content"][0]
+        self.assertEqual(first["type"], "text")
+        self.assertIn("only have the post's words", first["text"])
+        payload = vision[1][1]
         parts = payload["messages"][0]["content"]
-        self.assertEqual(parts[0]["type"], "text")
-        self.assertIn("Five tools you need", parts[0]["text"])
+        self.assertEqual(parts[-1]["type"], "text")
+        self.assertIn("Five tools you need", parts[-1]["text"])
         images = [p for p in parts if p["type"] == "image_url"]
         self.assertTrue(1 <= len(images) <= 4)
         self.assertTrue(images[0]["image_url"]["url"].startswith("data:image/jpeg;base64,"))
         self.assertEqual(payload["response_format"]["type"], "json_schema")
         self.assertNotIn("transcript", payload["response_format"]["json_schema"]["schema"]["properties"])
+        self.assertIn("category", payload["response_format"]["json_schema"]["schema"]["properties"])
         self.assertEqual(result["display"], "content")
+        self.assertEqual(result["category"], "AI and Claude")
+        self.assertEqual(result["step"], "media")
         self.assertEqual(result["title"], "Five tools")
         self.assertEqual(result["transcript"], "Five tools you need")
         self.assertEqual(result["tags"], ["tools", "ai"])
         self.assertIn("gemma", result["model"])
+
+    def test_clear_caption_needs_no_look(self):
+        self.sure = True
+        video = make_video(self.dir / "v.mp4")
+        with mock.patch.object(analyze.requests, "post", self.fake_post):
+            result = analyze.analyze(self.item(), [(video, "video")], self.dir)
+        self.assertEqual(len(self.calls), 1)  # no speech, no frames
+        self.assertEqual(result["step"], "caption")
 
     def test_silent_video_skips_speech(self):
         video = make_video(self.dir / "silent.mp4", sound=False)

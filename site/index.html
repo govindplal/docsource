@@ -36,6 +36,11 @@
         <button class="chip" data-f="type" data-v="text" aria-pressed="false">Text</button>
         <button class="chip" data-f="type" data-v="content" aria-pressed="false">Turned into text</button>
       </div>
+      <div class="group" role="group" aria-label="Category">
+        <label class="sr" for="cat">Category</label>
+        <select id="cat" class="cat"><option value="all">All categories</option></select>
+        <button id="hidden-view" class="chip" type="button" aria-pressed="false" hidden>Hidden</button>
+      </div>
       <p id="status" class="status" aria-live="polite"></p>
     </nav>
   </header>

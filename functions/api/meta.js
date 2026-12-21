@@ -1,4 +1,4 @@
-// Your "show as" choices plus the sync status line.
+// Your "show as" and keep/hide choices, plus the sync status line.
 
 async function readJSON(bucket, key, fallback) {
   const obj = await bucket.get(key);
@@ -7,8 +7,9 @@ async function readJSON(bucket, key, fallback) {
 }
 
 export async function onRequestGet({ env }) {
-  const [overrides, state, queue, inbox, aiJob] = await Promise.all([
+  const [overrides, keep, state, queue, inbox, aiJob] = await Promise.all([
     readJSON(env.MEDIA, "data/overrides.json", {}),
+    readJSON(env.MEDIA, "data/keep.json", {}),
     readJSON(env.MEDIA, "data/state.json", {}),
     readJSON(env.MEDIA, "data/queue.json", []),
     env.MEDIA.list({ prefix: "inbox/", limit: 100 }),
@@ -18,6 +19,7 @@ export async function onRequestGet({ env }) {
   return Response.json(
     {
       overrides,
+      keep, // posts you chose to keep (true) or hide (false), whatever the AI said
       status: {
         last_run: state.last_run || null, running: state.running || null, queue: queue.length, inbox: waitingFiles,
         ai_job: aiJob, // the Modal backlog job, when one has run

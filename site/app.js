@@ -2,8 +2,8 @@
 
 const $ = (s, el = document) => el.querySelector(s);
 const state = {
-  items: [], overrides: {}, status: {},
-  src: "all", type: "all", q: "",
+  items: [], overrides: {}, keep: {}, status: {},
+  src: "all", type: "all", q: "", cat: "all", hidden: false,
   list: [], rendered: 0, cols: [], openId: null, dirty: false,
 };
 const PAGE = 40;
@@ -105,12 +105,23 @@ function haystack(it) {
   it._hay = [
     it.text, it.quote?.text, it.quote?.author?.handle, it.article?.title, it.article?.text,
     it.author?.handle, it.author?.name, it.location, ai.title, ai.summary, ai.content,
-    ai.transcript, ai.on_screen_text, ai.kind, ...(ai.tags || []), ...(ai.links || []),
+    ai.transcript, ai.on_screen_text, ai.kind, ai.category, ai.place, ...(ai.tags || []), ...(ai.links || []),
   ].filter(Boolean).join("\n").toLowerCase();
   return it._hay;
 }
 
+// Hidden: the AI marked it as just for fun (comedy, dance, memes...), or you hid it yourself
+function isHidden(it) {
+  const mine = state.keep[it.id];
+  if (mine === true || mine === false) return !mine;
+  return it.ai?.useful === false;
+}
+
+const categoryOf = (it) => it.ai?.category || "";
+
 function matches(it) {
+  if (isHidden(it) !== state.hidden) return false;
+  if (state.cat !== "all" && categoryOf(it) !== (state.cat === "none" ? "" : state.cat)) return false;
   if (state.src !== "all" && it.platform !== state.src) return false;
   const d = displayOf(it);
   if (state.type === "video" && !hasVideo(it)) return false;
@@ -137,6 +148,7 @@ async function load() {
     const [index, meta] = await Promise.all([getJSON("/api/items"), getJSON("/api/meta")]);
     state.items = index.items || [];
     state.overrides = meta.overrides || {};
+    state.keep = meta.keep || {};
     state.status = meta.status || {};
   } catch (e) {
     $("#count").textContent = `Couldn't load the library (${e.message}), reload to try again`;
@@ -202,7 +214,29 @@ function columnCount() {
   return Math.max(window.innerWidth < 360 ? 1 : 2, Math.floor((w + gap) / (min + gap)));
 }
 
+// Category menu and the Hidden button, with counts for what's in view
+function renderCategories() {
+  const counts = new Map();
+  let hidden = 0, none = 0;
+  for (const it of state.items) {
+    if (isHidden(it)) { hidden++; if (!state.hidden) continue; } else if (state.hidden) continue;
+    const c = categoryOf(it);
+    if (c) counts.set(c, (counts.get(c) || 0) + 1); else none++;
+  }
+  const select = $("#cat");
+  const options = [["all", "All categories"], ...[...counts].sort((a, b) => b[1] - a[1]).map(([c, n]) => [c, `${c} (${n})`])];
+  if (none && counts.size) options.push(["none", `Not sorted yet (${none})`]);
+  if (state.cat !== "all" && !options.some(([v]) => v === state.cat)) state.cat = "all";
+  select.replaceChildren(...options.map(([v, label]) => new Option(label, v, false, v === state.cat)));
+  select.hidden = counts.size === 0;
+  const btn = $("#hidden-view");
+  btn.hidden = !hidden && !state.hidden;
+  btn.textContent = state.hidden ? "Back to library" : `Hidden (${hidden})`;
+  btn.setAttribute("aria-pressed", String(state.hidden));
+}
+
 function apply() {
+  renderCategories();
   state.list = state.items.filter(matches);
   state.rendered = 0;
   const grid = $("#grid");
@@ -213,9 +247,10 @@ function apply() {
     grid.append(c);
     return c;
   });
-  const total = state.items.length, n = state.list.length;
+  const total = state.items.filter((it) => isHidden(it) === state.hidden).length, n = state.list.length;
+  const what = state.hidden ? "hidden posts, kept only for fun" : "saved posts";
   $("#count").textContent = !total ? "" :
-    n === total ? `${total} saved posts` : `${n} of ${total} saved posts`;
+    n === total ? `${total} ${what}` : `${n} of ${total} ${what}`;
   renderEmpty(total, n);
   renderMore();
 }
@@ -365,8 +400,19 @@ function renderReader(it) {
   if (ai.tags?.length) html += section("", `<ul class="tags">${ai.tags.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`);
 
   let control = "";
+  const hidden = isHidden(it);
+  const mine = state.keep[it.id];
+  control += `<div class="row"><span>In the library</span>
+      <div class="seg" role="group" aria-label="Keep this post in the library">
+        <button type="button" data-keep="true" aria-pressed="${!hidden}">Keep</button>
+        <button type="button" data-keep="false" aria-pressed="${hidden}">Hide</button>
+      </div>
+      ${mine === true || mine === false ? `<button class="linkish" type="button" data-keep="">Use the AI's choice</button>` : ""}</div>`;
+  if (ai.category) {
+    control += `<p class="why">${esc(ai.category)}${ai.place ? `: ${esc(ai.place)}` : ""}${ai.useful === false ? " (the AI hid it)" : ""}</p>`;
+  }
   if (hasMedia) {
-    control = `<div class="row"><span>Show as</span>
+    control += `<div class="row" style="margin-top:12px"><span>Show as</span>
       <div class="seg" role="group" aria-label="Show this post as">
         <button type="button" data-show="media" aria-pressed="${d === "media"}">Media</button>
         <button type="button" data-show="content" aria-pressed="${d === "content"}">Text</button>
@@ -442,6 +488,25 @@ async function setDisplay(id, display) {
   }
 }
 
+async function setKeep(id, keep) {
+  const prev = state.keep[id];
+  if (keep === null) delete state.keep[id]; else state.keep[id] = keep;
+  state.dirty = true;
+  const it = state.items.find((x) => x.id === id);
+  renderDetail(it);
+  try {
+    const r = await getJSON("/api/override", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ id, keep }),
+    });
+    if (r.keep) state.keep = r.keep;
+  } catch (e) {
+    if (prev === undefined) delete state.keep[id]; else state.keep[id] = prev;
+    renderDetail(it);
+    alert(`Couldn't save that choice (${e.message})`);
+  }
+}
+
 // ---------- add ----------
 function openAdd() {
   $("#add-msg").textContent = "";
@@ -483,7 +548,7 @@ async function submitAdd(e) {
 
 // ---------- wiring ----------
 document.addEventListener("click", (e) => {
-  const chip = e.target.closest(".chip");
+  const chip = e.target.closest(".chip[data-f]");
   if (chip) {
     const f = chip.dataset.f;
     state[f] = chip.dataset.v;
@@ -492,6 +557,15 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (e.target.closest("[data-open-add]")) return openAdd();
+  const keep = e.target.closest("[data-keep]");
+  if (keep && state.openId) return setKeep(state.openId, keep.dataset.keep === "" ? null : keep.dataset.keep === "true");
+  if (e.target.closest("#hidden-view")) {
+    state.hidden = !state.hidden;
+    state.cat = "all";
+    apply();
+    window.scrollTo(0, 0);
+    return;
+  }
   const show = e.target.closest("[data-show]");
   if (show && state.openId) return setDisplay(state.openId, show.dataset.show);
   const reveal = e.target.closest("[data-reveal]");
@@ -542,3 +616,8 @@ if (window.innerWidth < 720) $("#q").placeholder = "Search";
 lastCols = columnCount();
 load();
 setInterval(refreshMeta, 30_000);
+
+$("#cat").addEventListener("change", (e) => {
+  state.cat = e.target.value;
+  apply();
+});

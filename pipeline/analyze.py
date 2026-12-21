@@ -18,7 +18,7 @@ from pathlib import Path
 
 import requests
 
-from . import config, media as mediautil
+from . import config, sorting, media as mediautil
 
 INLINE_LIMIT = 18 * 1024 * 1024
 MAX_IMAGES = 10
@@ -219,23 +219,10 @@ def analyze_gemini(item: dict, files: list[tuple[Path, str]], workdir: Path) -> 
 
 
 # ---------- Cloudflare Workers AI ----------
+# Caption first (a cheap text-only call), then frames and speech only when the words aren't enough.
+# The questions and fields are shared with the Modal job, in sorting.py.
 
-WA_SCHEMA = {k: v for k, v in SCHEMA.items() if k != "propertyOrdering"}
-WA_SCHEMA["properties"] = {k: v for k, v in SCHEMA["properties"].items() if k != "transcript"}
-WA_SCHEMA["required"] = [k for k in SCHEMA["required"] if k != "transcript"]
-WA_SCHEMA["additionalProperties"] = False
-
-WA_PROMPT = PROMPT.replace(
-    "- transcript: the spoken words verbatim, in the original language; empty if no speech\n", ""
-).replace(
-    "Look at the attached media and read the post text, then decide how the post should be shown.",
-    "Look at the attached pictures (for a video, frames from it in order), read the post text and "
-    "what's said in it, then decide how the post should be shown. Answer with JSON only.",
-).replace(
-    " and keep the\ntranscript in the original language", "",
-)
-
-MAX_WA_IMAGES = 6
+MAX_WA_IMAGES = 4
 WA_FRAMES = 4
 
 
@@ -320,7 +307,49 @@ def _message_text(res: dict) -> str:
     return content or ""
 
 
+def _ask_vision(content, schema: dict) -> dict:
+    payload = {
+        "messages": [{"role": "user", "content": content}],
+        "response_format": {"type": "json_schema", "json_schema": {"name": "post", "schema": schema, "strict": True}},
+        "max_completion_tokens": 2048,
+        "temperature": 0.2,
+    }
+    try:
+        res = _wa_run(config.CF_VISION_MODEL, payload)
+    except RuntimeError as e:
+        if "response_format" not in str(e) and "json_schema" not in str(e):
+            raise
+        payload["response_format"] = {"type": "json_object"}
+        res = _wa_run(config.CF_VISION_MODEL, payload)
+    try:
+        return _json_from(_message_text(res))
+    except json.JSONDecodeError:
+        payload["temperature"] = 0
+        return _json_from(_message_text(_wa_run(config.CF_VISION_MODEL, payload)))
+
+
+def _model_label(transcript: str) -> str:
+    names = [config.CF_VISION_MODEL.split("/")[-1]]
+    if transcript:
+        names.append(config.CF_SPEECH_MODEL.split("/")[-1])
+    return " + ".join(names)
+
+
+def categorise_text(item: dict) -> dict:
+    """A text-only post: category, title and tags from its words. Its own text stays as it is."""
+    ai = _ask_vision([{"type": "text", "text": sorting.caption_prompt(item)}], sorting.CAPTION_SCHEMA)
+    cleaned = sorting.clean(ai, model=_model_label(""), sorted_on="sync", step="caption")
+    return {k: cleaned[k] for k in ("title", "summary", "category", "useful", "place", "links", "tags", "kind",
+                                    "model", "prompt")}
+
+
 def analyze_workers(item: dict, files: list[tuple[Path, str]], workdir: Path) -> dict:
+    # Step 1: the words alone
+    first = _ask_vision([{"type": "text", "text": sorting.caption_prompt(item)}], sorting.CAPTION_SCHEMA)
+    if sorting.caption_is_enough(first, item):
+        return sorting.clean(first, model=_model_label(""), sorted_on="sync", step="caption")
+
+    # Step 2: look and listen
     videos = [p for p, kind in files if kind == "video"]
     pictures: list[Path] = []
     for i, (path, kind) in enumerate(files):
@@ -335,59 +364,15 @@ def analyze_workers(item: dict, files: list[tuple[Path, str]], workdir: Path) ->
                 pictures.append(small)
     pictures = pictures[:MAX_WA_IMAGES]
 
-    said, languages = [], []
+    said = []
     for n, video in enumerate(videos[:2]):
-        text, language = _transcribe(video, workdir, n)
-        if text:
+        text, _language = _transcribe(video, workdir, n)
+        if text and sorting.meaningful(text):
             said.append(text)
-            languages.append(language)
     transcript = "\n\n".join(said)
 
-    prompt = WA_PROMPT.format(
-        author=f"@{item['author'].get('handle')}" if item.get("author") else "unknown",
-        platform="X" if item["platform"] == "x" else "Instagram",
-        text=_post_text(item)[:12000] or "(no text)",
-    )
-    if transcript:
-        prompt += f"\nWhat's said in the video:\n<<<\n{transcript[:12000]}\n>>>\n"
-    elif videos:
-        prompt += "\nNobody speaks in the video\n"
-    if pictures:
-        prompt += f"\n{len(pictures)} picture{'s' if len(pictures) > 1 else ''} attached\n"
-    content = [{"type": "text", "text": prompt}] + [
-        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{_b64(p)}"}} for p in pictures
-    ]
-    payload = {
-        "messages": [{"role": "user", "content": content}],
-        "response_format": {"type": "json_schema", "json_schema": {"name": "post", "schema": WA_SCHEMA, "strict": True}},
-        "max_completion_tokens": 2048,
-        "temperature": 0.2,
-    }
-    try:
-        res = _wa_run(config.CF_VISION_MODEL, payload)
-    except RuntimeError as e:
-        if "response_format" not in str(e) and "json_schema" not in str(e):
-            raise
-        payload["response_format"] = {"type": "json_object"}
-        res = _wa_run(config.CF_VISION_MODEL, payload)
-    try:
-        result = _json_from(_message_text(res))
-    except json.JSONDecodeError:
-        payload["temperature"] = 0
-        result = _json_from(_message_text(_wa_run(config.CF_VISION_MODEL, payload)))
-
-    result["display"] = "content" if result.get("display") == "content" else "media"
-    result["transcript"] = transcript
-    if languages:
-        result["language"] = languages[0]
-    for key in ("title", "summary", "content", "on_screen_text", "reason", "kind"):
-        result[key] = str(result.get(key) or "").strip()
-    result["title"] = result["title"].rstrip(".")
-    for key in ("links", "tags"):
-        result[key] = [str(v).strip() for v in (result.get(key) or []) if str(v).strip()]
-    result["tags"] = [t.lower() for t in result["tags"]][:6]
-    names = [config.CF_VISION_MODEL.split("/")[-1]]
-    if transcript:
-        names.append(config.CF_SPEECH_MODEL.split("/")[-1])
-    result["model"] = " + ".join(names)
-    return result
+    prompt = sorting.full_prompt(item, transcript, len(pictures), bool(videos) and len(videos) == len(files), bool(videos))
+    content = [{"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{_b64(p)}"}} for p in pictures]
+    content.append({"type": "text", "text": prompt})
+    return sorting.clean(_ask_vision(content, sorting.FULL_SCHEMA), transcript,
+                         model=_model_label(transcript), sorted_on="sync", step="media")
