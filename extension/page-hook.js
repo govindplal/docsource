@@ -33,14 +33,37 @@
     (isX && X_BOOKMARKS.test(url)) ||
     (isIG && onIgSavedPage() && /\/api\/v1\/feed\/saved\/|\/graphql\/query|\/api\/graphql/.test(url));
 
+  // Posts you've actually saved, from an Instagram response. Every post Instagram sends carries
+  // save fields, liked and feed posts included, so only has_viewer_saved: true counts.
+  function igSavedCodes(text) {
+    const found = new Set();
+    const walk = (v, depth) => {
+      if (!v || typeof v !== "object" || depth > 60) return;
+      if (Array.isArray(v)) { for (const x of v) walk(x, depth + 1); return; }
+      if (v.has_viewer_saved === true && typeof v.code === "string" && /^[A-Za-z0-9_-]{9,14}$/.test(v.code)) {
+        found.add(v.code);
+      }
+      for (const k in v) { const x = v[k]; if (x && typeof x === "object") walk(x, depth + 1); }
+    };
+    const body = text.replace(/^for \(;;\);/, "");
+    try {
+      walk(JSON.parse(body), 0);
+    } catch {
+      // Some answers are several JSON documents, one per line
+      for (const line of body.split("\n")) {
+        try { walk(JSON.parse(line), 0); } catch { /* not JSON */ }
+      }
+    }
+    return [...found];
+  }
+
   function onResponse(url, text) {
     if (!text) return;
     if (isX && X_BOOKMARKS.test(url)) {
       post("x-page", [...text.matchAll(/"entryId":"tweet-(\d+)"/g)].map((m) => m[1]));
     } else if (isIG && onIgSavedPage()) {
-      if (/feed\/saved/.test(url) || /saved_media|feed__saved|saved_collection/.test(text)) {
-        post("ig-page", [...text.matchAll(/"code":"([A-Za-z0-9_-]{9,14})"/g)].map((m) => m[1]));
-      }
+      const codes = igSavedCodes(text);
+      if (codes.length) post("ig-page", codes);
     }
   }
 
