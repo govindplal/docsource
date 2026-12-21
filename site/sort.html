@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <meta name="theme-color" content="#E8EBEE" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#1D2024" media="(prefers-color-scheme: dark)">
+  <title>Sort on this computer · docsource</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23191C21'/%3E%3Cpath d='M7 21c5 2 12 2 18-2' stroke='%23FF7468' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=Source+Serif+4:ital,opsz,wght@0,8..60,400..600;1,8..60,400&display=swap">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body class="sorter">
+  <header class="top">
+    <div class="bar">
+      <a class="wordmark" href="/" aria-label="docsource, all saved posts">docsource</a>
+      <span class="bar-title">Sort on this computer</span>
+      <a class="btn" href="/">Back to library</a>
+    </div>
+  </header>
+
+  <main class="sort">
+    <section class="sheet" aria-labelledby="intro">
+      <h1 id="intro">Let this laptop sort the backlog</h1>
+      <p class="lede">Gemini Nano, built into Chrome, looks at each post and decides whether it's worth keeping as media or as text. A speech model writes down what's said in videos. Both download once, then everything runs here, free and with no daily limit</p>
+
+      <dl class="checks">
+        <div><dt>Waiting for AI</dt><dd id="c-posts">Counting…</dd></div>
+        <div><dt>Gemini Nano</dt><dd id="c-nano">Checking…</dd></div>
+        <div><dt>Speech model</dt><dd id="c-speech">Checking…</dd></div>
+      </dl>
+
+      <div class="go">
+        <button id="start" class="btn primary" type="button" disabled>Start sorting</button>
+        <p id="hint" class="hint">Keep this tab open and in view while it works. Results join the library at the next sync, within about an hour</p>
+      </div>
+      <p id="problem" class="problem" role="alert" hidden></p>
+    </section>
+
+    <section id="run" class="run" aria-labelledby="run-title" hidden>
+      <h2 id="run-title" class="sr">Progress</h2>
+      <div class="tally">
+        <p><span id="done" class="big">0</span> <span id="done-label">sorted</span></p>
+        <p id="pace" class="pace" aria-live="polite"></p>
+      </div>
+      <div id="now" class="now" aria-live="polite"></div>
+      <ol id="strip" class="strip" aria-label="Posts sorted on this computer, newest first"></ol>
+      <ul id="log" class="log" aria-label="Latest results"></ul>
+    </section>
+  </main>
+
+  <script src="/sort.js" type="module"></script>
+</body>
+</html>

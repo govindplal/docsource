@@ -1,10 +1,11 @@
-"""One sync run: read new links from the inbox, fetch posts, store media, ask Gemini, update the index."""
+"""One sync run: read new links from the inbox, fetch posts, store media, ask the AI, update the index."""
 from __future__ import annotations
 
 import shutil
 import tempfile
 import time
 import traceback
+from collections import deque
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 
@@ -133,6 +134,31 @@ def _analyse_one(store: Store, item: dict) -> dict:
         shutil.rmtree(workdir, ignore_errors=True)
 
 
+def browser_key(item_id: str) -> str:
+    return "ai/" + item_id.replace(":", "_", 1) + ".json"
+
+
+def merge_browser_results(store: Store, items: dict[str, dict]) -> tuple[list[str], int]:
+    """Apply results from the "Sort on this computer" page. Returns the keys read (to file away
+    once the index is saved) and how many posts they sorted."""
+    keys, applied = [], 0
+    for key in store.list("ai/"):
+        if not key.endswith(".json"):
+            continue
+        keys.append(key)
+        data = store.get_json(key, None) or {}
+        it = items.get(data.get("id"))
+        ai = data.get("ai")
+        if not it or not isinstance(ai, dict) or ai.get("display") not in ("media", "content"):
+            continue
+        if it.get("ai") and not it.get("needs_ai"):
+            continue  # the sync got there first
+        it["ai"], it["needs_ai"] = ai, False
+        it.pop("ai_error", None)
+        applied += 1
+    return keys, applied
+
+
 def sync() -> dict:
     store = open_store()
     index = store.get_json("data/index.json", {"items": []})
@@ -142,11 +168,17 @@ def sync() -> dict:
     failures: dict = state.setdefault("failures", {})
     started = time.time()
     deadline = started + config.RUN_MINUTES * 60
-    counts = {"done": 0, "failed": 0, "analysed": 0, "added": 0}
+    counts = {"done": 0, "failed": 0, "analysed": 0, "added": 0, "from_browser": 0}
 
     def save(running: bool = True):
+        merged, applied = merge_browser_results(store, items)
+        counts["from_browser"] += applied
+        if applied:
+            log(f"merged {applied} results from the sort page")
         ordered = sorted(items.values(), key=lambda it: it.get("saved_at") or 0, reverse=True)
         store.put_json("data/index.json", {"generated_at": int(time.time()), "items": ordered})
+        for key in merged:
+            store.move(key, "ai-done/" + key[len("ai/"):])
         store.put_json("data/queue.json", [l.to_dict() for l in queue])
         state["running"] = {
             "since": int(started), "fetched": counts["done"], "failed": counts["failed"],
@@ -154,26 +186,33 @@ def sync() -> dict:
         } if running else None
         store.put_json("data/state.json", state)
 
-    # 1. New files in the inbox
+    # 1. New files in the inbox (read again during the run, so links sent mid-run aren't left waiting)
     queued = {l.key for l in queue}
-    for key in store.list("inbox/"):
-        if key.startswith("inbox/done/"):
-            continue
-        found = extract(key, store.get_bytes(key) or b"")
-        fresh = [
-            l for l in found
-            if l.key not in queued and (l.key not in items or items[l.key].get("status") != "ok")
-        ]
-        queue.extend(fresh)
-        queued.update(l.key for l in fresh)
-        counts["added"] += len(fresh)
-        store.move(key, "inbox/done/" + key[len("inbox/"):])
-        log(f"inbox: {key} → {len(found)} links, {len(fresh)} new")
+
+    def read_inbox() -> list[Link]:
+        added: list[Link] = []
+        for key in store.list("inbox/"):
+            if key.startswith("inbox/done/"):
+                continue
+            found = extract(key, store.get_bytes(key) or b"")
+            fresh = [
+                l for l in found
+                if l.key not in queued and (l.key not in items or items[l.key].get("status") != "ok")
+            ]
+            queue.extend(fresh)
+            queued.update(l.key for l in fresh)
+            added.extend(fresh)
+            counts["added"] += len(fresh)
+            store.move(key, "inbox/done/" + key[len("inbox/"):])
+            log(f"inbox: {key} → {len(found)} links, {len(fresh)} new")
+        return added
+
+    read_inbox()
     save()
 
     # 2. Fetch queued posts, several at a time
     ig_blocked = False
-    todo = iter(list(queue))
+    todo = deque(queue)
     inflight: dict = {}
     last_save = time.time()
 
@@ -213,7 +252,8 @@ def sync() -> dict:
         def submit_next() -> None:
             if time.time() > deadline or counts["done"] + counts["failed"] + len(inflight) >= config.MAX_ITEMS_PER_RUN:
                 return
-            for link in todo:
+            while todo:
+                link = todo.popleft()
                 if link.platform == "ig" and ig_blocked:
                     continue
                 inflight[pool.submit(_fetch_one, store, link)] = link
@@ -231,24 +271,37 @@ def sync() -> dict:
                     finish(link, None, e)
                 submit_next()
             if time.time() - last_save > 45:
+                fresh = read_inbox()
+                todo.extend(fresh)
                 save()
                 last_save = time.time()
+                while fresh and len(inflight) < config.WORKERS * 2 and todo:
+                    before = len(inflight)
+                    submit_next()
+                    if len(inflight) == before:
+                        break
     save()
 
-    # 3. Catch up on Gemini for posts fetched while it was paused or failing
-    if analyze.enabled() and time.time() < deadline:
-        waiting = [it for it in items.values() if it.get("needs_ai")][: config.MAX_ANALYSES_PER_RUN]
+    # 3. Catch up on the AI for posts fetched while it was paused, failing or out of allowance.
+    #    Oldest first: the sort page works from the newest end, so the two rarely meet.
+    if analyze.enabled() and not analyze.exhausted() and time.time() < deadline:
+        waiting = sorted((it for it in items.values() if it.get("needs_ai")),
+                         key=lambda it: it.get("saved_at") or 0)[: config.MAX_ANALYSES_PER_RUN]
         if waiting:
-            log(f"catching up on AI for {len(waiting)} posts")
+            log(f"catching up on AI for {len(waiting)} posts ({analyze.backend()})")
         with ThreadPoolExecutor(max_workers=config.WORKERS) as pool:
             pending = iter(waiting)
             inflight = {}
 
             def submit_ai() -> None:
-                if time.time() > deadline:
+                if time.time() > deadline or analyze.exhausted():
                     return
                 for it in pending:
+                    if store.get_bytes(browser_key(it["id"])) is not None:
+                        continue  # already sorted on the sort page, merged at the next save
                     if analyze.paused():
+                        if analyze.exhausted():
+                            return
                         # wait out the pause rather than skipping everything
                         time.sleep(max(0.0, analyze._paused_until[0] - time.time()))
                     inflight[pool.submit(_analyse_one, store, it)] = it
@@ -271,7 +324,9 @@ def sync() -> dict:
                         rate_limited_in_row = 0
                         counts["analysed"] += 1
                         log(f"ai   {it['id']}  {(it.get('ai') or {}).get('display')}")
-                    # Many refusals in a row: Gemini's daily limit, so leave the rest for tomorrow
+                    # Many refusals in a row: a daily limit, so leave the rest for tomorrow
+                    if analyze.exhausted() and rate_limited_in_row == 1:
+                        log("the AI's daily allowance is used up; the rest wait for tomorrow or the sort page")
                     if rate_limited_in_row < 20:
                         submit_ai()
                 if time.time() - last_save > 45:
@@ -285,6 +340,7 @@ def sync() -> dict:
         "fetched": counts["done"],
         "failed": counts["failed"],
         "analysed": counts["analysed"],
+        "sorted_in_browser": counts["from_browser"],
         "queue": len(queue),
         "waiting_for_ai": sum(1 for it in items.values() if it.get("needs_ai")),
         "total": len(items),

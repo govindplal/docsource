@@ -1,7 +1,8 @@
 name: sync
 
-# Reads new links from the R2 inbox, fetches the posts, stores media in R2 and asks Gemini
-# how to show each one. Runs hourly, when you press "Run workflow", and right after you add
+# Reads new links from the R2 inbox, fetches the posts, stores media in R2 and asks the AI
+# (Cloudflare Workers AI, or Gemini) how to show each one. Merges results from the
+# "Sort on this computer" page too. Runs hourly, when you press "Run workflow", and right after you add
 # links on the site (if the site has a GITHUB_TOKEN).
 on:
   schedule:
@@ -13,7 +14,7 @@ on:
         required: false
         default: ""
       check:
-        description: "Only test the R2 and Gemini settings, add nothing"
+        description: "Only test the R2 and AI settings, add nothing"
         type: boolean
         default: false
 
@@ -33,6 +34,10 @@ jobs:
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
       R2_BUCKET: ${{ vars.R2_BUCKET || 'docsource' }}
+      CF_AI_TOKEN: ${{ secrets.CF_AI_TOKEN }}
+      CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || secrets.R2_ACCOUNT_ID }}
+      CF_VISION_MODEL: ${{ vars.CF_VISION_MODEL || '@cf/google/gemma-4-26b-a4b-it' }}
+      CF_SPEECH_MODEL: ${{ vars.CF_SPEECH_MODEL || '@cf/openai/whisper-large-v3-turbo' }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.8-flash' }}
     steps:
@@ -45,7 +50,9 @@ jobs:
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
-          [ -z "$GEMINI_API_KEY" ] && echo "::warning::GEMINI_API_KEY isn't set: posts are saved, AI sorting waits until it is." || true
+          if [ -z "$CF_AI_TOKEN" ] && [ -z "$GEMINI_API_KEY" ]; then
+            echo "::warning::No AI is set up (CF_AI_TOKEN or GEMINI_API_KEY): posts are saved, AI sorting waits for the sort page or a key."
+          fi
 
       - uses: actions/checkout@v6
         if: steps.setup.outputs.ready == 'true'

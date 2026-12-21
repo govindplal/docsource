@@ -173,8 +173,16 @@ function renderStatus() {
   const waiting = (s.queue || 0) + (s.inbox ? 1 : 0);
   if (s.queue) parts.push(`${s.queue} waiting to be fetched`);
   else if (s.inbox) parts.push("new links waiting");
-  if (!live && s.last_run?.waiting_for_ai) parts.push(`${s.last_run.waiting_for_ai} waiting for AI`);
-  $("#status").textContent = parts.join(", ");
+  const needAI = state.items.filter((it) => it.needs_ai).length;
+  if (needAI) parts.push(`${needAI} waiting for AI`);
+  const el = $("#status");
+  el.textContent = parts.join(", ");
+  if (needAI) {
+    const a = document.createElement("a");
+    a.href = "/sort";
+    a.textContent = "sort them on this computer";
+    el.append(": ", a);
+  }
   return waiting;
 }
 

@@ -58,12 +58,20 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, data)
         if path == "/api/meta":
             return self._json(meta(self.store))
+        if path == "/api/ai":
+            pending = [k[3:-5].replace("_", ":", 1) for k in self.store.list("ai/") if k.endswith(".json")]
+            return self._json({"pending": pending})
         if path.startswith("/media/"):
             return self._media(path[1:])
+        if path == "/sort":
+            path = "/sort.html"
         file = (SITE / (path.lstrip("/") or "index.html")).resolve()
         if SITE in file.parents and file.is_file():
             ctype = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
-            return self._send(200, file.read_bytes(), ctype, {"Cache-Control": "no-store"})
+            extra = {"Cache-Control": "no-store"}
+            if file.name.startswith("sort"):
+                extra.update({"Cross-Origin-Opener-Policy": "same-origin", "Cross-Origin-Embedder-Policy": "credentialless"})
+            return self._send(200, file.read_bytes(), ctype, extra)
         return self._send(200, (SITE / "index.html").read_bytes(), "text/html")
 
     def _media(self, key):
@@ -93,6 +101,13 @@ class Handler(BaseHTTPRequestHandler):
                 overrides.pop(body.get("id"), None)
             self.store.put_json("data/overrides.json", overrides)
             return self._json({"ok": True, "overrides": overrides})
+        if path == "/api/ai":
+            body = json.loads(self.rfile.read(length) or b"{}")
+            ai = body.get("ai") or {}
+            if not re.match(r"^(x|ig):[\w-]{1,40}$", str(body.get("id"))) or ai.get("display") not in ("media", "content"):
+                return self._json({"error": "bad result"}, 400)
+            self.store.put_json("ai/" + body["id"].replace(":", "_", 1) + ".json", {"id": body["id"], "ai": ai})
+            return self._json({"ok": True})
         if path == "/api/add":
             raw = self.rfile.read(length)
             msg = BytesParser(policy=email_policy).parsebytes(

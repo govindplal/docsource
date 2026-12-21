@@ -98,18 +98,40 @@ def thumb(src: Path, dest: Path, width: int = 480) -> Path | None:
     return dest if r.returncode == 0 and dest.exists() else None
 
 
-def frames(video: Path, out_dir: Path, count: int = 6) -> list[Path]:
-    """A few evenly spaced stills, used when a video is too long to send to Gemini whole."""
+def _fit(max_side: int) -> str:
+    return f"scale='if(gt(iw,ih),min({max_side},iw),-2)':'if(gt(iw,ih),-2,min({max_side},ih))'"
+
+
+def frames(video: Path, out_dir: Path, count: int = 6, max_side: int = 1080, prefix: str = "frame") -> list[Path]:
+    """A few evenly spaced stills from a video."""
     duration = probe(video).get("duration") or 0
+    if duration < 2:
+        count = 1
     paths = []
     for i in range(count):
         t = duration * (i + 0.5) / count if duration else i
-        dest = out_dir / f"frame{i}.jpg"
+        dest = out_dir / f"{prefix}{i}.jpg"
         r = _run(["ffmpeg", "-y", "-v", "error", "-ss", f"{t:.2f}", "-i", str(video),
-                  "-frames:v", "1", "-vf", "scale='min(1080,iw)':-2", str(dest)])
-        if r.returncode == 0 and dest.exists():
+                  "-frames:v", "1", "-vf", _fit(max_side), "-q:v", "4", str(dest)])
+        if r.returncode == 0 and dest.exists() and dest.stat().st_size > 0:
             paths.append(dest)
     return paths
+
+
+def small_image(src: Path, dest: Path, max_side: int = 768) -> Path | None:
+    """A JPEG copy no bigger than max_side, for sending to a model."""
+    r = _run(["ffmpeg", "-y", "-v", "error", "-i", str(src), "-frames:v", "1",
+              "-vf", _fit(max_side), "-q:v", "4", str(dest)])
+    return dest if r.returncode == 0 and dest.exists() and dest.stat().st_size > 0 else None
+
+
+def audio(video: Path, dest: Path, max_seconds: float) -> Path | None:
+    """The soundtrack as small 16 kHz mono MP3, or None when the video has no sound."""
+    if not probe(video).get("has_audio"):
+        return None
+    r = _run(["ffmpeg", "-y", "-v", "error", "-i", str(video), "-vn", "-ac", "1", "-ar", "16000",
+              "-b:a", "32k", "-t", f"{max_seconds:.0f}", str(dest)])
+    return dest if r.returncode == 0 and dest.exists() and dest.stat().st_size > 1000 else None
 
 
 def extension_for(path: Path, default: str) -> str:

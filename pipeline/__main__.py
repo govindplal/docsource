@@ -3,7 +3,7 @@
   sync              read the inbox, fetch new posts, run Gemini, update the index
   add FILE|LINK...  put an export file or links into the inbox (use - for stdin)
   smoke             fetch one X post and one Instagram reel into a temp folder (no AI, no R2)
-  check             test the R2 and Gemini settings without adding anything to the library
+  check             test the R2 and AI settings without adding anything to the library
   serve [PORT]      preview the site against LOCAL_STORE (default port 8787)
 """
 import sys
@@ -59,7 +59,7 @@ def cmd_smoke() -> None:
 
 
 def cmd_check() -> None:
-    """Writes and reads one small file in R2 and asks Gemini for one word."""
+    """Writes and reads one small file in R2 and makes one small AI request."""
     import json
 
     from . import config
@@ -78,9 +78,33 @@ def cmd_check() -> None:
         ok = False
         print(f"::error title=storage::{type(e).__name__}: {str(e)[:300]}")
 
-    if not config.GEMINI_API_KEY:
+    if config.CF_AI_TOKEN:
+        try:
+            import subprocess
+
+            from . import analyze
+
+            tmp = Path(tempfile.mkdtemp(prefix="ds-check-"))
+            video = tmp / "check.mp4"
+            subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=10:duration=3",
+                            "-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-c:v", "libx264",
+                            "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(video)], check=True)
+            item = {"id": "x:0", "platform": "x", "author": {"handle": "docsource"},
+                    "text": "A settings check: a colour test pattern with a tone"}
+            result = analyze.analyze_workers(item, [(video, "video")], tmp)
+            print(f"::notice title=workers ai::{result['model']} answered: {result['title']!r}, "
+                  f"shown as {result['display']}")
+        except Exception as e:
+            if "allowance" in str(e):
+                print(f"::warning title=workers ai::the settings work, but today's free allowance is used up: {str(e)[:200]}")
+            else:
+                ok = False
+                print(f"::error title=workers ai::{type(e).__name__}: {str(e)[:300]}")
+    elif not config.GEMINI_API_KEY:
         ok = False
-        print("::error title=gemini::GEMINI_API_KEY is not set")
+        print("::error title=ai::Neither CF_AI_TOKEN (Workers AI) nor GEMINI_API_KEY is set")
+    if config.CF_AI_TOKEN or not config.GEMINI_API_KEY:
+        pass
     else:
         try:
             from google import genai

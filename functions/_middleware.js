@@ -95,6 +95,11 @@ export async function onRequest({ request, env, next }) {
     const res = await next();
     const out = new Response(res.body, res);
     out.headers.set("x-robots-tag", "noindex");
+    // The sort page runs its speech model on several CPU threads, which needs cross-origin isolation
+    if (/^\/sort($|[.-])/.test(url.pathname)) {
+      out.headers.set("cross-origin-opener-policy", "same-origin");
+      out.headers.set("cross-origin-embedder-policy", "credentialless");
+    }
     return out;
   }
 

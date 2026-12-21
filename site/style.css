@@ -70,6 +70,7 @@ a { color: inherit; }
   border: 1px solid var(--rule); background: var(--paper); cursor: pointer; font-weight: 560;
 }
 .btn.primary { background: var(--ink); color: var(--table); border-color: var(--ink); }
+a.btn { display: inline-flex; align-items: center; text-decoration: none; }
 .btn:disabled { opacity: .55; cursor: progress; }
 
 .filters {
@@ -253,4 +254,69 @@ dialog::backdrop { background: rgb(10 12 14 / .72); }
 @media (prefers-reduced-motion: no-preference) {
   .detail[open] { animation: rise .16s ease-out; }
   @keyframes rise { from { transform: translateY(10px); opacity: .6; } }
+}
+
+/* Status link to the sort page */
+.status a { color: var(--ink); text-underline-offset: 2px; }
+
+/* Sort on this computer */
+.bar-title { font-weight: 600; color: var(--muted); margin-right: auto; }
+.sorter .bar { padding-bottom: 14px; }
+.sort { max-width: 920px; margin: 0 auto; }
+.sheet {
+  background: var(--paper); border-radius: var(--r-paper);
+  padding: clamp(20px, 4vw, 36px); margin-top: 10px;
+}
+.sheet h1 {
+  margin: 0 0 10px; font-size: clamp(26px, 4vw, 36px); line-height: 1.1; font-weight: 760;
+  font-variation-settings: "wdth" 118; letter-spacing: -0.01em;
+}
+.lede { margin: 0 0 24px; max-width: 62ch; font: 400 17px/1.55 var(--read); }
+.checks { margin: 0 0 24px; border-top: 1px solid var(--rule); }
+.checks div {
+  display: grid; grid-template-columns: 11rem 1fr; gap: 12px;
+  padding: 10px 0; border-bottom: 1px solid var(--rule);
+}
+.checks dt { color: var(--muted); }
+.checks dd { margin: 0; font-weight: 560; font-variant-numeric: tabular-nums; }
+.go { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
+.go .btn { min-width: 9.5rem; }
+.hint { margin: 0; flex: 1; min-width: 16rem; color: var(--muted); font-size: 14px; }
+.problem { margin: 16px 0 0; color: var(--pencil); font-weight: 560; }
+
+.run { margin-top: 28px; }
+.tally { display: flex; align-items: baseline; gap: 8px 24px; flex-wrap: wrap; }
+.tally p { margin: 0; }
+.big {
+  font-size: clamp(44px, 8vw, 72px); font-weight: 780; line-height: 1;
+  font-variation-settings: "wdth" 125; font-variant-numeric: tabular-nums;
+}
+#done-label { font-weight: 600; }
+.pace { color: var(--muted); font-variant-numeric: tabular-nums; }
+.now { display: flex; align-items: center; gap: 12px; min-height: 56px; margin: 14px 0; color: var(--muted); }
+.now img { width: 48px; height: 48px; object-fit: cover; border-radius: var(--r-media); }
+.now p { margin: 0; }
+.now strong { color: var(--ink); font-weight: 600; }
+
+/* Every sorted post lands on the table as a small print; posts turned into text get the red pencil mark */
+.strip { list-style: none; margin: 0 0 24px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.strip li { position: relative; width: 44px; height: 44px; border-radius: 4px; overflow: hidden; background: var(--rule); }
+.strip img { width: 100%; height: 100%; object-fit: cover; }
+.strip li.text::after {
+  content: ""; position: absolute; left: 4px; right: 4px; bottom: 4px; height: 4px;
+  border-radius: 2px; background: var(--pencil);
+}
+.strip li.failed { opacity: .35; }
+
+.log { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--rule); }
+.log li { display: flex; gap: 14px; align-items: flex-start; padding: 12px 0; border-bottom: 1px solid var(--rule); }
+.log img { flex: none; width: 56px; height: 56px; object-fit: cover; border-radius: var(--r-media); }
+.log .t { margin: 0 0 2px; font-weight: 600; }
+.log .d { margin: 0; color: var(--muted); font-size: 14px; }
+.log li.text .verdict { color: var(--pencil); font-weight: 600; }
+.log li.failed .t { color: var(--muted); }
+
+@media (max-width: 720px) {
+  .bar-title { display: none; }
+  .checks div { grid-template-columns: 1fr; gap: 2px; }
 }

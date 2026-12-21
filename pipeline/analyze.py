@@ -1,14 +1,22 @@
-"""Gemini looks at each post and decides: show the media, or just its content as text.
+"""The AI looks at each post and decides: show the media, or just its content as text.
 
 It also pulls out the spoken words, on-screen text, links and tags, so every post is
 searchable whichever way it's shown.
+
+Two backends: Cloudflare Workers AI (Whisper for speech, Gemma 4 for pictures and the
+decision) when CF_AI_TOKEN is set, otherwise Gemini when GEMINI_API_KEY is set. Posts sorted
+by the "Sort on this computer" page arrive separately and are merged by run.py.
 """
 from __future__ import annotations
 
+import base64
 import json
+import re
 import threading
 import time
 from pathlib import Path
+
+import requests
 
 from . import config, media as mediautil
 
@@ -81,12 +89,28 @@ _paused_until = [0.0]
 PAUSE_SECONDS = 120
 
 
+_exhausted = [False]
+
+
+def backend() -> str | None:
+    if config.CF_AI_TOKEN and config.CF_ACCOUNT_ID:
+        return "workers"
+    if config.GEMINI_API_KEY:
+        return "gemini"
+    return None
+
+
 def enabled() -> bool:
-    return bool(config.GEMINI_API_KEY)
+    return backend() is not None
+
+
+def exhausted() -> bool:
+    """The daily allowance is used up: nothing more until tomorrow."""
+    return _exhausted[0]
 
 
 def paused() -> bool:
-    return time.time() < _paused_until[0]
+    return _exhausted[0] or time.time() < _paused_until[0]
 
 
 def _get_client():
@@ -135,18 +159,28 @@ def _parts(files: list[tuple[Path, str]], workdir: Path) -> list:
     return parts
 
 
-def analyze(item: dict, files: list[tuple[Path, str]], workdir: Path) -> dict:
-    from google.genai import errors, types
-
+def _post_text(item: dict) -> str:
     text = item.get("text") or ""
     if item.get("quote"):
-        text += f"\n\n[Quoting @{item['quote']['author'].get('handle')}]: {item['quote'].get('text', '')}"
+        text += f"\n\n[Quoting @{(item['quote'].get('author') or {}).get('handle')}]: {item['quote'].get('text', '')}"
     if item.get("article"):
         text += f"\n\n[Article] {item['article'].get('title') or ''}\n{item['article'].get('text') or ''}"
+    return text
+
+
+def analyze(item: dict, files: list[tuple[Path, str]], workdir: Path) -> dict:
+    if backend() == "workers":
+        return analyze_workers(item, files, workdir)
+    return analyze_gemini(item, files, workdir)
+
+
+def analyze_gemini(item: dict, files: list[tuple[Path, str]], workdir: Path) -> dict:
+    from google.genai import errors, types
+
     prompt = PROMPT.format(
         author=f"@{item['author'].get('handle')}" if item.get("author") else "unknown",
         platform="X" if item["platform"] == "x" else "Instagram",
-        text=text[:20000] or "(no text)",
+        text=_post_text(item)[:20000] or "(no text)",
     )
     contents = _parts(files, workdir) + [prompt]
     cfg = types.GenerateContentConfig(
@@ -182,3 +216,178 @@ def analyze(item: dict, files: list[tuple[Path, str]], workdir: Path) -> dict:
                 continue
             raise
     raise RateLimited("Gemini kept refusing")
+
+
+# ---------- Cloudflare Workers AI ----------
+
+WA_SCHEMA = {k: v for k, v in SCHEMA.items() if k != "propertyOrdering"}
+WA_SCHEMA["properties"] = {k: v for k, v in SCHEMA["properties"].items() if k != "transcript"}
+WA_SCHEMA["required"] = [k for k in SCHEMA["required"] if k != "transcript"]
+WA_SCHEMA["additionalProperties"] = False
+
+WA_PROMPT = PROMPT.replace(
+    "- transcript: the spoken words verbatim, in the original language; empty if no speech\n", ""
+).replace(
+    "Look at the attached media and read the post text, then decide how the post should be shown.",
+    "Look at the attached pictures (for a video, frames from it in order), read the post text and "
+    "what's said in it, then decide how the post should be shown. Answer with JSON only.",
+).replace(
+    " and keep the\ntranscript in the original language", "",
+)
+
+MAX_WA_IMAGES = 6
+WA_FRAMES = 4
+
+
+class _DailyLimit(Exception):
+    pass
+
+
+def _wa_run(model: str, payload: dict, timeout: int = 240) -> dict:
+    url = f"https://api.cloudflare.com/client/v4/accounts/{config.CF_ACCOUNT_ID}/ai/run/{model}"
+    headers = {"Authorization": f"Bearer {config.CF_AI_TOKEN}"}
+    delay = 10
+    for attempt in range(4):
+        if _exhausted[0]:
+            raise RateLimited("Workers AI's daily free allowance is used up")
+        try:
+            r = requests.post(url, headers=headers, json=payload, timeout=timeout)
+        except requests.RequestException as e:
+            if attempt < 3:
+                time.sleep(delay)
+                delay *= 2
+                continue
+            raise RuntimeError(f"Workers AI unreachable: {e}") from None
+        try:
+            body = r.json()
+        except ValueError:
+            body = {}
+        errors = body.get("errors") or []
+        message = "; ".join(str(e.get("message", e)) for e in errors)[:300] or r.text[:300]
+        low = message.lower()
+        if r.status_code == 429 or any(e.get("code") in (3036, 4006) for e in errors if isinstance(e, dict)):
+            if "neuron" in low or "allocation" in low or "daily" in low or "4006" in low:
+                # Free plan: 10,000 neurons a day. Leave the rest for tomorrow's runs
+                _exhausted[0] = True
+                raise RateLimited(f"Workers AI's daily free allowance is used up: {message}")
+            if attempt == 0:
+                time.sleep(15)
+                continue
+            _paused_until[0] = time.time() + PAUSE_SECONDS
+            raise RateLimited(message)
+        if r.status_code >= 500 and attempt < 3:
+            time.sleep(delay)
+            delay *= 2
+            continue
+        if not r.ok or not body.get("success", r.ok):
+            raise RuntimeError(f"{model.split('/')[-1]} answered {r.status_code}: {message}")
+        return body.get("result") or {}
+    raise RuntimeError(f"{model.split('/')[-1]} kept failing")
+
+
+def _b64(path: Path) -> str:
+    return base64.b64encode(path.read_bytes()).decode("ascii")
+
+
+def _transcribe(video: Path, workdir: Path, n: int) -> tuple[str, str]:
+    track = mediautil.audio(video, workdir / f"speech{n}.mp3", config.MAX_AUDIO_MINUTES * 60)
+    if not track:
+        return "", ""
+    res = _wa_run(config.CF_SPEECH_MODEL, {"audio": _b64(track), "task": "transcribe", "vad_filter": True})
+    text = (res.get("text") or "").strip()
+    language = ((res.get("transcription_info") or {}).get("language") or "").strip()
+    return text, language
+
+
+def _json_from(text: str) -> dict:
+    text = (text or "").strip()
+    fenced = re.match(r"^```(?:json)?\s*(.*?)\s*```$", text, re.S)
+    if fenced:
+        text = fenced.group(1)
+    start, end = text.find("{"), text.rfind("}")
+    return json.loads(text[start:end + 1] if start >= 0 and end > start else text)
+
+
+def _message_text(res: dict) -> str:
+    if isinstance(res.get("response"), str):
+        return res["response"]
+    if isinstance(res.get("response"), dict):
+        return json.dumps(res["response"])
+    choice = (res.get("choices") or [{}])[0]
+    content = (choice.get("message") or {}).get("content")
+    if isinstance(content, list):
+        content = "".join(p.get("text", "") for p in content if isinstance(p, dict))
+    return content or ""
+
+
+def analyze_workers(item: dict, files: list[tuple[Path, str]], workdir: Path) -> dict:
+    videos = [p for p, kind in files if kind == "video"]
+    pictures: list[Path] = []
+    for i, (path, kind) in enumerate(files):
+        if len(pictures) >= MAX_WA_IMAGES:
+            break
+        if kind == "video":
+            count = WA_FRAMES if len(files) == 1 else 2
+            pictures += mediautil.frames(path, workdir, count=count, max_side=768, prefix=f"v{i}f")
+        else:
+            small = mediautil.small_image(path, workdir / f"p{i}.jpg")
+            if small:
+                pictures.append(small)
+    pictures = pictures[:MAX_WA_IMAGES]
+
+    said, languages = [], []
+    for n, video in enumerate(videos[:2]):
+        text, language = _transcribe(video, workdir, n)
+        if text:
+            said.append(text)
+            languages.append(language)
+    transcript = "\n\n".join(said)
+
+    prompt = WA_PROMPT.format(
+        author=f"@{item['author'].get('handle')}" if item.get("author") else "unknown",
+        platform="X" if item["platform"] == "x" else "Instagram",
+        text=_post_text(item)[:12000] or "(no text)",
+    )
+    if transcript:
+        prompt += f"\nWhat's said in the video:\n<<<\n{transcript[:12000]}\n>>>\n"
+    elif videos:
+        prompt += "\nNobody speaks in the video\n"
+    if pictures:
+        prompt += f"\n{len(pictures)} picture{'s' if len(pictures) > 1 else ''} attached\n"
+    content = [{"type": "text", "text": prompt}] + [
+        {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{_b64(p)}"}} for p in pictures
+    ]
+    payload = {
+        "messages": [{"role": "user", "content": content}],
+        "response_format": {"type": "json_schema", "json_schema": {"name": "post", "schema": WA_SCHEMA, "strict": True}},
+        "max_completion_tokens": 2048,
+        "temperature": 0.2,
+    }
+    try:
+        res = _wa_run(config.CF_VISION_MODEL, payload)
+    except RuntimeError as e:
+        if "response_format" not in str(e) and "json_schema" not in str(e):
+            raise
+        payload["response_format"] = {"type": "json_object"}
+        res = _wa_run(config.CF_VISION_MODEL, payload)
+    try:
+        result = _json_from(_message_text(res))
+    except json.JSONDecodeError:
+        payload["temperature"] = 0
+        result = _json_from(_message_text(_wa_run(config.CF_VISION_MODEL, payload)))
+
+    result["display"] = "content" if result.get("display") == "content" else "media"
+    result["transcript"] = transcript
+    if languages:
+        result["language"] = languages[0]
+    for key in ("title", "summary", "content", "on_screen_text", "reason", "kind"):
+        result[key] = str(result.get(key) or "").strip()
+    result["title"] = result["title"].rstrip(".")
+    for key in ("links", "tags"):
+        result[key] = [str(v).strip() for v in (result.get(key) or []) if str(v).strip()]
+    result["tags"] = [t.lower() for t in result["tags"]][:6]
+    names = [config.CF_VISION_MODEL.split("/")[-1]]
+    if transcript:
+        names.append(config.CF_SPEECH_MODEL.split("/")[-1])
+    result["model"] = " + ".join(names)
+    return result

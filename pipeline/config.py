@@ -23,6 +23,13 @@ def env(name: str, default: str | None = None) -> str | None:
     return value if value not in (None, "") else default
 
 
+# AI: Cloudflare Workers AI when CF_AI_TOKEN is set (free daily allowance), else Gemini if a key is set
+CF_AI_TOKEN = env("CF_AI_TOKEN")
+CF_SPEECH_MODEL = env("CF_SPEECH_MODEL", "@cf/openai/whisper-large-v3-turbo")
+CF_VISION_MODEL = env("CF_VISION_MODEL", "@cf/google/gemma-4-26b-a4b-it")
+# Speech is billed by the minute, so only the first minutes of long videos are transcribed
+MAX_AUDIO_MINUTES = float(env("MAX_AUDIO_MINUTES", "8"))
+
 GEMINI_API_KEY = env("GEMINI_API_KEY")
 GEMINI_MODEL = env("GEMINI_MODEL", "gemini-3.8-flash")
 
@@ -30,6 +37,7 @@ R2_ACCOUNT_ID = env("R2_ACCOUNT_ID")
 R2_ACCESS_KEY_ID = env("R2_ACCESS_KEY_ID")
 R2_SECRET_ACCESS_KEY = env("R2_SECRET_ACCESS_KEY")
 R2_BUCKET = env("R2_BUCKET", "docsource")
+CF_ACCOUNT_ID = env("CF_ACCOUNT_ID", R2_ACCOUNT_ID)
 
 # Point this at a folder to run everything without R2 (local testing)
 LOCAL_STORE = env("LOCAL_STORE")
