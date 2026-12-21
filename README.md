@@ -39,6 +39,18 @@ Open the site, press **Add**, and paste links or upload a file. Any of these wor
 
 Each sync fetches up to 200 posts, so a big first import takes a few hourly runs. Posts that can't be fetched (deleted, private) show up as a note with a link to the original after 5 tries
 
+## The Chrome extension (automatic syncing)
+
+`extension/` is a Chrome extension that keeps docsource up to date from your own signed-in browser, without passwords or API keys:
+
+- When you bookmark a post on x.com or save one on instagram.com, it sends that link to docsource straight away
+- Every few hours it opens your X bookmarks and Instagram Saved page in a minimised window for 20 seconds and sends anything new, which catches what you saved on your phone
+- **All X bookmarks** and **All Instagram saves** in its popup scroll through everything once, for the first import
+
+To install: download this repo (or the zip), open `chrome://extensions`, switch on Developer mode, press **Load unpacked** and pick the `extension` folder. Then open your docsource site in the same Chrome and sign in, since the extension sends links with that login. Put your Instagram username in the popup (or just open your Saved page once and it fills it in)
+
+It only reads pages you can already see, and only sends post links: the sync job fetches the posts themselves
+
 ## Showing as media or text
 
 Gemini's choice is the default. Open a post and use **Show as Media / Text** to override it; your choice is kept in R2 and survives future syncs. Media is always kept, so switching back costs nothing

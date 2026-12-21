@@ -1,0 +1,191 @@
+// Collects post ids from the content scripts, sends new ones to docsource, and every few
+// hours opens your bookmarks and Saved page in a minimised window to catch phone saves.
+
+const DEFAULTS = { site: "https://docsource.pages.dev", igUser: "", everyHours: 3, auto: true };
+const LIST_WAIT_MS = 20000;
+
+const get = (keys) => chrome.storage.local.get(keys);
+const set = (obj) => chrome.storage.local.set(obj);
+
+async function settings() {
+  const { settings: s } = await get("settings");
+  return { ...DEFAULTS, ...(s || {}) };
+}
+
+async function schedule() {
+  const s = await settings();
+  await chrome.alarms.clear("check");
+  if (s.auto) chrome.alarms.create("check", { delayInMinutes: 2, periodInMinutes: Math.max(1, s.everyHours) * 60 });
+  chrome.alarms.create("flush", { periodInMinutes: 15 });
+}
+
+chrome.runtime.onInstalled.addListener(schedule);
+chrome.runtime.onStartup.addListener(schedule);
+
+const platformOf = (kind) => (kind.startsWith("x") ? "x" : "ig");
+const linkOf = (p, id) => (p === "x" ? `https://x.com/i/status/${id}` : `https://www.instagram.com/p/${id}/`);
+
+async function addFound(kind, ids) {
+  const p = platformOf(kind);
+  const { sent = {}, pending = [] } = await get(["sent", "pending"]);
+  const queued = new Set(pending.map((x) => x.key));
+  const fresh = [];
+  for (const id of ids) {
+    if (!/^[\w-]{1,30}$/.test(id)) continue;
+    const key = `${p}:${id}`;
+    if (sent[key] || queued.has(key)) continue;
+    queued.add(key);
+    fresh.push({ key, p, id, saved: kind.endsWith("save") });
+  }
+  if (!fresh.length) return;
+  // Saves you just made go first; list pages arrive newest first already
+  await set({ pending: [...pending, ...fresh] });
+  await badge();
+  clearTimeout(addFound.timer);
+  addFound.timer = setTimeout(flush, 3000);
+}
+
+async function log(patch) {
+  const { status = {} } = await get("status");
+  await set({ status: { ...status, ...patch } });
+}
+
+async function badge() {
+  const { pending = [], status = {} } = await get(["pending", "status"]);
+  const text = status.error ? "!" : pending.length ? String(Math.min(pending.length, 999)) : "";
+  chrome.action.setBadgeText({ text });
+  chrome.action.setBadgeBackgroundColor({ color: status.error ? "#B42A22" : "#191C21" });
+}
+
+let flushing = false;
+async function flush() {
+  if (flushing) return;
+  flushing = true;
+  try {
+    const { pending = [] } = await get("pending");
+    if (!pending.length) return;
+    const s = await settings();
+    const batch = pending.slice(0, 500);
+    const form = new FormData();
+    form.append("links", batch.map((x) => linkOf(x.p, x.id)).join("\n"));
+    let res;
+    try {
+      res = await fetch(`${s.site.replace(/\/+$/, "")}/api/add`, { method: "POST", body: form, credentials: "include" });
+    } catch (e) {
+      await log({ error: `Couldn't reach ${s.site}`, errorAt: Date.now() });
+      return;
+    }
+    if (res.status === 401) {
+      await log({ error: "Signed out of docsource: open your site in this Chrome and sign in", errorAt: Date.now() });
+      return;
+    }
+    if (!res.ok) {
+      await log({ error: `docsource answered ${res.status}`, errorAt: Date.now() });
+      return;
+    }
+    const { sent = {}, pending: now = [], status = {} } = await get(["sent", "pending", "status"]);
+    const done = new Set(batch.map((x) => x.key));
+    batch.forEach((x) => { sent[x.key] = Date.now(); });
+    await set({
+      sent,
+      pending: now.filter((x) => !done.has(x.key)),
+      status: { ...status, error: "", lastSentAt: Date.now(), lastSentCount: batch.length, totalSent: (status.totalSent || 0) + batch.length },
+    });
+    if (now.length > batch.length) setTimeout(flush, 1000);
+  } finally {
+    flushing = false;
+    await badge();
+  }
+}
+
+// Open a list page out of sight, let it load its newest posts, then close it
+async function peek(url) {
+  let win;
+  try {
+    win = await chrome.windows.create({ url, state: "minimized", focused: false });
+  } catch {
+    const tab = await chrome.tabs.create({ url, active: false });
+    win = { tabId: tab.id };
+  }
+  await new Promise((r) => setTimeout(r, LIST_WAIT_MS));
+  try {
+    if (win.id !== undefined) await chrome.windows.remove(win.id);
+    else await chrome.tabs.remove(win.tabId);
+  } catch {}
+}
+
+async function check() {
+  const s = await settings();
+  await log({ checkingSince: Date.now() });
+  await peek("https://x.com/i/bookmarks");
+  if (s.igUser) await peek(`https://www.instagram.com/${encodeURIComponent(s.igUser)}/saved/all-posts/`);
+  await log({ checkingSince: 0, lastCheckAt: Date.now() });
+  await flush();
+}
+
+async function importAll(platform) {
+  const s = await settings();
+  if (platform === "ig" && !s.igUser) return { error: "Add your Instagram username first" };
+  const url = platform === "x" ? "https://x.com/i/bookmarks"
+    : `https://www.instagram.com/${encodeURIComponent(s.igUser)}/saved/all-posts/`;
+  const tab = await chrome.tabs.create({ url, active: true });
+  await log({ importing: platform, importCount: 0 });
+  // Wait for the page, then ask its script to scroll through everything
+  for (let i = 0; i < 30; i++) {
+    await new Promise((r) => setTimeout(r, 1000));
+    const t = await chrome.tabs.get(tab.id).catch(() => null);
+    if (!t) return { error: "The tab was closed" };
+    if (t.status === "complete" && i >= 4) break;
+  }
+  await chrome.tabs.sendMessage(tab.id, { type: "import" }).catch(() => {});
+  return { ok: true, tabId: tab.id };
+}
+
+chrome.runtime.onMessage.addListener((msg, sender, reply) => {
+  (async () => {
+    switch (msg?.type) {
+      case "found":
+        await addFound(msg.kind, msg.ids || []);
+        return reply({ ok: true });
+      case "ig-user": {
+        const s = await settings();
+        if (!s.igUser) await set({ settings: { ...s, igUser: msg.user } });
+        return reply({ ok: true });
+      }
+      case "import-progress":
+        await log({ importing: msg.platform, importCount: msg.count });
+        return reply({ ok: true });
+      case "import-done":
+        await log({ importing: "", importCount: msg.count, lastImport: { platform: msg.platform, count: msg.count, at: Date.now() } });
+        await flush();
+        if (sender.tab?.id) chrome.tabs.remove(sender.tab.id).catch(() => {});
+        return reply({ ok: true });
+      case "get-state": {
+        const { status = {}, pending = [], sent = {} } = await get(["status", "pending", "sent"]);
+        return reply({ settings: await settings(), status, pending: pending.length, sent: Object.keys(sent).length });
+      }
+      case "save-settings": {
+        const s = await settings();
+        await set({ settings: { ...s, ...msg.settings } });
+        await schedule();
+        return reply({ ok: true });
+      }
+      case "check-now":
+        check();
+        return reply({ ok: true });
+      case "import":
+        return reply(await importAll(msg.platform));
+      case "send-now":
+        await flush();
+        return reply({ ok: true });
+      default:
+        return reply({ ok: false });
+    }
+  })();
+  return true;
+});
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (alarm.name === "check") check();
+  if (alarm.name === "flush") flush();
+});

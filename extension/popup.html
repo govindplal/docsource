@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>docsource sync</title>
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <header>
+    <h1>docsource</h1>
+    <a id="open" href="#" target="_blank" rel="noopener">Open library</a>
+  </header>
+
+  <p id="status" class="status" role="status">Loading…</p>
+  <p id="error" class="error" role="alert" hidden></p>
+
+  <div class="actions">
+    <button id="check" type="button" class="primary">Check for new saves</button>
+    <button id="send" type="button" hidden>Send waiting posts</button>
+  </div>
+
+  <section>
+    <h2>First import</h2>
+    <p class="hint">Opens the page and scrolls through all of it. Keep the tab open until it closes by itself</p>
+    <div class="actions">
+      <button id="import-x" type="button">All X bookmarks</button>
+      <button id="import-ig" type="button">All Instagram saves</button>
+    </div>
+  </section>
+
+  <section>
+    <h2>Settings</h2>
+    <label>Instagram username
+      <input id="ig-user" type="text" autocomplete="off" spellcheck="false" placeholder="your username">
+    </label>
+    <label class="row"><input id="auto" type="checkbox"> Check every
+      <select id="every">
+        <option value="1">hour</option>
+        <option value="3">3 hours</option>
+        <option value="6">6 hours</option>
+        <option value="12">12 hours</option>
+      </select>
+    </label>
+    <label>Library address
+      <input id="site" type="url" spellcheck="false">
+    </label>
+    <button id="save" type="button">Save settings</button>
+  </section>
+
+  <script src="popup.js"></script>
+</body>
+</html>
