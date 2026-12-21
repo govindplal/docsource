@@ -4,11 +4,11 @@
 
 const $ = (s) => document.querySelector(s);
 
-const MAX_IMAGES = 4;           // pictures or video frames per post
-const MAX_SIDE = 896;           // pixels, longest side of each picture sent to the model
+const MAX_IMAGES = 3;           // pictures or video frames per post
+const MAX_SIDE = 768;           // pixels, longest side of each picture sent to the model
 const MAX_AUDIO_SECONDS = 900;  // longer videos are judged from their frames alone
 const AHEAD = 2;                // posts prepared while the model works on the current one
-const PROMPT_VERSION = "browser-1";
+const PROMPT_VERSION = "browser-2";
 
 const KINDS = ["tutorial", "tools", "tips", "news", "opinion", "recipe", "travel", "place", "art",
   "design", "product", "humor", "music", "fitness", "quote", "code", "career", "finance", "science", "other"];
@@ -16,32 +16,43 @@ const KINDS = ["tutorial", "tools", "tips", "news", "opinion", "recipe", "travel
 const SCHEMA = {
   type: "object",
   properties: {
-    reason: { type: "string" },
-    display: { type: "string", enum: ["media", "content"] },
     title: { type: "string" },
     summary: { type: "string" },
+    display: { type: "string", enum: ["media", "content"] },
+    reason: { type: "string" },
     content: { type: "string" },
     on_screen_text: { type: "string" },
-    links: { type: "array", items: { type: "string" }, maxItems: 20 },
+    links: { type: "array", items: { type: "string" }, maxItems: 15 },
     tags: { type: "array", items: { type: "string" }, maxItems: 6 },
     kind: { type: "string", enum: KINDS },
   },
-  required: ["reason", "display", "title", "summary", "content", "on_screen_text", "links", "tags", "kind"],
+  required: ["title", "summary", "display", "reason", "content", "on_screen_text", "links", "tags", "kind"],
   additionalProperties: false,
 };
 
 const SYSTEM = `You sort posts someone saved on X and Instagram into their personal library.
-For each post you get its caption, what's said in it if it's a video, and a few pictures or video frames.
-Answer with JSON only.
+You get the post's caption, what's said in it if it's a video, and a few pictures or video frames.
 
-reason: one short sentence on why you chose display
-display: "media" when the visuals are the point: places, travel, scenery, food, art or design inspiration, fashion, how a product looks, a demo or motion you need to see, humour, music, a performance, animals.
-"content" when the value is information that text captures fully: tips or an explanation spoken to camera, a list of tools, apps, sites, books or films, steps, a recipe, a screenshot or slide of text, a quote, news, an announcement, code.
+The key question: would this person lose anything by reading a text version instead of seeing the post?
+Choose display "content" (keep as text) when the value is the information:
+- someone talking to camera with tips, advice or an explanation
+- a recommendation or list: tools, apps, websites, AI models, books, films, courses, places to visit
+- steps, a recipe, a how-to, code, a prompt
+- a screenshot, slide or infographic that is mostly words
+- news, an announcement, a quote, a thread of thoughts
+Choose display "media" (keep the picture or video) only when seeing it matters:
+- scenery, travel, food shots, art, design or UI inspiration, fashion, how a product looks
+- a demo or motion you have to watch, humour, music, dance, a performance, animals, a story told on camera
+When unsure, prefer "content" if the caption or speech carries useful information.
+
+Fields:
 title: what the post is, specific and plain, under 70 characters, no full stop at the end
-summary: one or two sentences
-content: when display is "content", all the useful information as Markdown (lists, numbered steps, names, numbers, links), complete but under 300 words, no filler such as "In this video". When display is "media", one or two sentences on what's shown plus useful specifics like place names, products or credits
-on_screen_text: text that appears in the pictures, in order, without repeats; empty if there is none
-links: URLs, @handles, websites, apps, tools, books and places named in the post
+summary: one sentence
+display: "content" or "media", from the question above
+reason: a few words on why, in plain language
+content: for "content", the useful information as Markdown: list every tool, step, name, number and link, under 200 words, no filler. For "media", one sentence on what's shown
+on_screen_text: the main words visible in the pictures, under 80 words; empty if none
+links: URLs, @handles, websites, apps, tools, books and places named
 tags: 2 to 6 short lowercase topic tags
 kind: the one word that fits best
 Write in English.`;
