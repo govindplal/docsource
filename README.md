@@ -19,6 +19,7 @@ Everything I save on X and Instagram, in one private site. Videos stay videos, i
   - **Cloudflare Workers AI** in the sync (Whisper for speech, Gemma 4 for pictures and the decision), within the free 10,000 neurons a day: roughly 100 posts a day
   - **Your own laptop**, on the site's "Sort on this computer" page: Gemini Nano built into Chrome plus Whisper in the browser, free and unlimited while the tab is open. Good for clearing a big backlog
   - **Gemini**, if `GEMINI_API_KEY` is set and `CF_AI_TOKEN` isn't
+  - **A Modal GPU** for a big backlog: `cloud/sort_backlog.py` runs Whisper and Gemma 4 26B on an H100 and sorts thousands of posts in a few hours within Modal's free monthly credits. Add `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET` (modal.com → Settings → API tokens) as repository secrets, then Actions → **AI backlog (Modal)** → Run workflow. It skips posts that are already sorted and never overwrites a result that's waiting
 - **The site** is plain HTML/CSS/JS in `site/` with Cloudflare Pages Functions in `functions/` for the password gate, the API and streaming media from R2
 
 ## One-time setup

@@ -174,10 +174,18 @@ function renderStatus() {
   if (s.queue) parts.push(`${s.queue} waiting to be fetched`);
   else if (s.inbox) parts.push("new links waiting");
   const needAI = state.items.filter((it) => it.needs_ai).length;
-  if (needAI) parts.push(`${needAI} waiting for AI`);
+  const job = s.ai_job;
+  const jobLive = job && ["starting", "loading models", "sorting"].includes(job.state) && Date.now() / 1000 - job.updated_at < 1200;
+  if (jobLive) {
+    const done = (job.sorted || 0) + (job.kept_existing || 0);
+    parts.push(job.state === "sorting"
+      ? `AI sorting in the cloud: ${done.toLocaleString()} of ${job.total.toLocaleString()}`
+      : `AI sorting in the cloud is starting (${job.total.toLocaleString()} posts)`);
+  }
+  if (needAI && !jobLive) parts.push(`${needAI} waiting for AI`);
   const el = $("#status");
   el.textContent = parts.join(", ");
-  if (needAI) {
+  if (needAI && !jobLive) {
     const a = document.createElement("a");
     a.href = "/sort";
     a.textContent = "sort them on this computer";

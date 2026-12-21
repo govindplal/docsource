@@ -7,15 +7,22 @@ async function readJSON(bucket, key, fallback) {
 }
 
 export async function onRequestGet({ env }) {
-  const [overrides, state, queue, inbox] = await Promise.all([
+  const [overrides, state, queue, inbox, aiJob] = await Promise.all([
     readJSON(env.MEDIA, "data/overrides.json", {}),
     readJSON(env.MEDIA, "data/state.json", {}),
     readJSON(env.MEDIA, "data/queue.json", []),
     env.MEDIA.list({ prefix: "inbox/", limit: 100 }),
+    readJSON(env.MEDIA, "data/ai_job.json", null),
   ]);
   const waitingFiles = inbox.objects.filter((o) => !o.key.startsWith("inbox/done/")).length;
   return Response.json(
-    { overrides, status: { last_run: state.last_run || null, running: state.running || null, queue: queue.length, inbox: waitingFiles } },
+    {
+      overrides,
+      status: {
+        last_run: state.last_run || null, running: state.running || null, queue: queue.length, inbox: waitingFiles,
+        ai_job: aiJob, // the Modal backlog job, when one has run
+      },
+    },
     { headers: { "cache-control": "no-store" } },
   );
 }

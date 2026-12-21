@@ -1,0 +1,54 @@
+# Sorts every post still waiting for AI on a Modal GPU (Whisper + Gemma 4), using Modal's
+# monthly free credits. Results land in R2 next to the sort page's, and the next sync merges
+# them. Posts that are already sorted, or have a result waiting, are left alone.
+#
+# Needs two secrets from modal.com → Settings → API tokens: MODAL_TOKEN_ID and MODAL_TOKEN_SECRET
+name: AI backlog (Modal)
+
+on:
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: "How many posts to sort (0 = all that are waiting)"
+        default: "0"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-backlog
+
+jobs:
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ vars.R2_BUCKET || 'docsource' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check settings
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
+            echo "::error::Add MODAL_TOKEN_ID and MODAL_TOKEN_SECRET (modal.com → Settings → API tokens) as repository secrets."
+            exit 1
+          fi
+      - name: Install Modal
+        run: pip install modal==1.7.1
+      - name: Give Modal the R2 settings
+        # Stored as a Modal secret named docsource-r2; nothing is printed
+        run: |
+          modal secret create docsource-r2 --force \
+            R2_ACCOUNT_ID="$R2_ACCOUNT_ID" R2_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" \
+            R2_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY" R2_BUCKET="$R2_BUCKET" > /dev/null
+      - name: Deploy the job
+        run: modal deploy cloud/sort_backlog.py
+      - name: Start it
+        run: python cloud/start.py "${{ inputs.limit }}"

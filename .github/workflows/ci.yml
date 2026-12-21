@@ -24,6 +24,7 @@ jobs:
         run: |
           command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
           pip install -U -r requirements.txt
+          pip install modal==1.7.1   # for the Modal job's tests
       - name: Link parsing
         run: python -m unittest discover -s tests -v
       - name: Fetch one X post and two Instagram posts
