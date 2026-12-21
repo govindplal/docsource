@@ -40,6 +40,7 @@ jobs:
       CF_SPEECH_MODEL: ${{ vars.CF_SPEECH_MODEL || '@cf/openai/whisper-large-v3-turbo' }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.8-flash' }}
+      USE_GEMINI: ${{ vars.USE_GEMINI }}
     steps:
       - name: Check setup
         id: setup
@@ -50,8 +51,8 @@ jobs:
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
-          if [ -z "$CF_AI_TOKEN" ] && [ -z "$GEMINI_API_KEY" ]; then
-            echo "::warning::No AI is set up (CF_AI_TOKEN or GEMINI_API_KEY): posts are saved, AI sorting waits for the sort page or a key."
+          if [ -z "$CF_AI_TOKEN" ]; then
+            echo "::notice::No CF_AI_TOKEN: new posts are saved and wait for the AI (the Modal backlog job, or Workers AI once the token is added)."
           fi
 
       - uses: actions/checkout@v6

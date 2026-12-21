@@ -89,9 +89,9 @@ def _run_ai(item: dict, files: list[tuple[Path, str]], workdir: Path) -> None:
         item["needs_ai"] = False
         item.pop("ai_error", None)
     except analyze.RateLimited:
-        item["needs_ai"] = True  # analysed in the catch-up pass or a later run
-    except Exception as e:  # keep the post even if Gemini fails on it
-        item["needs_ai"] = True
+        item["needs_ai"] = not item.get("ai")  # analysed in the catch-up pass or a later run
+    except Exception as e:  # keep the post even if the AI fails on it
+        item["needs_ai"] = not item.get("ai")
         item["ai_error"] = str(e)[:300]
 
 
@@ -340,8 +340,10 @@ def sync() -> dict:
                 if time.time() > deadline or analyze.exhausted():
                     return
                 for it in pending:
+                    if not it.get("needs_ai"):
+                        continue  # sorted meanwhile (merged from the Modal job or the sort page)
                     if store.get_bytes(browser_key(it["id"])) is not None:
-                        continue  # already sorted on the sort page, merged at the next save
+                        continue  # a result is waiting, merged at the next save
                     if analyze.paused():
                         if analyze.exhausted():
                             return

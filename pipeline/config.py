@@ -32,6 +32,7 @@ MAX_AUDIO_MINUTES = float(env("MAX_AUDIO_MINUTES", "8"))
 
 GEMINI_API_KEY = env("GEMINI_API_KEY")
 GEMINI_MODEL = env("GEMINI_MODEL", "gemini-3.8-flash")
+USE_GEMINI = env("USE_GEMINI", "") == "1"  # off by default: Workers AI or the Modal job sort instead
 
 R2_ACCOUNT_ID = env("R2_ACCOUNT_ID")
 R2_ACCESS_KEY_ID = env("R2_ACCESS_KEY_ID")

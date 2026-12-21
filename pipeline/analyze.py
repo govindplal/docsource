@@ -95,7 +95,8 @@ _exhausted = [False]
 def backend() -> str | None:
     if config.CF_AI_TOKEN and config.CF_ACCOUNT_ID:
         return "workers"
-    if config.GEMINI_API_KEY:
+    # Gemini's free tier couldn't keep up and doesn't give categories: only when asked for
+    if config.GEMINI_API_KEY and config.USE_GEMINI:
         return "gemini"
     return None
 
