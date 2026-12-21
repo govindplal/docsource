@@ -21,6 +21,7 @@ def meta(store) -> dict:
     return {
         "overrides": store.get_json("data/overrides.json", {}),
         "keep": store.get_json("data/keep.json", {}),
+        "not_saved": (store.get_json("data/not_saved.json", {}) or {}).get("ids", []),
         "status": {
             "last_run": state.get("last_run"),
             "running": state.get("running"),

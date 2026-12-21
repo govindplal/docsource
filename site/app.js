@@ -2,7 +2,7 @@
 
 const $ = (s, el = document) => el.querySelector(s);
 const state = {
-  items: [], overrides: {}, keep: {}, status: {},
+  items: [], overrides: {}, keep: {}, notSaved: new Set(), status: {},
   src: "all", type: "all", q: "", cat: "all", hidden: false,
   list: [], rendered: 0, cols: [], openId: null, dirty: false,
 };
@@ -114,6 +114,7 @@ function haystack(it) {
 function isHidden(it) {
   const mine = state.keep[it.id];
   if (mine === true || mine === false) return !mine;
+  if (state.notSaved.has(it.id)) return true; // not in your Instagram saves (liked, say)
   return it.ai?.useful === false;
 }
 
@@ -149,6 +150,7 @@ async function load() {
     state.items = index.items || [];
     state.overrides = meta.overrides || {};
     state.keep = meta.keep || {};
+    state.notSaved = new Set(meta.not_saved || []);
     state.status = meta.status || {};
   } catch (e) {
     $("#count").textContent = `Couldn't load the library (${e.message}), reload to try again`;
@@ -408,6 +410,9 @@ function renderReader(it) {
         <button type="button" data-keep="false" aria-pressed="${hidden}">Hide</button>
       </div>
       ${mine === true || mine === false ? `<button class="linkish" type="button" data-keep="">Use the AI's choice</button>` : ""}</div>`;
+  if (state.notSaved.has(it.id) && mine !== true) {
+    control += `<p class="why">Hidden: it isn't in your Instagram saves, maybe you only liked it</p>`;
+  }
   if (ai.category) {
     control += `<p class="why">${esc(ai.category)}${ai.place ? `: ${esc(ai.place)}` : ""}${ai.useful === false ? " (the AI hid it)" : ""}</p>`;
   }

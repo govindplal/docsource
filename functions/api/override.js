@@ -13,6 +13,14 @@ async function writeJSON(bucket, key, data) {
 export async function onRequestPost({ request, env }) {
   let body;
   try { body = await request.json(); } catch { return Response.json({ error: "Send JSON" }, { status: 400 }); }
+  // The full list of Instagram posts in the library that aren't in your Instagram saves
+  // (posts you only liked, say), worked out by comparing with your saved list: hidden, not deleted
+  if (Array.isArray(body.not_saved)) {
+    const ids = body.not_saved.map(String).filter((v) => /^ig:[\w-]{1,40}$/.test(v));
+    await writeJSON(env.MEDIA, "data/not_saved.json", { ids, checked_at: Date.now() });
+    return Response.json({ ok: true, count: ids.length });
+  }
+
   const id = String(body.id || "");
   if (!/^(x|ig):[\w-]{1,40}$/.test(id)) return Response.json({ error: "Unknown post id" }, { status: 400 });
 
