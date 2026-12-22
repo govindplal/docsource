@@ -8,6 +8,7 @@
   <meta name="theme-color" content="#1D2024" media="(prefers-color-scheme: dark)">
   <title>docsource</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23191C21'/%3E%3Cpath d='M7 21c5 2 12 2 18-2' stroke='%23FF7468' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+  <script>try{var t=localStorage.getItem("theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=Source+Serif+4:ital,opsz,wght@0,8..60,400..600;1,8..60,400&display=swap">
@@ -22,6 +23,7 @@
         <input id="q" type="search" placeholder="Search what’s said, written or shown" autocomplete="off" enterkeyhint="search">
       </label>
       <button id="add-open" class="btn primary" type="button">Add</button>
+      <button id="more-open" class="icon-btn plain" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More: what was done, rules, theme"><svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="3.5" cy="9" r="1.6"/><circle cx="9" cy="9" r="1.6"/><circle cx="14.5" cy="9" r="1.6"/></svg></button>
     </div>
     <nav class="filters" aria-label="Filter saved posts">
       <div class="group" role="group" aria-label="Source">
@@ -37,25 +39,22 @@
         <button class="chip" data-f="type" data-v="content" aria-pressed="false">Turned into text</button>
       </div>
       <div class="group" role="group" aria-label="Where and what">
-        <label class="sr" for="view">Show</label>
-        <select id="view" class="cat" hidden><option value="library">Library</option></select>
-        <label class="sr" for="cat">Category</label>
-        <select id="cat" class="cat"><option value="all">All categories</option></select>
+        <button id="view" class="pick" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Where" hidden><span>Library</span></button>
+        <button id="cat" class="pick" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Category" hidden><span>All categories</span></button>
+        <button id="tag" class="pick" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Tag" hidden><span>All tags</span></button>
       </div>
       <p id="status" class="status" aria-live="polite"></p>
     </nav>
   </header>
 
   <main>
+    <section id="notice" class="notice" aria-live="polite" hidden></section>
     <p id="count" class="count"></p>
     <div id="bulk" class="bulk" hidden>
-      <label class="sr" for="bulk-move">Move everything shown</label>
-      <select id="bulk-move" class="cat boxed"></select>
-      <form id="bulk-new" class="new-group" hidden>
-        <input name="group" maxlength="60" placeholder="Group name" aria-label="New group name" required>
-        <button class="btn" type="submit">Move</button>
-      </form>
+      <button id="bulk-move" class="pick boxed" type="button" aria-haspopup="menu" aria-expanded="false"><span>Move these to</span></button>
+      <button id="bulk-restore" class="btn" type="button">Restore these</button>
       <button id="bulk-delete" class="linkish danger" type="button">Delete these for good</button>
+      <button id="bulk-drop-list" class="linkish danger" type="button">Delete this list</button>
     </div>
     <div id="grid" class="grid" aria-live="polite"></div>
     <div id="more" class="more" aria-hidden="true"></div>
@@ -73,6 +72,15 @@
       </div>
     </div>
   </dialog>
+
+  <dialog id="panel" class="panel" aria-labelledby="panel-title">
+    <div class="panel-inner">
+      <header><h2 id="panel-title"></h2><button class="icon-btn plain" id="panel-close" type="button" aria-label="Close">&#215;</button></header>
+      <div class="panel-body" id="panel-body"></div>
+    </div>
+  </dialog>
+
+  <div id="menu" class="menu" popover role="menu" aria-label="Choices"></div>
 
   <dialog id="add" class="add" aria-labelledby="add-title">
     <form id="add-form" method="dialog">

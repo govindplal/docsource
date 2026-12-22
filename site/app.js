@@ -2,9 +2,16 @@
 
 const $ = (s, el = document) => el.querySelector(s);
 const state = {
-  items: [], overrides: {}, keep: {}, notSaved: new Set(), status: {},
-  src: "all", type: "all", q: "", cat: "all", view: "library", groups: {}, deleted: new Set(),
-  list: [], rendered: 0, cols: [], openId: null, dirty: false,
+  items: [], byId: new Map(), overrides: {}, keep: {}, notSaved: new Set(), status: {},
+  src: "all", type: "all", q: "", cat: "all", tag: "all", view: "library", groups: {}, deleted: new Set(),
+  tags: {}, // your tags: id → { add: [yours], hide: [the AI's you removed] }
+  bin: {}, // posts waiting in the bin: id → { at, by }
+  lists: {}, // your lists: id → { name, entries: [{ id, from, title, place, note, photos }] }
+  rules: [], // what the AI learned from your instructions
+  activity: [], // what you and the rules did, newest last
+  plan: null, askDone: null, // the AI's plan for the open post, and what was just done
+  list: [], rendered: 0, cols: [], openId: null, openEntry: null, dirty: false, places: new Map(),
+  build: null, hashOf: null, panel: null,
   found: null, // the search index's answer for the current words: { q, order: id → rank, why: id → reasons }
   seek: null, // where to open the next post: { id, m (which video or picture), t (seconds) }
 };
@@ -107,10 +114,20 @@ function haystack(it) {
   it._hay = [
     it.text, it.quote?.text, it.quote?.author?.handle, it.article?.title, it.article?.text,
     it.author?.handle, it.author?.name, it.location, ai.title, ai.summary, ai.content,
-    ai.transcript, ai.on_screen_text, ai.kind, ai.category, ai.place, ...(ai.tags || []), ...(ai.links || []),
+    ai.transcript, ai.on_screen_text, ai.kind, ai.category, ai.place, ...tagsOf(it), ...(ai.links || []),
   ].filter(Boolean).join("\n").toLowerCase();
   return it._hay;
 }
+
+// The AI's tags less the ones you removed, then yours (pipeline/search.py tags_of does the same)
+function tagsOf(it) {
+  const mine = state.tags[it.id];
+  const hide = new Set(mine?.hide || []);
+  const ai = (it.ai?.tags || []).filter((t) => !hide.has(String(t).toLowerCase()));
+  const have = new Set(ai.map((t) => String(t).toLowerCase()));
+  return [...ai, ...(mine?.add || []).filter((t) => !have.has(t))];
+}
+const hasTag = (it, tag) => tagsOf(it).some((t) => String(t).toLowerCase() === tag);
 
 // Hidden: the AI marked it as just for fun (comedy, dance, memes...), or you hid it yourself
 function isHidden(it) {
@@ -122,9 +139,10 @@ function isHidden(it) {
 
 const categoryOf = (it) => it.ai?.category || "";
 
-// Where a post lives: the library, Hidden, or a group of your own. Deleted posts live nowhere
+// Where a post lives: the library, Hidden, the bin, or a group of your own. Deleted posts live nowhere
 function placeOf(it) {
   if (state.deleted.has(it.id)) return null;
+  if (state.bin[it.id]) return "bin";
   const group = state.groups[it.id];
   if (group) return `group:${group}`;
   return isHidden(it) ? "hidden" : "library";
@@ -135,6 +153,7 @@ const groupNames = () => [...new Set(Object.values(state.groups))].sort((a, b) =
 function matches(it) {
   if (placeOf(it) !== state.view) return false;
   if (state.cat !== "all" && categoryOf(it) !== (state.cat === "none" ? "" : state.cat)) return false;
+  if (state.tag !== "all" && !hasTag(it, state.tag)) return false;
   if (state.src !== "all" && it.platform !== state.src) return false;
   const d = displayOf(it);
   if (state.type === "video" && !hasVideo(it)) return false;
@@ -159,25 +178,63 @@ const whyOf = (it) => (state.q && state.found?.why.get(it.id)) || null;
 async function getJSON(url, opts) {
   const r = await fetch(url, { cache: "no-store", ...opts });
   if (r.status === 401) { location.reload(); throw new Error("signed out"); }
-  if (!r.ok) throw new Error(`${url} answered ${r.status}`);
+  if (!r.ok) {
+    const said = await r.json().then((d) => d.error).catch(() => null);
+    throw new Error(said || `${url} answered ${r.status}`);
+  }
   return r.json();
+}
+
+const postJSON = (url, body) => getJSON(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+function setItems(items) {
+  state.items = items || [];
+  state.byId = new Map(state.items.map((it) => [it.id, it]));
+}
+
+function absorbMeta(meta) {
+  state.overrides = meta.overrides || {};
+  state.keep = meta.keep || {};
+  state.groups = meta.groups || {};
+  state.deleted = new Set(meta.deleted || []);
+  state.notSaved = new Set(meta.not_saved || []);
+  absorb({ tags: meta.tags || {}, bin: { ids: meta.bin || {} }, lists: { lists: meta.lists || {} },
+    rules: { rules: meta.rules || [] }, activity: { events: meta.activity || [] } });
+}
+
+// What a change sent back: the files it rewrote
+function absorb(changed = {}) {
+  if (changed.tags) {
+    state.tags = changed.tags;
+    for (const it of state.items) delete it._hay;
+  }
+  if (changed.bin) state.bin = changed.bin.ids || {};
+  if (changed.lists) state.lists = changed.lists.lists || {};
+  if (changed.rules) state.rules = changed.rules.rules || [];
+  if (changed.activity) state.activity = (changed.activity.events || []).slice(-200);
+  if (changed.keep) state.keep = changed.keep;
+  if (changed.groups) state.groups = changed.groups;
+  if (changed.overrides) state.overrides = changed.overrides;
+}
+
+async function act(body) {
+  const r = await postJSON("/api/act", body);
+  absorb(r.changed);
+  return r;
 }
 
 async function load() {
   try {
     const [index, meta] = await Promise.all([getJSON("/api/items"), getJSON("/api/meta")]);
-    state.items = index.items || [];
-    state.overrides = meta.overrides || {};
-    state.keep = meta.keep || {};
-    state.groups = meta.groups || {};
-    state.deleted = new Set(meta.deleted || []);
-    state.notSaved = new Set(meta.not_saved || []);
+    setItems(index.items);
+    absorbMeta(meta);
     state.status = meta.status || {};
   } catch (e) {
     $("#count").textContent = `Couldn't load the library (${e.message}), reload to try again`;
     return;
   }
   renderStatus();
+  renderNotice();
   apply();
   openFromHash();
 }
@@ -188,13 +245,20 @@ async function refreshMeta() {
     const wasRunning = !!state.status?.running;
     state.status = meta.status || {};
     renderStatus();
+    const busy = $("#detail").open || $("#panel").open || menu.button;
     // While a sync runs (or just after one), pull in new posts unless a post is open
-    if ((state.status.running || wasRunning) && !$("#detail").open && !state.q && window.scrollY < 400) {
+    if ((state.status.running || wasRunning) && !busy && !state.q && window.scrollY < 400) {
       const index = await getJSON("/api/items");
       if ((index.items || []).length !== state.items.length) {
-        state.items = index.items || [];
+        setItems(index.items);
         apply();
       }
+    }
+    // A sync's rules did something: show it
+    if (!busy && (meta.activity || []).at(-1)?.id !== state.activity.at(-1)?.id) {
+      absorbMeta(meta);
+      renderNotice();
+      apply();
     }
   } catch { /* status is optional */ }
 }
@@ -245,68 +309,248 @@ function columnCount() {
   return Math.max(window.innerWidth < 360 ? 1 : 2, Math.floor((w + gap) / (min + gap)));
 }
 
-// The view menu (Library, Hidden, your groups), the category menu for what's in view, and the
-// bar for acting on everything shown in Hidden or a group
-function renderMenus() {
+// ---------- menus ----------
+const CHEVRON = '<svg viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4"/></svg>';
+const TICK = '<svg class="tick" viewBox="0 0 14 10" aria-hidden="true"><path d="M1.5 5.2l3.4 3.3 7.6-7" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const menu = { el: $("#menu"), button: null, items: [], pick: null, closed: { button: null, at: 0 } };
+const canPop = typeof HTMLElement.prototype.showPopover === "function";
+if (!canPop) menu.el.classList.add("nopop");
+const menuOpen = () => (canPop ? menu.el.matches(":popover-open") : menu.el.classList.contains("shown"));
+
+function setPick(button, label, on = false) {
+  button.innerHTML = `<span>${esc(label)}</span>${CHEVRON}`;
+  button.classList.toggle("on", on);
+}
+
+// items: { label, value, n, on (true for the current choice), danger, ask (a name to type, value(name) the choice) },
+// { head: "a section" } or { sep: true }. pick(value) runs on a choice
+function openMenu(button, items, pick, { find } = {}) {
+  if (menu.button === button) return closeMenu(true);
+  if (menu.closed.button === button && performance.now() - menu.closed.at < 300) return; // it was just closed by this click
+  closeMenu();
+  Object.assign(menu, { button, items, pick });
+  const el = menu.el;
+  // Inside an open dialog the menu has to live in it, or the dialog leaves it unclickable
+  const host = button.closest("dialog[open]") || document.body;
+  if (el.parentElement !== host) host.append(el);
+  el.innerHTML = (find ? `<input class="menu-find" type="search" placeholder="${esc(find)}" aria-label="${esc(find)}" autocomplete="off">` : "") +
+    items.map((it, i) => it.head ? `<p class="menu-head" role="presentation">${esc(it.head)}</p>`
+      : it.sep ? '<hr role="separator">'
+      : `<button type="button" class="menu-item${it.danger ? " danger" : ""}" role="${it.on === undefined ? "menuitem" : "menuitemradio"}"${it.on === undefined ? "" : ` aria-checked="${!!it.on}"`} data-i="${i}">${it.on ? TICK : "<span></span>"}<span class="l">${esc(it.label)}</span>${it.n != null ? `<span class="n">${Number(it.n).toLocaleString()}</span>` : ""}</button>`).join("");
+  if (canPop) el.showPopover(); else el.classList.add("shown");
+  button.setAttribute("aria-expanded", "true");
+  placeMenu();
+  (el.querySelector(".menu-find") || el.querySelector('.menu-item[aria-checked="true"]') || el.querySelector(".menu-item"))?.focus({ preventScroll: true });
+}
+
+function closeMenu(refocus = false) {
+  const b = menu.button;
+  if (!b) return;
+  menu.button = null;
+  b.setAttribute("aria-expanded", "false");
+  if (menuOpen()) { if (canPop) menu.el.hidePopover(); else menu.el.classList.remove("shown"); }
+  if (refocus && b.isConnected) b.focus({ preventScroll: true });
+}
+
+function placeMenu() {
+  const el = menu.el, b = menu.button;
+  if (!b || matchMedia("(max-width: 720px)").matches) { el.style.left = el.style.top = ""; return; }
+  const r = b.getBoundingClientRect(), m = el.getBoundingClientRect();
+  let left = b.dataset.align === "end" ? r.right - m.width : r.left;
+  left = Math.max(8, Math.min(left, innerWidth - m.width - 8));
+  let top = r.bottom + 4;
+  if (top + m.height > innerHeight - 8 && r.top - m.height - 4 > 8) top = r.top - m.height - 4;
+  el.style.left = `${left}px`;
+  el.style.top = `${Math.max(8, top)}px`;
+}
+
+// A choice that needs a name first ("A new group…"): the menu turns into a small form
+function askInMenu(it) {
+  const el = menu.el;
+  el.innerHTML = `<form class="menu-ask"><label for="menu-ask-input">${esc(it.ask)}</label>
+    <input id="menu-ask-input" maxlength="60" required autocomplete="off"><div class="row"><button class="btn" type="submit">${esc(it.verb || "Move")}</button></div></form>`;
+  placeMenu();
+  el.querySelector("input").focus();
+  el.querySelector("form").addEventListener("submit", (e) => {
+    e.preventDefault();
+    const name = e.target.elements[0].value.trim();
+    if (!name) return;
+    const pick = menu.pick;
+    closeMenu(true);
+    pick(it.value(name));
+  });
+}
+
+menu.el.addEventListener("click", (e) => {
+  const b = e.target.closest(".menu-item");
+  if (!b) return;
+  const it = menu.items[Number(b.dataset.i)];
+  if (it.ask) return askInMenu(it);
+  const pick = menu.pick;
+  closeMenu(true);
+  pick(it.value);
+});
+menu.el.addEventListener("keydown", (e) => {
+  const items = [...menu.el.querySelectorAll(".menu-item:not([hidden])")];
+  const i = items.indexOf(document.activeElement);
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    if (!items.length) return;
+    const j = i < 0 ? (e.key === "ArrowDown" ? 0 : items.length - 1) : (i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
+    items[j].focus();
+  } else if (e.key === "Home" || e.key === "End") {
+    e.preventDefault();
+    items[e.key === "Home" ? 0 : items.length - 1]?.focus();
+  } else if (e.key === "Enter" && e.target.classList.contains("menu-find")) {
+    e.preventDefault();
+    items[0]?.click();
+  } else if (e.key === "Tab") {
+    e.preventDefault();
+    closeMenu(true);
+  } else if (e.key === "Escape" && !canPop) {
+    closeMenu(true);
+  }
+  e.stopPropagation(); // arrows here don't page through posts
+});
+menu.el.addEventListener("input", (e) => {
+  if (!e.target.classList.contains("menu-find")) return;
+  const q = e.target.value.trim().toLowerCase();
+  menu.el.querySelectorAll(".menu-item").forEach((b) => { b.hidden = !!q && !b.querySelector(".l").textContent.toLowerCase().includes(q); });
+  menu.el.querySelectorAll(".menu-head, hr").forEach((x) => { x.hidden = !!q; });
+});
+menu.el.addEventListener("toggle", (e) => {
+  if (e.newState !== "closed" || !menu.button) return;
+  const b = menu.button;
+  menu.button = null;
+  menu.closed = { button: b, at: performance.now() };
+  b.setAttribute("aria-expanded", "false");
+  const at = document.activeElement;
+  if (!at || at === document.body || menu.el.contains(at)) b.focus({ preventScroll: true });
+});
+document.addEventListener("pointerdown", (e) => {
+  if (!canPop && menu.button && !menu.el.contains(e.target) && !menu.button.contains(e.target)) closeMenu();
+});
+window.addEventListener("resize", () => closeMenu());
+
+// ---------- views ----------
+const VIEW_NAMES = { library: "Library", hidden: "Hidden", bin: "Bin" };
+const listOf = (v) => (v.startsWith("list:") ? state.lists[v.slice(5)] : null);
+const viewName = (v) => VIEW_NAMES[v] || (v.startsWith("group:") ? v.slice(6) : listOf(v)?.name || v);
+const inWords = (p) => (p === "library" ? "the library" : p === "hidden" ? "Hidden" : p === "bin" ? "the bin" : viewName(p));
+
+function countPlaces() {
   const places = new Map();
   for (const it of state.items) {
     const p = placeOf(it);
     if (p) places.set(p, (places.get(p) || 0) + 1);
   }
-  const groups = groupNames();
-  if (state.view !== "library" && !places.has(state.view)) state.view = "library";
-  const view = $("#view");
-  const n = (p) => (places.get(p) || 0).toLocaleString();
-  const opts = [new Option(`Library (${n("library")})`, "library"), new Option(`Hidden (${n("hidden")})`, "hidden")];
-  const extra = groups.filter((g) => places.has(`group:${g}`));
-  if (extra.length) {
-    const og = document.createElement("optgroup");
-    og.label = "Your groups";
-    og.append(...extra.map((g) => new Option(`${g} (${n(`group:${g}`)})`, `group:${g}`)));
-    opts.push(og);
-  }
-  view.replaceChildren(...opts);
-  view.value = state.view;
-  view.hidden = !places.has("hidden") && !extra.length;
+  return places;
+}
 
-  const counts = new Map();
+function categoryCounts() {
+  const map = new Map();
   let none = 0;
   for (const it of state.items) {
     if (placeOf(it) !== state.view) continue;
     const c = categoryOf(it);
-    if (c) counts.set(c, (counts.get(c) || 0) + 1); else none++;
+    if (c) map.set(c, (map.get(c) || 0) + 1); else none++;
   }
-  const select = $("#cat");
-  const options = [["all", "All categories"], ...[...counts].sort((a, b) => b[1] - a[1]).map(([c, k]) => [c, `${c} (${k})`])];
-  if (none && counts.size) options.push(["none", `Not sorted yet (${none})`]);
-  if (state.cat !== "all" && !options.some(([v]) => v === state.cat)) state.cat = "all";
-  select.replaceChildren(...options.map(([v, label]) => new Option(label, v, false, v === state.cat)));
-  select.hidden = counts.size === 0;
+  return { map, none };
+}
+
+function tagCounts() {
+  const map = new Map();
+  for (const it of state.items) {
+    if (placeOf(it) !== state.view) continue;
+    for (const t of tagsOf(it)) { const k = String(t).toLowerCase(); map.set(k, (map.get(k) || 0) + 1); }
+  }
+  return map;
+}
+
+// The Where, category and tag menus' buttons, for what's in view
+function renderMenus() {
+  const places = state.places = countPlaces();
+  if (state.view !== "library" && !places.has(state.view) && !listOf(state.view)) state.view = "library";
+  const inList = state.view.startsWith("list:");
+  const view = $("#view");
+  setPick(view, viewName(state.view), state.view !== "library");
+  view.hidden = places.size <= 1 && !Object.keys(state.lists).length;
+
+  const cats = inList ? { map: new Map(), none: 0 } : categoryCounts();
+  if (state.cat !== "all" && !(state.cat === "none" ? cats.none : cats.map.has(state.cat))) state.cat = "all";
+  setPick($("#cat"), state.cat === "all" ? "All categories" : state.cat === "none" ? "Not sorted yet" : state.cat, state.cat !== "all");
+  $("#cat").hidden = cats.map.size === 0;
+
+  const tags = inList ? new Map() : tagCounts();
+  if (state.tag !== "all" && !tags.has(state.tag)) state.tag = "all";
+  setPick($("#tag"), state.tag === "all" ? "All tags" : state.tag, state.tag !== "all");
+  $("#tag").hidden = tags.size === 0;
+}
+
+function openViewMenu(b) {
+  const places = countPlaces();
+  const n = (p) => places.get(p) || 0;
+  const one = (p) => ({ label: viewName(p), value: p, n: n(p), on: state.view === p });
+  const items = [one("library")];
+  if (n("hidden")) items.push(one("hidden"));
+  if (n("bin")) items.push(one("bin"));
+  const groups = groupNames().filter((g) => places.has(`group:${g}`));
+  if (groups.length) items.push({ head: "Your groups" }, ...groups.map((g) => one(`group:${g}`)));
+  const lists = Object.entries(state.lists).sort((x, y) => x[1].name.localeCompare(y[1].name));
+  if (lists.length) items.push({ head: "Your lists" }, ...lists.map(([id, l]) => ({ label: l.name, value: `list:${id}`, n: l.entries.length, on: state.view === `list:${id}` })));
+  openMenu(b, items, (v) => { state.view = v; state.cat = "all"; state.tag = "all"; apply(); window.scrollTo(0, 0); });
+}
+
+function openCatMenu(b) {
+  const { map, none } = categoryCounts();
+  const all = [...map.values()].reduce((a, k) => a + k, none);
+  const items = [{ label: "All categories", value: "all", n: all, on: state.cat === "all" }, { sep: true },
+    ...[...map].sort((x, y) => y[1] - x[1]).map(([c, k]) => ({ label: c, value: c, n: k, on: state.cat === c }))];
+  if (none) items.push({ label: "Not sorted yet", value: "none", n: none, on: state.cat === "none" });
+  openMenu(b, items, (v) => { state.cat = v; apply(); });
+}
+
+function openTagMenu(b) {
+  const counts = [...tagCounts()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0])).slice(0, 400);
+  const mine = new Set(Object.values(state.tags).flatMap((t) => t.add || []));
+  const item = ([t, k]) => ({ label: t, value: t, n: k, on: state.tag === t });
+  const yours = counts.filter(([t]) => mine.has(t)), ai = counts.filter(([t]) => !mine.has(t));
+  const items = [{ label: "All tags", value: "all", on: state.tag === "all" }];
+  if (yours.length) items.push({ head: "Your tags" }, ...yours.map(item));
+  if (ai.length) items.push({ head: yours.length ? "The AI's tags" : "Tags" }, ...ai.map(item));
+  openMenu(b, items, (v) => { state.tag = v; apply(); }, { find: counts.length > 12 ? "Find a tag" : null });
+}
+
+// Where a post can go: the library, Hidden, a group, a new group, the bin
+function placeItems(here, current = false) {
+  const mark = (v) => (current ? { on: v === here } : {});
+  const items = [];
+  for (const v of ["library", "hidden"]) if (current || v !== here) items.push({ label: viewName(v), value: v, ...mark(v) });
+  const groups = groupNames().filter((g) => current || `group:${g}` !== here);
+  if (groups.length) items.push({ head: "Your groups" }, ...groups.map((g) => ({ label: g, value: `group:${g}`, ...mark(`group:${g}`) })));
+  items.push({ label: "A new group…", ask: "Name the new group", value: (name) => `group:${name}` });
+  if (here !== "bin") items.push({ sep: true }, { label: "The bin", value: "bin", danger: true });
+  return items;
 }
 
 function renderBulk() {
   const bar = $("#bulk");
-  const n = state.list.length;
-  bar.hidden = state.view === "library" || !n;
+  const n = state.list.length, v = state.view;
+  const inList = v.startsWith("list:");
+  bar.hidden = v === "library" || (!n && !inList);
   if (bar.hidden) return;
-  const here = state.view;
-  const move = $("#bulk-move");
-  const opts = [new Option(`Move these ${n.toLocaleString()} to…`, "")];
-  if (here !== "library") opts.push(new Option("Library", "library"));
-  if (here !== "hidden") opts.push(new Option("Hidden", "hidden"));
-  for (const g of groupNames()) if (`group:${g}` !== here) opts.push(new Option(g, `group:${g}`));
-  opts.push(new Option("A new group…", "new"));
-  move.replaceChildren(...opts);
-  $("#bulk-new").hidden = true;
-  $("#bulk-delete").textContent = `Delete these ${n.toLocaleString()} for good`;
+  $("#bulk-move").hidden = inList || v === "bin";
+  setPick($("#bulk-move"), `Move these ${n.toLocaleString()} to`);
+  $("#bulk-restore").hidden = v !== "bin";
+  $("#bulk-restore").textContent = `Restore ${n === 1 ? "it" : `these ${n.toLocaleString()}`}`;
+  $("#bulk-delete").hidden = inList || !n;
+  $("#bulk-delete").textContent = v === "bin" && n === (state.places.get("bin") || 0)
+    ? `Empty the bin: delete ${n === 1 ? "it" : `all ${n.toLocaleString()}`} for good`
+    : `Delete these ${n.toLocaleString()} for good`;
+  $("#bulk-drop-list").hidden = !inList;
 }
 
-function apply() {
-  renderMenus();
-  state.list = state.items.filter(matches);
-  if (state.q && state.found) {
-    state.list = state.list.map((it, i) => [it, i]).sort((a, b) => rankOf(a[0]) - rankOf(b[0]) || a[1] - b[1]).map(([it]) => it);
-  }
+function resetGrid() {
   state.rendered = 0;
   const grid = $("#grid");
   grid.innerHTML = "";
@@ -316,10 +560,24 @@ function apply() {
     grid.append(c);
     return c;
   });
-  const total = state.items.filter((it) => placeOf(it) === state.view).length, n = state.list.length;
-  const what = state.view === "library" ? "saved posts"
-    : state.view === "hidden" ? "hidden posts, kept apart from the library"
-    : `posts in ${state.view.slice(6)}`;
+}
+
+function apply() {
+  renderMenus();
+  if (state.view.startsWith("list:")) return applyList();
+  state.build = buildTile;
+  state.hashOf = (it) => `#p/${encodeURIComponent(it.id)}`;
+  state.list = state.items.filter(matches);
+  if (state.q && state.found) {
+    state.list = state.list.map((it, i) => [it, i]).sort((a, b) => rankOf(a[0]) - rankOf(b[0]) || a[1] - b[1]).map(([it]) => it);
+  }
+  resetGrid();
+  const total = state.places.get(state.view) || 0, n = state.list.length;
+  const noun = total === 1 ? "post" : "posts";
+  const what = state.view === "library" ? `saved ${noun}`
+    : state.view === "hidden" ? `hidden ${noun}, kept apart from the library`
+    : state.view === "bin" ? `${noun} in the bin, deleted only when you empty it`
+    : `${noun} in ${state.view.slice(6)}`;
   const count = $("#count");
   if (state.q && total) {
     count.textContent = `${n.toLocaleString()} ${n === 1 ? "post" : "posts"} for “${state.qRaw || state.q}”`;
@@ -333,13 +591,33 @@ function apply() {
       b.type = "button";
       b.className = "linkish";
       b.dataset.gotoView = p;
-      b.textContent = `${k.toLocaleString()} in ${p === "library" ? "the library" : p === "hidden" ? "Hidden" : p.slice(6)}`;
+      b.textContent = `${k.toLocaleString()} in ${inWords(p)}`;
       count.append(", ", b);
     }
   } else {
-    count.textContent = !total ? "" : n === total ? `${total} ${what}` : `${n} of ${total} ${what}`;
+    count.textContent = !total ? "" : n === total ? `${total.toLocaleString()} ${what}` : `${n.toLocaleString()} of ${total.toLocaleString()} ${what}`;
   }
   renderEmpty(total, n);
+  renderBulk();
+  renderMore();
+}
+
+// A list: its entries, newest first
+function applyList() {
+  const listId = state.view.slice(5);
+  const list = state.lists[listId];
+  state.build = buildEntryTile;
+  state.hashOf = (e) => `#e/${encodeURIComponent(listId)}/${encodeURIComponent(e.id)}`;
+  const all = [...list.entries].reverse();
+  state.list = state.q ? all.filter((e) => [e.title, e.place, e.note].join(" ").toLowerCase().includes(state.q)) : all;
+  resetGrid();
+  const n = state.list.length;
+  $("#count").textContent = !all.length ? "" : n === all.length
+    ? `${n.toLocaleString()} ${n === 1 ? "entry" : "entries"} in ${list.name}` : `${n.toLocaleString()} of ${all.length.toLocaleString()} entries in ${list.name}`;
+  const el = $("#empty");
+  el.hidden = n > 0;
+  if (!n) el.innerHTML = all.length ? `<h2>Nothing matches</h2><p>Try fewer words</p>`
+    : `<h2>${esc(list.name)} is empty</h2><p>Open a post and tell the AI to add it here</p>`;
   renderBulk();
   renderMore();
 }
@@ -358,7 +636,7 @@ function renderEmpty(total, n) {
 function renderMore() {
   const end = Math.min(state.rendered + PAGE, state.list.length);
   for (let i = state.rendered; i < end; i++) {
-    const tile = buildTile(state.list[i]);
+    const tile = state.build(state.list[i]);
     const col = state.cols.reduce((a, b) => (b.offsetHeight < a.offsetHeight ? b : a));
     col.append(tile);
   }
@@ -462,6 +740,23 @@ function buildTile(it) {
   return a;
 }
 
+// An entry in one of your lists: its kept photos, its name and place
+const entryPhotos = (e) => (e.photos || []).map((p) => ({ type: p.video ? "video" : "image", key: p.key }));
+
+function buildEntryTile(e) {
+  const a = document.createElement("a");
+  a.className = "tile entry";
+  a.href = state.hashOf(e);
+  const photos = entryPhotos(e);
+  const pic = photos.find((m) => m.type === "image");
+  const place = e.place && e.place !== e.title ? `<p class="place">${esc(e.place)}</p>` : "";
+  a.innerHTML = pic
+    ? `<figure class="frame" style="aspect-ratio: 4 / 5"><img src="${media(pic.key)}" alt="${esc(e.title)}" loading="lazy" decoding="async">${photos.length > 1 ? `<span class="badge">${photos.length} photos</span>` : ""}</figure>
+       <div class="cap"><p class="title">${esc(e.title)}</p>${place}</div>`
+    : `<div class="clip"><h3>${esc(e.title)}</h3>${place}${e.note ? `<p>${esc(e.note)}</p>` : ""}</div>`;
+  return a;
+}
+
 // ---------- detail ----------
 function slideHTML(m, autoplay) {
   if (m.type === "video") {
@@ -533,15 +828,18 @@ function renderReader(it) {
   if (ai.transcript) html += section("What's said", `<div class="pre">${plain(ai.transcript)}</div>`);
   if (ai.on_screen_text) html += section("Text on screen", `<div class="pre">${plain(ai.on_screen_text)}</div>`);
   if (ai.links?.length) html += section("Mentioned", `<ul class="links">${ai.links.map((l) => `<li>${plain(l)}</li>`).join("")}</ul>`, true);
-  if (ai.tags?.length) html += section("", `<ul class="tags">${ai.tags.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`);
+  if (it.status === "ok") html += `<section class="ask" id="ask">${askHTML(it)}</section>`;
+  html += tagsHTML(it);
 
   let control = "";
   const place = placeOf(it);
   const mine = state.keep[it.id];
-  const choices = [["library", "Library"], ["hidden", "Hidden"], ...groupNames().map((g) => [`group:${g}`, g]), ["new", "A new group…"]];
-  control += `<div class="row"><label for="place">Keep in</label>
-      <select id="place" class="cat boxed">${choices.map(([v, l]) => `<option value="${esc(v)}"${v === place ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>
-      <form class="new-group" id="place-new" hidden><input name="group" maxlength="60" placeholder="Group name" aria-label="New group name" required><button class="btn" type="submit">Move</button></form>
+  if (place === "bin") {
+    const b = state.bin[it.id];
+    control += `<p class="binned">In the bin since ${day(b.at / 1000)}, moved by ${esc(byWhom(b.by))}. <button class="linkish" type="button" data-restore>Restore it</button></p>`;
+  }
+  control += `<div class="row"><span id="place-label">Keep in</span>
+      <button class="pick boxed" id="place" type="button" aria-haspopup="menu" aria-expanded="false" aria-labelledby="place-label place"><span>${esc(viewName(place))}</span>${CHEVRON}</button>
       ${mine === true || mine === false || state.groups[it.id] ? `<button class="linkish" type="button" data-place="ai">Use the AI's choice</button>` : ""}</div>`;
   if (state.notSaved.has(it.id) && mine !== true && !state.groups[it.id]) {
     control += `<p class="why">Hidden: it isn't in your Instagram saves, maybe you only liked it</p>`;
@@ -567,6 +865,71 @@ function renderReader(it) {
   reader.scrollTop = 0;
 }
 
+// Tags: the AI's and yours. Click one to see every post with it, × to take it off
+function tagsHTML(it) {
+  const tags = tagsOf(it);
+  const mine = new Set(state.tags[it.id]?.add || []);
+  const known = [...new Set(state.items.slice(0, 4000).flatMap((x) => tagsOf(x).map((t) => String(t).toLowerCase())))].slice(0, 400);
+  return `<section class="tagbox"><h3>Tags</h3>
+    ${tags.length ? `<ul class="tags">${tags.map((t) => `<li><button class="tag${mine.has(t) ? " mine" : ""}" type="button" data-tag-filter="${esc(t)}" title="Show every post tagged ${esc(t)}">${esc(t)}</button><button class="tag-x" type="button" data-tag-remove="${esc(t)}" aria-label="Remove the tag ${esc(t)}">&#215;</button></li>`).join("")}</ul>` : ""}
+    <form class="tag-add" id="tag-add"><label class="sr" for="tag-new">Add tags, separated by commas</label>
+      <input id="tag-new" maxlength="120" placeholder="Add a tag" list="tag-names" autocomplete="off"><button class="btn" type="submit">Add</button>
+      <datalist id="tag-names">${known.map((t) => `<option value="${esc(t)}">`).join("")}</datalist></form></section>`;
+}
+
+// Telling the AI what to do with the post: what you said, its plan, and what was done
+function askHTML(it) {
+  const p = state.plan?.id === it.id ? state.plan : null;
+  return `<form id="ask-form"><label for="ask-text">Tell the AI what to do with this post</label>
+      <textarea id="ask-text" rows="2" maxlength="800" placeholder="Add this to my places to visit with its photos, then remove the post">${esc(p?.instruction || "")}</textarea>
+      <div class="row"><button class="btn" type="submit" id="ask-go"${p?.busy ? " disabled" : ""}>${p?.busy ? "Planning…" : "Plan it"}</button>
+      <p class="why" id="ask-msg" role="status">${esc(p?.error || (p && !p.busy && !p.understood ? p.reply || "The AI couldn't turn that into something it can do" : ""))}</p></div></form>
+    <div id="ask-out">${planHTML(it)}</div>`;
+}
+
+function planHTML(it) {
+  const done = state.askDone?.id === it.id ? state.askDone : null;
+  if (done) return `<p class="done"><strong>Done:</strong> ${esc(done.did)}${done.rule ? ". New posts like it get the same from now on: see Rules the AI learned in the menu" : ""}</p>`;
+  const p = state.plan?.id === it.id ? state.plan : null;
+  if (!p || p.busy || p.error || !p.understood) return "";
+  const rule = p.rule || (it.ai?.category ? { name: it.ai.category, categories: [it.ai.category], condition: "", check: "category", suggested: false } : null);
+  return `<div class="plan"><p>${esc(p.reply || "Here's the plan")}</p>
+    <ul>${p.actions.map((a) => `<li>${esc(capital(describeAct(a)))}</li>`).join("")}</ul>
+    ${rule ? `<label class="check"><input type="checkbox" id="plan-rule"${rule.suggested === false ? "" : " checked"}><span>Do the same to new posts like it from now on<small>${esc(capital(ruleWhen(rule, true)))}</small></span></label>` : ""}
+    <div class="row"><button class="btn primary" type="button" data-plan-do>Do it</button><button class="linkish" type="button" data-plan-cancel>Cancel</button></div></div>`;
+}
+
+function renderAsk(it) {
+  const box = $("#ask");
+  if (!box || state.openId !== it.id) return;
+  const typed = $("#ask-text")?.value;
+  box.innerHTML = askHTML(it);
+  if (typed != null && state.plan?.id !== it.id) $("#ask-text").value = typed;
+}
+
+// A list entry, in the same window as a post
+function renderEntry(listId, e) {
+  const list = state.lists[listId];
+  const photos = entryPhotos(e);
+  $(".detail-inner").classList.toggle("textonly", !photos.length);
+  $("#stage").classList.remove("open");
+  renderStage({ media: photos }, false);
+  const src = state.byId.get(e.from);
+  const alive = src && !state.deleted.has(src.id);
+  const origin = e.url ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">the original</a>` : "";
+  let html = `<div class="who-line"><strong>${esc(list.name)}</strong><span>Added ${day(e.at / 1000)}${String(e.by).startsWith("rule:") ? " by a rule" : ""}</span></div>
+    <h2>${esc(e.title)}</h2>
+    ${e.place && e.place !== e.title ? `<p class="why" style="margin:0 0 14px">${esc(e.place)}</p>` : ""}
+    ${e.note ? `<div class="md">${md(e.note)}</div>` : ""}
+    <section><h3>Saved from</h3>${alive
+      ? `<p class="entry-from"><a href="#p/${encodeURIComponent(src.id)}">${esc(titleOf(src))}</a>, by ${esc(whoOf(src))} on ${PLATFORM[src.platform]}${state.bin[src.id] ? " (in the bin)" : ""}</p>`
+      : `<p class="why">That post was deleted. The photos here are kept${origin ? `, and you can still open ${origin}` : ""}</p>`}
+    <p class="row" style="margin-top:16px"><button class="linkish danger" type="button" data-unlist>Remove from ${esc(list.name)}</button></p></section>`;
+  const reader = $("#reader");
+  reader.innerHTML = html;
+  reader.scrollTop = 0;
+}
+
 function renderDetail(it) {
   const d = displayOf(it);
   const inner = $(".detail-inner");
@@ -584,31 +947,52 @@ function renderDetail(it) {
 
 function openFromHash() {
   const m = location.hash.match(/^#p\/(.+)$/);
+  const en = location.hash.match(/^#e\/([^/]+)\/(.+)$/);
   const dlg = $("#detail");
+  if (en) {
+    const listId = decodeURIComponent(en[1]), id = decodeURIComponent(en[2]);
+    const entry = state.lists[listId]?.entries.find((x) => x.id === id);
+    if (!entry) return;
+    closeMenu();
+    state.openId = null;
+    state.openEntry = { listId, id };
+    renderEntry(listId, entry);
+    if (!dlg.open) dlg.showModal();
+    return;
+  }
   if (!m) {
     if (dlg.open) dlg.close();
     return;
   }
   const id = decodeURIComponent(m[1]);
-  const it = state.items.find((x) => x.id === id);
+  const it = state.byId.get(id);
   if (!it) return;
+  closeMenu();
+  if (state.openId !== id) { state.plan = null; state.askDone = null; }
   state.openId = id;
+  state.openEntry = null;
   renderDetail(it);
   if (!dlg.open) dlg.showModal();
 }
 
 function step(dir) {
-  const i = state.list.findIndex((x) => x.id === state.openId);
+  const entries = !!state.openEntry;
+  const i = state.list.findIndex((x) => x.id === (entries ? state.openEntry.id : state.openId));
+  if (i < 0) return;
   let j = i + dir;
-  while (state.list[j] && displayOf(state.list[j]) === "gone") j += dir;
+  while (!entries && state.list[j] && displayOf(state.list[j]) === "gone") j += dir;
   const next = state.list[j];
-  if (next) history.replaceState(null, "", `#p/${encodeURIComponent(next.id)}`), openFromHash();
+  if (next) history.replaceState(null, "", state.hashOf(next)), openFromHash();
 }
 
 function closeDetail() {
+  closeMenu();
   $("#stage").innerHTML = "";
-  if (location.hash.startsWith("#p/")) history.replaceState(null, "", location.pathname + location.search);
+  if (/^#[pe]\//.test(location.hash)) history.replaceState(null, "", location.pathname + location.search);
   state.openId = null;
+  state.openEntry = null;
+  state.plan = null;
+  state.askDone = null;
   if (state.dirty) { state.dirty = false; apply(); }
 }
 
@@ -675,9 +1059,314 @@ async function deletePosts(ids) {
   }
 }
 
-// Redraw after a choice: the open post in place, the grid when it closes
+// ---------- what the AI and you can do to a post (lib/actions.js does them) ----------
+const capital = (t) => String(t || "").replace(/^\p{Ll}/u, (c) => c.toUpperCase());
+function joinWords(words, last = "and") {
+  return words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} ${last} ${words.at(-1)}`;
+}
+const quoted = (ws) => joinWords(ws.map((w) => `“${w}”`));
+
+function describeAct(a) {
+  switch (a.type) {
+    case "list": return `add it to “${a.list}”${a.photos === "none" ? "" : a.photos === "all" ? " with its photos and videos" : " with its photos"}`;
+    case "bin": return "move the post to the bin";
+    case "tag": return [a.add?.length && `tag it ${quoted(a.add)}`, a.remove?.length && `take off the tag${a.remove.length > 1 ? "s" : ""} ${quoted(a.remove)}`].filter(Boolean).join(" and ");
+    case "hide": return "hide it";
+    case "show": return "keep it in the library";
+    case "group": return a.name ? `put it in the group “${a.name}”` : "take it out of its group";
+    case "display": return `show it as ${a.as === "media" ? "media" : "text"}`;
+    default: return "";
+  }
+}
+const describeActs = (acts) => joinWords(acts.map(describeAct).filter(Boolean));
+
+function ruleWhen(r, forNew = false) {
+  const who = forNew ? "for new posts" : "a new post";
+  if (r.check === "category" && r.categories?.length) return forNew ? `for new posts sorted into ${joinWords(r.categories, "or")}` : `a new post is sorted into ${joinWords(r.categories, "or")}`;
+  return `${who} the AI finds fit “${r.condition}”`;
+}
+
+const ruleName = (by) => state.rules.find((r) => `rule:${r.id}` === by)?.name;
+const byWhom = (by) => (by === "you" || !by ? "you" : `the rule “${ruleName(by) || "one you deleted"}”`);
+
+// What actions need of a post (pipeline/rules.py snapshot sends the same)
+function snapshotOf(it) {
+  return {
+    id: it.id, platform: it.platform, url: it.url, author: whoOf(it), title: it.ai?.title || titleOf(it),
+    place: it.ai?.place || "", summary: it.ai?.summary || "", category: it.ai?.category || "", tags: it.ai?.tags || [],
+    caption: String(it.text || "").slice(0, 700),
+    media: allMedia(it).filter((m) => m.key).map((m) => ({ type: m.type, key: m.key, thumb: m.thumb, poster: m.poster })),
+  };
+}
+
+const tagWord = (t) => String(t).replace(/\s+/g, " ").trim().toLowerCase().slice(0, 40);
+
+async function changeTags(it, add, remove) {
+  add = [...new Set(add.map(tagWord).filter(Boolean))];
+  remove = [...new Set(remove.map(tagWord).filter(Boolean))];
+  if (!add.length && !remove.length) return;
+  const before = state.tags[it.id] ? { ...state.tags[it.id] } : null;
+  const t = { add: [...(before?.add || [])], hide: [...(before?.hide || [])] };
+  const ai = new Set((it.ai?.tags || []).map((x) => String(x).toLowerCase()));
+  t.add = [...new Set([...t.add.filter((x) => !remove.includes(x)), ...add.filter((x) => !ai.has(x))])];
+  t.hide = [...new Set([...t.hide.filter((x) => !add.includes(x)), ...remove.filter((x) => ai.has(x))])];
+  state.tags[it.id] = t;
+  delete it._hay;
+  afterChange();
+  try {
+    await act({ op: "run", post: snapshotOf(it), actions: [{ type: "tag", add, remove }] });
+  } catch (e) {
+    if (before) state.tags[it.id] = before; else delete state.tags[it.id];
+    delete it._hay;
+    afterChange();
+    alert(`Couldn't change the tags (${e.message})`);
+  }
+}
+
+async function askAI(it, instruction) {
+  state.askDone = null;
+  state.plan = { id: it.id, instruction, busy: true };
+  renderAsk(it);
+  try {
+    const r = await postJSON("/api/instruct", { instruction, post: snapshotOf(it) });
+    state.plan = { id: it.id, instruction, ...r };
+  } catch (e) {
+    state.plan = { id: it.id, instruction, error: e.message };
+  }
+  renderAsk(it);
+  $("#ask-out .plan [data-plan-do]")?.focus({ preventScroll: false });
+}
+
+async function doPlan(it) {
+  const p = state.plan;
+  if (!p || p.id !== it.id || !p.actions?.length) return;
+  const learn = $("#plan-rule")?.checked;
+  const rule = learn ? p.rule || { name: it.ai?.category, categories: [it.ai?.category], condition: "", check: "category" } : null;
+  const btn = $("[data-plan-do]");
+  btn.disabled = true;
+  btn.textContent = "Doing it…";
+  try {
+    const r = await act({ op: "run", post: snapshotOf(it), actions: p.actions, rule, instruction: p.instruction });
+    state.plan = null;
+    state.askDone = { id: it.id, did: r.did || describeActs(p.actions), rule: !!r.rule };
+    for (const x of state.items) if (x.id === it.id) delete x._hay;
+    afterChange();
+  } catch (e) {
+    btn.disabled = false;
+    btn.textContent = "Do it";
+    $("#ask-msg").textContent = `Couldn't do it (${e.message})`;
+  }
+}
+
+// The bin: posts wait there until you empty it (or restore them)
+async function binPosts(ids) {
+  const before = { ...state.bin };
+  for (const id of ids) state.bin[id] = { at: Date.now(), by: "you" };
+  afterChange();
+  try {
+    await act({ op: "bin", ids });
+  } catch (e) {
+    state.bin = before;
+    afterChange();
+    alert(`Couldn't move to the bin (${e.message})`);
+  }
+}
+
+async function restorePosts(ids, quiet = false) {
+  const before = { ...state.bin };
+  for (const id of ids) delete state.bin[id];
+  if (!quiet) afterChange();
+  try {
+    await act({ op: "restore", ids });
+  } catch (e) {
+    state.bin = before;
+    afterChange();
+    alert(`Couldn't restore (${e.message})`);
+    throw e;
+  }
+}
+
+async function emptyBin(ids) {
+  const n = ids.length;
+  if (!confirm(`Delete ${n === 1 ? "this post" : `these ${n.toLocaleString()} posts`} for good? Their media is removed from docsource and they won't come back. Lists keep their own copies of photos, and your saves on Instagram and X stay as they are`)) return;
+  const before = { ...state.bin };
+  for (const id of ids) { state.deleted.add(id); delete state.bin[id]; }
+  if (state.openId && ids.includes(state.openId)) $("#detail").close();
+  afterChange();
+  try {
+    await act({ op: "empty", ids });
+  } catch (e) {
+    for (const id of ids) state.deleted.delete(id);
+    state.bin = before;
+    afterChange();
+    alert(`Couldn't delete (${e.message})`);
+  }
+}
+
+// The post's Keep in menu: a place, a new group or the bin
+async function movePost(id, to) {
+  if (to === "bin") return binPosts([id]);
+  try {
+    if (state.bin[id]) await restorePosts([id], true);
+  } catch { return; }
+  setPlace([id], to);
+}
+
+async function removeEntry(listId, entryId) {
+  const list = state.lists[listId];
+  const e = list?.entries.find((x) => x.id === entryId);
+  if (!e || !confirm(`Remove “${e.title}” from ${list.name}? The photos kept with it are removed too`)) return;
+  try {
+    await act({ op: "unlist", list: listId, entry: entryId });
+    afterChange();
+  } catch (err) {
+    alert(`Couldn't remove it (${err.message})`);
+  }
+}
+
+async function dropList(listId) {
+  const list = state.lists[listId];
+  if (!list || !confirm(`Delete the list ${list.name} and its ${list.entries.length} ${list.entries.length === 1 ? "entry" : "entries"}? The photos kept with them are removed too. The posts they came from aren't touched`)) return;
+  try {
+    await act({ op: "drop-list", list: listId });
+    state.view = "library";
+    apply();
+  } catch (err) {
+    alert(`Couldn't delete the list (${err.message})`);
+  }
+}
+
+// ---------- since your last visit ----------
+function seenAt() { try { return Number(localStorage.getItem("seen")) || 0; } catch { return Date.now(); } }
+function markSeen() { try { localStorage.setItem("seen", String(Date.now())); } catch { /* private mode */ } }
+
+function summarize(evs) {
+  const parts = [];
+  const lists = new Map();
+  for (const e of evs) if (e.list) (lists.get(e.list) || lists.set(e.list, []).get(e.list)).push(e.entry || e.title || "an entry");
+  for (const [name, titles] of lists) {
+    const shown = titles.slice(0, 3).map((t) => `“${t}”`);
+    parts.push(`added ${joinWords(titles.length > 3 ? [...shown, `${titles.length - 3} more`] : shown)} to ${name}`);
+  }
+  const binned = evs.filter((e) => e.bin).length;
+  if (binned) parts.push(`moved ${binned === 1 ? (evs.length === 1 ? "the post" : "1 post") : `${binned === evs.length ? "the" : ""} ${binned} posts`.trim()} to the bin`);
+  const other = evs.filter((e) => !e.list && !e.bin);
+  if (other.length) parts.push(`${other[0].did}${other.length > 1 ? ` (${other.length} posts)` : ""}`);
+  return capital(joinWords(parts));
+}
+
+function renderNotice() {
+  const el = $("#notice");
+  const seen = seenAt();
+  if (!seen) { markSeen(); el.hidden = true; return; }
+  const fresh = state.activity.filter((e) => String(e.by).startsWith("rule:") && e.at > seen);
+  if (!fresh.length) { el.hidden = true; return; }
+  const byRule = new Map();
+  for (const e of fresh) (byRule.get(e.by) || byRule.set(e.by, []).get(e.by)).push(e);
+  const binned = fresh.some((e) => e.bin && state.bin[e.post]);
+  el.innerHTML = `<div><h2>Since your last visit, your rules sorted ${fresh.length.toLocaleString()} new ${fresh.length === 1 ? "post" : "posts"}</h2>
+    <ul>${[...byRule].map(([by, evs]) => `<li><strong>${esc(ruleName(by) || "A rule you deleted")}</strong>: ${esc(summarize(evs))}</li>`).join("")}</ul>
+    ${binned ? `<p class="why">Posts in the bin wait there until you empty it</p>` : ""}</div>
+    <div class="row"><button class="btn" type="button" data-panel="activity">See each one</button>
+    ${binned ? `<button class="btn" type="button" data-goto-view="bin">Open the bin</button>` : ""}
+    <button class="linkish" type="button" data-notice-ok>Got it</button></div>`;
+  el.hidden = false;
+}
+
+// ---------- panels: what was done, and the rules ----------
+function when(ms) {
+  const d = new Date(ms), now = new Date();
+  if (d.toDateString() === now.toDateString()) return d.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
+  return d.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+}
+
+function openPanel(kind) {
+  closeMenu();
+  state.panel = kind;
+  renderPanel();
+  const dlg = $("#panel");
+  if (!dlg.open) dlg.showModal();
+  if (kind === "activity") { markSeen(); renderNotice(); }
+}
+
+function renderPanel() {
+  const body = $("#panel-body");
+  if (state.panel === "activity") {
+    $("#panel-title").textContent = "What was done";
+    const evs = [...state.activity].reverse();
+    body.innerHTML = !evs.length ? `<p>Nothing yet. What you tell the AI to do, and what your rules do to new posts, shows up here</p>`
+      : `<p>Newest first: what you told the AI to do, and what your rules did to new posts in a sync</p><ol class="feed">${evs.map((e) => {
+        const it = state.byId.get(e.post);
+        const title = e.entry || e.title || (it ? titleOf(it) : "A post");
+        const who = e.by === "you" ? "You" : ruleName(e.by) || "A rule you deleted";
+        const open = it && !state.deleted.has(it.id) && !/^\d+ posts$/.test(e.title || "") ? `<a href="#p/${encodeURIComponent(it.id)}" data-close-panel>Open</a>` : "<span></span>";
+        return `<li><span class="when">${when(e.at)}</span><div><p class="t">${esc(title)}</p><p class="d">${esc(who)}: ${esc(e.did)}</p></div>${open}</li>`;
+      }).join("")}</ol>`;
+  } else if (state.panel === "rules") {
+    $("#panel-title").textContent = "Rules the AI learned";
+    const uses = new Map();
+    for (const e of state.activity) uses.set(e.by, (uses.get(e.by) || 0) + 1);
+    const rules = [...state.rules].reverse();
+    body.innerHTML = !rules.length
+      ? `<p>No rules yet. Open a post, tell the AI what to do with it, and keep “Do the same to new posts like it” ticked: each sync then does it to new posts that fit</p>`
+      : `<p>Each sync does these to new posts that fit them. Posts saved before a rule was made are left as they are</p><ol class="rules">${rules.map((r) => {
+        const n = uses.get(`rule:${r.id}`) || 0;
+        return `<li><div class="rule-top"><p class="t">${esc(r.name)}</p>
+          <label class="switch"><input type="checkbox" data-rule-toggle="${esc(r.id)}"${r.enabled ? " checked" : ""}><span>${r.enabled ? "On" : "Off"}</span></label></div>
+          <p class="d">When <b>${esc(ruleWhen(r))}</b>, it will <b>${esc(describeActs(r.actions))}</b></p>
+          <p class="d">Learned ${day(r.created_at / 1000)}${r.instruction ? ` from “${esc(r.instruction)}”` : ""}. ${n ? `Used ${n} ${n === 1 ? "time" : "times"} lately` : "Not used yet"}</p>
+          <button class="linkish danger" type="button" data-rule-delete="${esc(r.id)}">Delete this rule</button></li>`;
+      }).join("")}</ol>`;
+  }
+}
+
+async function setRule(id, change) {
+  try {
+    await act({ op: "rule", rule: id, ...change });
+  } catch (e) {
+    alert(`Couldn't change the rule (${e.message})`);
+  }
+  renderPanel();
+}
+
+// ---------- theme: System, Light or Dark ----------
+const THEME_COLOR = { light: "#E8EBEE", dark: "#1D2024" };
+function themeChoice() {
+  try { const t = localStorage.getItem("theme"); return t === "light" || t === "dark" ? t : "system"; } catch { return "system"; }
+}
+function setTheme(t) {
+  try { if (t === "system") localStorage.removeItem("theme"); else localStorage.setItem("theme", t); } catch { /* private mode */ }
+  if (t === "system") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+  paintThemeColor(t);
+}
+function paintThemeColor(t = themeChoice()) {
+  const [light, dark] = document.querySelectorAll('meta[name="theme-color"]');
+  if (light) light.content = t === "dark" ? THEME_COLOR.dark : THEME_COLOR.light;
+  if (dark) dark.content = t === "light" ? THEME_COLOR.light : THEME_COLOR.dark;
+}
+
+function openMoreMenu(b) {
+  const t = themeChoice();
+  openMenu(b, [
+    { label: "What was done", value: "activity", n: state.activity.length || null },
+    { label: "Rules the AI learned", value: "rules", n: state.rules.length || null },
+    { head: "Theme" },
+    { label: "System", value: "theme:system", on: t === "system" },
+    { label: "Light", value: "theme:light", on: t === "light" },
+    { label: "Dark", value: "theme:dark", on: t === "dark" },
+  ], (v) => (v.startsWith("theme:") ? setTheme(v.slice(6)) : openPanel(v)));
+}
+
+// Redraw after a choice: the open post or entry in place, the grid when it closes
 function afterChange() {
-  const open = state.openId && state.items.find((x) => x.id === state.openId);
+  if (state.openEntry && $("#detail").open) {
+    const { listId, id } = state.openEntry;
+    const e = state.lists[listId]?.entries.find((x) => x.id === id);
+    state.dirty = true;
+    if (e) renderEntry(listId, e); else $("#detail").close();
+    return;
+  }
+  const open = state.openId && state.byId.get(state.openId);
   if (open && $("#detail").open) {
     state.dirty = true;
     renderDetail(open);
@@ -737,10 +1426,44 @@ document.addEventListener("click", (e) => {
   if (goto) {
     state.view = goto.dataset.gotoView;
     state.cat = "all";
+    state.tag = "all";
     apply();
     window.scrollTo(0, 0);
     return;
   }
+  if (e.target.closest("#place") && state.openId) {
+    const id = state.openId;
+    return openMenu(e.target.closest("#place"), placeItems(placeOf(state.byId.get(id)), true), (to) => movePost(id, to));
+  }
+  const it = state.openId && state.byId.get(state.openId);
+  if (e.target.closest("[data-restore]") && it) return restorePosts([it.id]).catch(() => {});
+  const untag = e.target.closest("[data-tag-remove]");
+  if (untag && it) return changeTags(it, [], [untag.dataset.tagRemove]);
+  const tagged = e.target.closest("[data-tag-filter]");
+  if (tagged && it) {
+    state.view = placeOf(it) || "library";
+    state.tag = tagged.dataset.tagFilter.toLowerCase();
+    state.cat = "all";
+    $("#detail").close();
+    apply();
+    window.scrollTo(0, 0);
+    return;
+  }
+  if (e.target.closest("[data-plan-do]") && it) return doPlan(it);
+  if (e.target.closest("[data-plan-cancel]") && it) { state.plan = null; return renderAsk(it); }
+  if (e.target.closest("[data-unlist]") && state.openEntry) return removeEntry(state.openEntry.listId, state.openEntry.id);
+  const panel = e.target.closest("[data-panel]");
+  if (panel) return openPanel(panel.dataset.panel);
+  if (e.target.closest("[data-notice-ok]")) { markSeen(); return renderNotice(); }
+  if (e.target.closest("[data-close-panel]")) $("#panel").close();
+  const dropRule = e.target.closest("[data-rule-delete]");
+  if (dropRule) {
+    const r = state.rules.find((x) => x.id === dropRule.dataset.ruleDelete);
+    if (r && confirm(`Delete the rule “${r.name}”? New posts won't get it any more. What it already did stays`)) setRule(r.id, { remove: true });
+    return;
+  }
+  if (e.target.closest("#bulk-restore")) return restorePosts(state.list.map((x) => x.id)).catch(() => {});
+  if (e.target.closest("#bulk-drop-list")) return dropList(state.view.slice(5));
   const chip = e.target.closest(".chip[data-f]");
   if (chip) {
     const f = chip.dataset.f;
@@ -753,7 +1476,10 @@ document.addEventListener("click", (e) => {
   const back = e.target.closest("[data-place]");
   if (back && state.openId) return setPlace([state.openId], back.dataset.place);
   if (e.target.closest("[data-delete]") && state.openId) return deletePosts([state.openId]);
-  if (e.target.closest("#bulk-delete")) return deletePosts(state.list.map((it) => it.id));
+  if (e.target.closest("#bulk-delete")) {
+    const ids = state.list.map((x) => x.id);
+    return state.view === "bin" ? emptyBin(ids) : deletePosts(ids);
+  }
   const show = e.target.closest("[data-show]");
   if (show && state.openId) return setDisplay(state.openId, show.dataset.show);
   const reveal = e.target.closest("[data-reveal]");
@@ -769,6 +1495,21 @@ $("#add-open").addEventListener("click", openAdd);
 $("#add-cancel").addEventListener("click", () => $("#add").close());
 $("#add-form").addEventListener("submit", submitAdd);
 $("#close").addEventListener("click", () => $("#detail").close());
+$("#panel-close").addEventListener("click", () => $("#panel").close());
+$("#panel").addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+$("#panel").addEventListener("change", (e) => {
+  const t = e.target.closest("[data-rule-toggle]");
+  if (t) setRule(t.dataset.ruleToggle, { enabled: t.checked });
+});
+$("#view").addEventListener("click", (e) => openViewMenu(e.currentTarget));
+$("#cat").addEventListener("click", (e) => openCatMenu(e.currentTarget));
+$("#tag").addEventListener("click", (e) => openTagMenu(e.currentTarget));
+$("#more-open").addEventListener("click", (e) => openMoreMenu(e.currentTarget));
+$("#more-open").dataset.align = "end";
+$("#bulk-move").addEventListener("click", (e) => {
+  const ids = state.list.map((x) => x.id);
+  openMenu(e.currentTarget, placeItems(state.view), (to) => (to === "bin" ? binPosts(ids) : setPlace(ids, to)));
+});
 $("#prev").addEventListener("click", () => step(-1));
 $("#next").addEventListener("click", () => step(1));
 $("#detail").addEventListener("close", closeDetail);
@@ -806,6 +1547,7 @@ $("#q").addEventListener("input", (e) => setQuery(e.target.value.trim()));
 $("#q").addEventListener("keydown", (e) => { if (e.key === "Enter") setQuery(e.target.value.trim(), true); });
 
 document.addEventListener("keydown", (e) => {
+  if (menu.button) return;
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
   if (e.key === "/" && !typing && !$("#detail").open) { e.preventDefault(); $("#q").focus(); }
   if ($("#detail").open && !typing && e.target.tagName !== "VIDEO") {
@@ -826,52 +1568,31 @@ new IntersectionObserver((entries) => {
 
 if (window.innerWidth < 720) $("#q").placeholder = "Search";
 lastCols = columnCount();
+paintThemeColor();
 load();
 setInterval(refreshMeta, 30_000);
 
-$("#cat").addEventListener("change", (e) => {
-  state.cat = e.target.value;
-  apply();
-});
-
-$("#view").addEventListener("change", (e) => {
-  state.view = e.target.value;
-  state.cat = "all";
-  apply();
-  window.scrollTo(0, 0);
-});
-
-// Moving everything shown, from Hidden or a group
-$("#bulk-move").addEventListener("change", (e) => {
-  const to = e.target.value;
-  if (!to) return;
-  if (to === "new") {
-    $("#bulk-new").hidden = false;
-    $("#bulk-new input").focus();
-    return;
-  }
-  setPlace(state.list.map((it) => it.id), to);
-});
-$("#bulk-new").addEventListener("submit", (e) => {
-  e.preventDefault();
-  const name = e.target.elements.group.value.trim();
-  if (name) setPlace(state.list.map((it) => it.id), `group:${name}`);
-});
-
-// The post's own "Keep in" menu
-$("#reader").addEventListener("change", (e) => {
-  if (e.target.id !== "place" || !state.openId) return;
-  if (e.target.value === "new") {
-    const form = $("#place-new");
-    form.hidden = false;
-    form.elements.group.focus();
-    return;
-  }
-  setPlace([state.openId], e.target.value);
-});
+// The post's tags and the AI panel
 $("#reader").addEventListener("submit", (e) => {
-  if (e.target.id !== "place-new" || !state.openId) return;
-  e.preventDefault();
-  const name = e.target.elements.group.value.trim();
-  if (name) setPlace([state.openId], `group:${name}`);
+  const it = state.openId && state.byId.get(state.openId);
+  if (!it) return;
+  if (e.target.id === "tag-add") {
+    e.preventDefault();
+    const input = e.target.querySelector("input");
+    const add = input.value.split(",").map((t) => t.trim()).filter(Boolean);
+    if (add.length) changeTags(it, add, []);
+    return;
+  }
+  if (e.target.id === "ask-form") {
+    e.preventDefault();
+    const text = $("#ask-text").value.trim();
+    if (text) askAI(it, text);
+  }
+});
+$("#reader").addEventListener("keydown", (e) => {
+  // Enter plans it; Shift+Enter starts a new line
+  if (e.target.id === "ask-text" && e.key === "Enter" && !e.shiftKey && !e.isComposing) {
+    e.preventDefault();
+    e.target.form.requestSubmit();
+  }
 });

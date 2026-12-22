@@ -1,0 +1,92 @@
+// Changes you make to posts, lists, the bin and the AI's rules.
+//   op "run"        do a plan to a post (from instruct.js, or the tag editor): { post, actions, rule?, instruction? }
+//   op "bin"        move posts to the bin: { ids }
+//   op "restore"    take posts out of the bin: { ids }
+//   op "empty"      delete everything in the bin (or just { ids }) for good: the sync removes their media
+//   op "unlist"     remove an entry from a list (its photos go too): { list, entry }
+//   op "drop-list"  delete a whole list and its photos: { list }
+//   op "rule"       turn a rule on or off: { rule, enabled }; or delete it: { rule, remove: true }
+
+import { cleanRule, readJSON, run, writeJSON } from "../../lib/actions.js";
+
+const ID = /^(x|ig):[\w-]{1,40}$/;
+const json = (data, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
+
+export async function onRequestPost({ request, env }) {
+  let body;
+  try { body = await request.json(); } catch { return json({ error: "Send JSON" }, 400); }
+  const B = env.MEDIA;
+  try {
+    switch (body?.op) {
+      case "run": {
+        const result = await run(env, body.post, body.actions, "you");
+        let rule = null;
+        if (body.rule) {
+          rule = cleanRule({ ...body.rule, make: true }, body.actions, body.instruction, body.post);
+          if (rule) {
+            const rules = await readJSON(B, "data/rules.json", { rules: [] });
+            rules.rules = [...(rules.rules || []), rule];
+            await writeJSON(B, "data/rules.json", rules);
+            result.changed.rules = rules;
+          }
+        }
+        return json({ ok: true, ...result, rule });
+      }
+      case "bin": {
+        const ids = (body.ids || []).map(String).filter((id) => ID.test(id)).slice(0, 20000);
+        if (!ids.length) return json({ error: "Send the ids to move" }, 400);
+        const bin = await readJSON(B, "data/bin.json", { ids: {} });
+        for (const id of ids) bin.ids[id] = { at: Date.now(), by: "you" };
+        await writeJSON(B, "data/bin.json", bin);
+        const activity = await readJSON(B, "data/activity.json", { events: [] });
+        activity.events = [...(activity.events || []), {
+          id: Date.now().toString(36), at: Date.now(), by: "you", post: ids[0], bin: true,
+          title: ids.length > 1 ? `${ids.length} posts` : "", did: "moved to the bin",
+        }].slice(-500);
+        await writeJSON(B, "data/activity.json", activity);
+        return json({ ok: true, changed: { bin, activity } });
+      }
+      case "restore": {
+        const ids = (body.ids || []).map(String).filter((id) => ID.test(id));
+        const bin = await readJSON(B, "data/bin.json", { ids: {} });
+        for (const id of ids) delete bin.ids[id];
+        await writeJSON(B, "data/bin.json", bin);
+        return json({ ok: true, changed: { bin } });
+      }
+      case "empty": {
+        const bin = await readJSON(B, "data/bin.json", { ids: {} });
+        const ids = Array.isArray(body.ids) ? body.ids.map(String).filter((id) => bin.ids[id]) : Object.keys(bin.ids);
+        const deleted = await readJSON(B, "data/deleted.json", {});
+        const all = [...new Set([...(deleted.ids || []), ...ids])];
+        await writeJSON(B, "data/deleted.json", { ids: all, updated_at: Date.now() });
+        for (const id of ids) delete bin.ids[id];
+        await writeJSON(B, "data/bin.json", bin);
+        return json({ ok: true, deleted: ids.length, changed: { bin } });
+      }
+      case "unlist":
+      case "drop-list": {
+        const lists = await readJSON(B, "data/lists.json", { lists: {} });
+        const list = lists.lists?.[body.list];
+        if (!list) return json({ error: "No such list" }, 404);
+        const gone = body.op === "drop-list" ? list.entries : list.entries.filter((e) => e.id === body.entry);
+        if (body.op === "drop-list") delete lists.lists[body.list];
+        else list.entries = list.entries.filter((e) => e.id !== body.entry);
+        const keys = gone.flatMap((e) => (e.photos || []).map((p) => p.key));
+        for (let i = 0; i < keys.length; i += 100) await B.delete(keys.slice(i, i + 100));
+        await writeJSON(B, "data/lists.json", lists);
+        return json({ ok: true, changed: { lists } });
+      }
+      case "rule": {
+        const rules = await readJSON(B, "data/rules.json", { rules: [] });
+        if (body.remove) rules.rules = (rules.rules || []).filter((r) => r.id !== body.rule);
+        else for (const r of rules.rules || []) if (r.id === body.rule) r.enabled = !!body.enabled;
+        await writeJSON(B, "data/rules.json", rules);
+        return json({ ok: true, changed: { rules } });
+      }
+      default:
+        return json({ error: "Unknown op" }, 400);
+    }
+  } catch (e) {
+    return json({ error: String(e?.message || e).slice(0, 300) }, 400);
+  }
+}

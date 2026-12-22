@@ -424,7 +424,19 @@ def sync() -> dict:
                     save()
                     last_save = time.time()
 
-    # 4. The search index: words for every post, meaning and pictures for the library
+    # 4. Rules the AI learned from your instructions, done to new posts that fit them
+    rule_counts = None
+    if config.SEARCH and time.time() < deadline:
+        try:
+            from . import rules, search
+
+            can_ask = analyze.backend() in ("workers", "site") and not analyze.exhausted()
+            rule_counts = rules.apply(store, items, search.Site(analyze._site_proof),
+                                      run_ai=analyze._wa_run if can_ask else None, deadline=deadline)
+        except Exception as e:
+            log(f"rules: skipped this run ({type(e).__name__}: {str(e)[:200]})")
+
+    # 5. The search index: words for every post, meaning and pictures for the library
     search_counts = None
     if config.SEARCH and time.time() < deadline:
         try:
@@ -452,6 +464,7 @@ def sync() -> dict:
         "total": len(items),
         "instagram_blocked": ig_blocked,
         "search": search_counts,
+        "rules": rule_counts,
     }
     state["last_run"] = summary
     save(running=False)

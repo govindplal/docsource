@@ -63,6 +63,16 @@ The AI puts every post in a category (AI and Claude, Projects to build, Video ed
 
 The AI's choice is the default. Open a post and use **Show as Media / Text** to override it; your choice is kept in R2 and survives future syncs. Media is always kept, so switching back costs nothing
 
+## Tags, lists, the bin and telling the AI what to do
+
+- **Tags:** a post shows the AI's tags and yours. Add your own under **Tags** (several at once, separated by commas), take any off with ×, and pick one from **All tags** to see every post with it. Your tags are searchable too
+- **Tell the AI what to do with this post:** write it in plain words, such as “add this to the list of places I want to visit, keep the photos, and remove the post”. Gemma on the site turns it into a plan you check before anything happens (`functions/api/instruct.js`). It can add the post to one of your lists with its photos, move it to the bin, tag it, hide it, keep it, group it or change how it shows
+- **Rules:** with “Do the same to new posts like it” ticked, the plan becomes a rule (`data/rules.json`). Each sync checks new posts against your rules, by category or by asking the AI, and does the same to the ones that fit (`pipeline/rules.py`). The next time you open the site it tells you what your rules did. Turn rules off or delete them from the **⋯** menu, under Rules the AI learned
+- **Lists:** entries made from posts, with their photos copied to `media/lists/`, so they stay when the post is deleted. Open a list from the **Where** menu
+- **Bin:** posts moved there leave the library and wait. Restore them, or empty the bin to delete them for good (the next sync then removes their media)
+- Everything done to a post, by you or a rule, goes through one piece of code (`lib/actions.js`) and is logged in `data/activity.json` (**⋯ → What was done**)
+- **Theme:** System, Light or Dark, from the **⋯** menu
+
 ## Search
 
 One box searches three ways at once and merges them into one ranking:
@@ -83,6 +93,7 @@ export LOCAL_STORE=./store               # a folder instead of R2
 python -m pipeline add links.txt         # or paste links as arguments
 python -m pipeline sync                  # CF_AI_TOKEN or GEMINI_API_KEY optional
 python -m pipeline serve                 # preview on http://localhost:8787
+node tools/devfunc.mjs ./store           # or the real site Functions on http://localhost:8790 (a stand-in AI, no search)
 python -m pipeline smoke                 # check the fetchers still work
 ```
 

@@ -3,6 +3,7 @@
 // each call here is a few small reads and writes, to stay inside the free plan's CPU time.
 
 import { refuseUnlessSync, usedUp } from "../../lib/sync-key.js";
+import { run } from "../../lib/actions.js";
 
 const EMBED_MODEL = "@cf/google/embeddinggemma-2";
 const FULL_DIMS = 768; // the sync keeps these in R2 and puts the first 256 into Vectorize
@@ -27,6 +28,8 @@ export async function onRequestPost({ request, env }) {
       case "about": return await about(env, body.posts);
       case "forget": return await forget(env, body.ids, body.vectors);
       case "vectors": return await vectors(env, body.upsert, body.delete);
+      // A rule the AI learned, done to a new post the sync found matching it
+      case "apply": return json({ success: true, ...(await run(env, body.post, body.actions, `rule:${String(body.rule || "").slice(0, 40)}`)) });
       default: return json({ error: "Unknown op" }, 400);
     }
   } catch (e) {

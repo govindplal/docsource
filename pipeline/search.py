@@ -83,11 +83,24 @@ def site_state(store: Store) -> dict:
         "overrides": store.get_json("data/overrides.json", {}) or {},
         "not_saved": set((store.get_json("data/not_saved.json", None) or {}).get("ids") or []),
         "deleted": set((store.get_json("data/deleted.json", None) or {}).get("ids") or []),
+        "bin": set(((store.get_json("data/bin.json", None) or {}).get("ids") or {}).keys()),
+        "tags": store.get_json("data/tags.json", {}) or {},
     }
 
 
+def tags_of(item: dict, st: dict | None) -> list[str]:
+    """The AI's tags less the ones you removed, plus yours (site/app.js tagsOf)."""
+    mine = ((st or {}).get("tags") or {}).get(item["id"]) or {}
+    hide = {t.lower() for t in mine.get("hide") or []}
+    ai = [t for t in (item.get("ai") or {}).get("tags") or [] if t.lower() not in hide]
+    have = {t.lower() for t in ai}
+    return ai + [t for t in mine.get("add") or [] if t.lower() not in have]
+
+
 def is_visible(item: dict, st: dict) -> bool:
-    """In the library or one of your groups: not hidden (site/app.js isHidden)."""
+    """In the library or one of your groups: not hidden or in the bin (site/app.js isHidden)."""
+    if item["id"] in st.get("bin", ()):
+        return False
     mine = st["keep"].get(item["id"])
     if mine is True or mine is False:
         return mine
@@ -124,12 +137,12 @@ def caption_text(item: dict) -> str:
     return "\n\n".join(p for p in parts if p)
 
 
-def notes_text(item: dict) -> str:
+def notes_text(item: dict, st: dict | None = None) -> str:
     ai = item.get("ai") or {}
     author = item.get("author") or {}
     quote_author = ((item.get("quote") or {}).get("author") or {}).get("handle")
     parts = [ai.get("title"), ai.get("summary"), ai.get("content"), ai.get("place"), ai.get("category"),
-             " ".join(ai.get("tags") or []), " ".join(ai.get("links") or []),
+             " ".join(tags_of(item, st)), " ".join(ai.get("links") or []),
              author.get("handle") and f"@{author['handle']}", author.get("name"), item.get("location"),
              quote_author and f"@{quote_author}"]
     return "\n".join(p for p in parts if p)
@@ -161,14 +174,14 @@ def windows(segments: list, seconds: float = WINDOW_SECONDS) -> list[tuple[float
     return out
 
 
-def passages(item: dict, segments: dict | None) -> list[list]:
+def passages(item: dict, segments: dict | None, st: dict | None = None) -> list[list]:
     """[kind, media, start, text] rows for full-text search."""
     ai = item.get("ai") or {}
     rows: list[list] = []
     if caption_text(item):
         rows.append(["caption", "", None, _clip(caption_text(item))])
-    if notes_text(item):
-        rows.append(["notes", "", None, _clip(notes_text(item))])
+    if notes_text(item, st):
+        rows.append(["notes", "", None, _clip(notes_text(item, st))])
     if ai.get("on_screen_text"):
         rows.append(["screen", "", None, _clip(ai["on_screen_text"])])
     said = (segments or {}).get("media") or {}
@@ -204,7 +217,7 @@ def about_text(item: dict, segments: dict | None) -> str:
 ABOUT_VERSION = 1
 
 
-def rerank_text(item: dict, segments: dict | None) -> str:
+def rerank_text(item: dict, segments: dict | None, st: dict | None = None) -> str:
     """A short plain description of the post (under 1,200 characters, the reranker reads about 500
     tokens), kept in D1 so search can rerank its top results against the query."""
     ai = item.get("ai") or {}
@@ -214,7 +227,7 @@ def rerank_text(item: dict, segments: dict | None) -> str:
     parts = [cut(ai.get("title"), 120), cut(ai.get("summary"), 400),
              ai.get("category") and f"Category: {ai['category']}.",
              ai.get("place") and f"Place: {cut(ai['place'], 80)}.",
-             ai.get("tags") and "Tags: " + ", ".join(ai["tags"][:10]) + ".",
+             tags_of(item, st) and "Tags: " + ", ".join(tags_of(item, st)[:12]) + ".",
              ai.get("on_screen_text") and "On screen: " + cut(ai["on_screen_text"], 200),
              caption_text(item) and "Caption: " + cut(caption_text(item), 250),
              said and "Said: " + cut(said, 250)]
@@ -435,7 +448,7 @@ def index(store: Store, items: dict[str, dict], deadline: float, proof, transcri
         visible = is_visible(it, st)
         plan = plan_vectors(it, st) if visible else []
         has_segs = segments_key(i) in seg_keys
-        words_sig = _hash(VERSION, caption_text(it), notes_text(it), (it.get("ai") or {}).get("on_screen_text"),
+        words_sig = _hash(VERSION, caption_text(it), notes_text(it, st), (it.get("ai") or {}).get("on_screen_text"),
                           (it.get("ai") or {}).get("transcript"), has_segs)
         vec_sig = _hash(VERSION, FRAMES_VERSION, LAYOUT_VERSION, plan, words_sig if visible else "") if visible else ""
         entry = known.get(i) or {}
@@ -503,7 +516,7 @@ def index(store: Store, items: dict[str, dict], deadline: float, proof, transcri
                     store.put_json(segments_key(i), segs)
                     seg_keys.add(segments_key(i))
                     out["transcribed"] = True
-                    out["w"] = words_sig = _hash(VERSION, caption_text(it), notes_text(it),
+                    out["w"] = words_sig = _hash(VERSION, caption_text(it), notes_text(it, st),
                                                  (it.get("ai") or {}).get("on_screen_text"),
                                                  (it.get("ai") or {}).get("transcript"), True)
                     vec_sig = _hash(VERSION, FRAMES_VERSION, LAYOUT_VERSION, plan, words_sig)
@@ -512,10 +525,10 @@ def index(store: Store, items: dict[str, dict], deadline: float, proof, transcri
                         site.used_up = True
                     segs = None
             if entry.get("w") != out["w"]:
-                out["words"] = {"id": i, "platform": it.get("platform"), "passages": passages(it, segs)}
+                out["words"] = {"id": i, "platform": it.get("platform"), "passages": passages(it, segs, st)}
             about_sig = _hash(ABOUT_VERSION, out["w"])
             if entry.get("a") != about_sig:
-                out["about"] = (about_sig, rerank_text(it, segs))
+                out["about"] = (about_sig, rerank_text(it, segs, st))
             if not vectors_ready:
                 return out
             if not visible:
