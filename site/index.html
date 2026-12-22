@@ -36,10 +36,11 @@
         <button class="chip" data-f="type" data-v="text" aria-pressed="false">Text</button>
         <button class="chip" data-f="type" data-v="content" aria-pressed="false">Turned into text</button>
       </div>
-      <div class="group" role="group" aria-label="Category">
+      <div class="group" role="group" aria-label="Where and what">
+        <label class="sr" for="view">Show</label>
+        <select id="view" class="cat" hidden><option value="library">Library</option></select>
         <label class="sr" for="cat">Category</label>
         <select id="cat" class="cat"><option value="all">All categories</option></select>
-        <button id="hidden-view" class="chip" type="button" aria-pressed="false" hidden>Hidden</button>
       </div>
       <p id="status" class="status" aria-live="polite"></p>
     </nav>
@@ -47,6 +48,15 @@
 
   <main>
     <p id="count" class="count"></p>
+    <div id="bulk" class="bulk" hidden>
+      <label class="sr" for="bulk-move">Move everything shown</label>
+      <select id="bulk-move" class="cat boxed"></select>
+      <form id="bulk-new" class="new-group" hidden>
+        <input name="group" maxlength="60" placeholder="Group name" aria-label="New group name" required>
+        <button class="btn" type="submit">Move</button>
+      </form>
+      <button id="bulk-delete" class="linkish danger" type="button">Delete these for good</button>
+    </div>
     <div id="grid" class="grid" aria-live="polite"></div>
     <div id="more" class="more" aria-hidden="true"></div>
     <section id="empty" class="empty" hidden></section>

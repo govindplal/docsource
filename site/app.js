@@ -3,7 +3,7 @@
 const $ = (s, el = document) => el.querySelector(s);
 const state = {
   items: [], overrides: {}, keep: {}, notSaved: new Set(), status: {},
-  src: "all", type: "all", q: "", cat: "all", hidden: false,
+  src: "all", type: "all", q: "", cat: "all", view: "library", groups: {}, deleted: new Set(),
   list: [], rendered: 0, cols: [], openId: null, dirty: false,
 };
 const PAGE = 40;
@@ -120,8 +120,18 @@ function isHidden(it) {
 
 const categoryOf = (it) => it.ai?.category || "";
 
+// Where a post lives: the library, Hidden, or a group of your own. Deleted posts live nowhere
+function placeOf(it) {
+  if (state.deleted.has(it.id)) return null;
+  const group = state.groups[it.id];
+  if (group) return `group:${group}`;
+  return isHidden(it) ? "hidden" : "library";
+}
+
+const groupNames = () => [...new Set(Object.values(state.groups))].sort((a, b) => a.localeCompare(b));
+
 function matches(it) {
-  if (isHidden(it) !== state.hidden) return false;
+  if (placeOf(it) !== state.view) return false;
   if (state.cat !== "all" && categoryOf(it) !== (state.cat === "none" ? "" : state.cat)) return false;
   if (state.src !== "all" && it.platform !== state.src) return false;
   const d = displayOf(it);
@@ -150,6 +160,8 @@ async function load() {
     state.items = index.items || [];
     state.overrides = meta.overrides || {};
     state.keep = meta.keep || {};
+    state.groups = meta.groups || {};
+    state.deleted = new Set(meta.deleted || []);
     state.notSaved = new Set(meta.not_saved || []);
     state.status = meta.status || {};
   } catch (e) {
@@ -216,29 +228,64 @@ function columnCount() {
   return Math.max(window.innerWidth < 360 ? 1 : 2, Math.floor((w + gap) / (min + gap)));
 }
 
-// Category menu and the Hidden button, with counts for what's in view
-function renderCategories() {
-  const counts = new Map();
-  let hidden = 0, none = 0;
+// The view menu (Library, Hidden, your groups), the category menu for what's in view, and the
+// bar for acting on everything shown in Hidden or a group
+function renderMenus() {
+  const places = new Map();
   for (const it of state.items) {
-    if (isHidden(it)) { hidden++; if (!state.hidden) continue; } else if (state.hidden) continue;
+    const p = placeOf(it);
+    if (p) places.set(p, (places.get(p) || 0) + 1);
+  }
+  const groups = groupNames();
+  if (state.view !== "library" && !places.has(state.view)) state.view = "library";
+  const view = $("#view");
+  const n = (p) => (places.get(p) || 0).toLocaleString();
+  const opts = [new Option(`Library (${n("library")})`, "library"), new Option(`Hidden (${n("hidden")})`, "hidden")];
+  const extra = groups.filter((g) => places.has(`group:${g}`));
+  if (extra.length) {
+    const og = document.createElement("optgroup");
+    og.label = "Your groups";
+    og.append(...extra.map((g) => new Option(`${g} (${n(`group:${g}`)})`, `group:${g}`)));
+    opts.push(og);
+  }
+  view.replaceChildren(...opts);
+  view.value = state.view;
+  view.hidden = !places.has("hidden") && !extra.length;
+
+  const counts = new Map();
+  let none = 0;
+  for (const it of state.items) {
+    if (placeOf(it) !== state.view) continue;
     const c = categoryOf(it);
     if (c) counts.set(c, (counts.get(c) || 0) + 1); else none++;
   }
   const select = $("#cat");
-  const options = [["all", "All categories"], ...[...counts].sort((a, b) => b[1] - a[1]).map(([c, n]) => [c, `${c} (${n})`])];
+  const options = [["all", "All categories"], ...[...counts].sort((a, b) => b[1] - a[1]).map(([c, k]) => [c, `${c} (${k})`])];
   if (none && counts.size) options.push(["none", `Not sorted yet (${none})`]);
   if (state.cat !== "all" && !options.some(([v]) => v === state.cat)) state.cat = "all";
   select.replaceChildren(...options.map(([v, label]) => new Option(label, v, false, v === state.cat)));
   select.hidden = counts.size === 0;
-  const btn = $("#hidden-view");
-  btn.hidden = !hidden && !state.hidden;
-  btn.textContent = state.hidden ? "Back to library" : `Hidden (${hidden})`;
-  btn.setAttribute("aria-pressed", String(state.hidden));
+}
+
+function renderBulk() {
+  const bar = $("#bulk");
+  const n = state.list.length;
+  bar.hidden = state.view === "library" || !n;
+  if (bar.hidden) return;
+  const here = state.view;
+  const move = $("#bulk-move");
+  const opts = [new Option(`Move these ${n.toLocaleString()} to…`, "")];
+  if (here !== "library") opts.push(new Option("Library", "library"));
+  if (here !== "hidden") opts.push(new Option("Hidden", "hidden"));
+  for (const g of groupNames()) if (`group:${g}` !== here) opts.push(new Option(g, `group:${g}`));
+  opts.push(new Option("A new group…", "new"));
+  move.replaceChildren(...opts);
+  $("#bulk-new").hidden = true;
+  $("#bulk-delete").textContent = `Delete these ${n.toLocaleString()} for good`;
 }
 
 function apply() {
-  renderCategories();
+  renderMenus();
   state.list = state.items.filter(matches);
   state.rendered = 0;
   const grid = $("#grid");
@@ -249,11 +296,14 @@ function apply() {
     grid.append(c);
     return c;
   });
-  const total = state.items.filter((it) => isHidden(it) === state.hidden).length, n = state.list.length;
-  const what = state.hidden ? "hidden posts, kept only for fun" : "saved posts";
+  const total = state.items.filter((it) => placeOf(it) === state.view).length, n = state.list.length;
+  const what = state.view === "library" ? "saved posts"
+    : state.view === "hidden" ? "hidden posts, kept apart from the library"
+    : `posts in ${state.view.slice(6)}`;
   $("#count").textContent = !total ? "" :
     n === total ? `${total} ${what}` : `${n} of ${total} ${what}`;
   renderEmpty(total, n);
+  renderBulk();
   renderMore();
 }
 
@@ -402,15 +452,14 @@ function renderReader(it) {
   if (ai.tags?.length) html += section("", `<ul class="tags">${ai.tags.map((t) => `<li>${esc(t)}</li>`).join("")}</ul>`);
 
   let control = "";
-  const hidden = isHidden(it);
+  const place = placeOf(it);
   const mine = state.keep[it.id];
-  control += `<div class="row"><span>In the library</span>
-      <div class="seg" role="group" aria-label="Keep this post in the library">
-        <button type="button" data-keep="true" aria-pressed="${!hidden}">Keep</button>
-        <button type="button" data-keep="false" aria-pressed="${hidden}">Hide</button>
-      </div>
-      ${mine === true || mine === false ? `<button class="linkish" type="button" data-keep="">Use the AI's choice</button>` : ""}</div>`;
-  if (state.notSaved.has(it.id) && mine !== true) {
+  const choices = [["library", "Library"], ["hidden", "Hidden"], ...groupNames().map((g) => [`group:${g}`, g]), ["new", "A new group…"]];
+  control += `<div class="row"><label for="place">Keep in</label>
+      <select id="place" class="cat boxed">${choices.map(([v, l]) => `<option value="${esc(v)}"${v === place ? " selected" : ""}>${esc(l)}</option>`).join("")}</select>
+      <form class="new-group" id="place-new" hidden><input name="group" maxlength="60" placeholder="Group name" aria-label="New group name" required><button class="btn" type="submit">Move</button></form>
+      ${mine === true || mine === false || state.groups[it.id] ? `<button class="linkish" type="button" data-place="ai">Use the AI's choice</button>` : ""}</div>`;
+  if (state.notSaved.has(it.id) && mine !== true && !state.groups[it.id]) {
     control += `<p class="why">Hidden: it isn't in your Instagram saves, maybe you only liked it</p>`;
   }
   if (ai.category) {
@@ -426,7 +475,8 @@ function renderReader(it) {
     if (ai.reason) control += `<p class="why">AI chose ${ai.display === "content" ? "text" : "media"}: ${esc(ai.reason)}</p>`;
     else if (it.needs_ai) control += `<p class="why">Waiting for the AI to look at this one</p>`;
   }
-  html += `<section>${control}<p class="row" style="margin-top:14px"><a class="open-src" href="${esc(it.url)}" target="_blank" rel="noopener">Open on ${PLATFORM[it.platform]}</a>${it.saved_at ? `<span class="why" style="margin:0">Saved ${day(it.saved_at)}</span>` : ""}</p></section>`;
+  html += `<section>${control}<p class="row" style="margin-top:14px"><a class="open-src" href="${esc(it.url)}" target="_blank" rel="noopener">Open on ${PLATFORM[it.platform]}</a>${it.saved_at ? `<span class="why" style="margin:0">Saved ${day(it.saved_at)}</span>` : ""}</p>
+    <p class="row" style="margin-top:14px"><button class="linkish danger" type="button" data-delete>Delete for good</button></p></section>`;
 
   const reader = $("#reader");
   reader.innerHTML = html;
@@ -493,22 +543,58 @@ async function setDisplay(id, display) {
   }
 }
 
-async function setKeep(id, keep) {
-  const prev = state.keep[id];
-  if (keep === null) delete state.keep[id]; else state.keep[id] = keep;
-  state.dirty = true;
-  const it = state.items.find((x) => x.id === id);
-  renderDetail(it);
+// Move posts to the library, Hidden or a group ("ai" puts them back where the AI put them)
+async function setPlace(ids, place) {
+  const before = { keep: { ...state.keep }, groups: { ...state.groups } };
+  const body = { ids };
+  if (place === "ai") Object.assign(body, { keep: null, group: null });
+  else if (place === "library") Object.assign(body, { keep: true, group: null });
+  else if (place === "hidden") Object.assign(body, { keep: false, group: null });
+  else if (place.startsWith("group:")) body.group = place.slice(6);
+  for (const id of ids) {
+    if ("keep" in body) { if (body.keep === null) delete state.keep[id]; else state.keep[id] = body.keep; }
+    if (body.group) state.groups[id] = body.group; else if ("group" in body) delete state.groups[id];
+  }
+  afterChange();
   try {
     const r = await getJSON("/api/override", {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id, keep }),
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body),
     });
     if (r.keep) state.keep = r.keep;
+    if (r.groups) state.groups = r.groups;
   } catch (e) {
-    if (prev === undefined) delete state.keep[id]; else state.keep[id] = prev;
-    renderDetail(it);
-    alert(`Couldn't save that choice (${e.message})`);
+    Object.assign(state, before);
+    afterChange();
+    alert(`Couldn't save that (${e.message})`);
+  }
+}
+
+async function deletePosts(ids) {
+  const one = ids.length === 1;
+  const ok = confirm(one
+    ? "Delete this post for good? Its media is removed from docsource and it won't come back, even if the extension sends it again. Your save on Instagram or X stays as it is."
+    : `Delete these ${ids.length.toLocaleString()} posts for good? Their media is removed from docsource and they won't come back. Your saves on Instagram and X stay as they are.`);
+  if (!ok) return;
+  ids.forEach((id) => state.deleted.add(id));
+  if (state.openId && ids.includes(state.openId)) $("#detail").close();
+  afterChange();
+  try {
+    await getJSON("/api/delete", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ids }) });
+  } catch (e) {
+    ids.forEach((id) => state.deleted.delete(id));
+    afterChange();
+    alert(`Couldn't delete (${e.message})`);
+  }
+}
+
+// Redraw after a choice: the open post in place, the grid when it closes
+function afterChange() {
+  const open = state.openId && state.items.find((x) => x.id === state.openId);
+  if (open && $("#detail").open) {
+    state.dirty = true;
+    renderDetail(open);
+  } else {
+    apply();
   }
 }
 
@@ -562,15 +648,10 @@ document.addEventListener("click", (e) => {
     return;
   }
   if (e.target.closest("[data-open-add]")) return openAdd();
-  const keep = e.target.closest("[data-keep]");
-  if (keep && state.openId) return setKeep(state.openId, keep.dataset.keep === "" ? null : keep.dataset.keep === "true");
-  if (e.target.closest("#hidden-view")) {
-    state.hidden = !state.hidden;
-    state.cat = "all";
-    apply();
-    window.scrollTo(0, 0);
-    return;
-  }
+  const back = e.target.closest("[data-place]");
+  if (back && state.openId) return setPlace([state.openId], back.dataset.place);
+  if (e.target.closest("[data-delete]") && state.openId) return deletePosts([state.openId]);
+  if (e.target.closest("#bulk-delete")) return deletePosts(state.list.map((it) => it.id));
   const show = e.target.closest("[data-show]");
   if (show && state.openId) return setDisplay(state.openId, show.dataset.show);
   const reveal = e.target.closest("[data-reveal]");
@@ -625,4 +706,46 @@ setInterval(refreshMeta, 30_000);
 $("#cat").addEventListener("change", (e) => {
   state.cat = e.target.value;
   apply();
+});
+
+$("#view").addEventListener("change", (e) => {
+  state.view = e.target.value;
+  state.cat = "all";
+  apply();
+  window.scrollTo(0, 0);
+});
+
+// Moving everything shown, from Hidden or a group
+$("#bulk-move").addEventListener("change", (e) => {
+  const to = e.target.value;
+  if (!to) return;
+  if (to === "new") {
+    $("#bulk-new").hidden = false;
+    $("#bulk-new input").focus();
+    return;
+  }
+  setPlace(state.list.map((it) => it.id), to);
+});
+$("#bulk-new").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const name = e.target.elements.group.value.trim();
+  if (name) setPlace(state.list.map((it) => it.id), `group:${name}`);
+});
+
+// The post's own "Keep in" menu
+$("#reader").addEventListener("change", (e) => {
+  if (e.target.id !== "place" || !state.openId) return;
+  if (e.target.value === "new") {
+    const form = $("#place-new");
+    form.hidden = false;
+    form.elements.group.focus();
+    return;
+  }
+  setPlace([state.openId], e.target.value);
+});
+$("#reader").addEventListener("submit", (e) => {
+  if (e.target.id !== "place-new" || !state.openId) return;
+  e.preventDefault();
+  const name = e.target.elements.group.value.trim();
+  if (name) setPlace([state.openId], `group:${name}`);
 });

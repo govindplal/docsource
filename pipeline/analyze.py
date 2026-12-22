@@ -95,6 +95,8 @@ _exhausted = [False]
 def backend() -> str | None:
     if config.CF_AI_TOKEN and config.CF_ACCOUNT_ID:
         return "workers"
+    if config.SITE_URL and config.R2_ACCOUNT_ID and config.R2_ACCESS_KEY_ID and not config.LOCAL_STORE:
+        return "site"  # Workers AI through the site's binding
     # Gemini's free tier couldn't keep up and doesn't give categories: only when asked for
     if config.GEMINI_API_KEY and config.USE_GEMINI:
         return "gemini"
@@ -170,7 +172,7 @@ def _post_text(item: dict) -> str:
 
 
 def analyze(item: dict, files: list[tuple[Path, str]], workdir: Path) -> dict:
-    if backend() == "workers":
+    if backend() in ("workers", "site"):
         return analyze_workers(item, files, workdir)
     return analyze_gemini(item, files, workdir)
 
@@ -231,9 +233,45 @@ class _DailyLimit(Exception):
     pass
 
 
+_site_key: list = [None]
+
+
+def _site_proof() -> str:
+    """A one-run key in R2 that lets the sync use the site's AI endpoint."""
+    if _site_key[0] is None:
+        import secrets
+
+        from .store import open_store
+
+        store = open_store()
+        key = secrets.token_hex(32)
+        store.put_json(f"auth/sort-ai/{key}.json", {"created": int(time.time())})
+        for old in store.list("auth/sort-ai/"):  # tidy keys left by runs that stopped early
+            if old != f"auth/sort-ai/{key}.json":
+                store.delete(old)
+        _site_key[0] = (key, store)
+    return _site_key[0][0]
+
+
+def finish() -> None:
+    """Remove this run's key, so nothing can use the site's AI endpoint until the next run."""
+    if _site_key[0] is not None:
+        key, store = _site_key[0]
+        try:
+            store.delete(f"auth/sort-ai/{key}.json")
+        except Exception:
+            pass
+        _site_key[0] = None
+
+
 def _wa_run(model: str, payload: dict, timeout: int = 240) -> dict:
-    url = f"https://api.cloudflare.com/client/v4/accounts/{config.CF_ACCOUNT_ID}/ai/run/{model}"
-    headers = {"Authorization": f"Bearer {config.CF_AI_TOKEN}"}
+    if backend() == "site":
+        url = f"{config.SITE_URL}/api/sort-ai"
+        headers = {"x-docsource-key": _site_proof()}
+        payload = {"model": "speech" if model == config.CF_SPEECH_MODEL else "vision", "input": payload}
+    else:
+        url = f"https://api.cloudflare.com/client/v4/accounts/{config.CF_ACCOUNT_ID}/ai/run/{model}"
+        headers = {"Authorization": f"Bearer {config.CF_AI_TOKEN}"}
     delay = 10
     for attempt in range(4):
         if _exhausted[0]:
@@ -344,10 +382,10 @@ def categorise_text(item: dict) -> dict:
                                     "model", "prompt")}
 
 
-def analyze_workers(item: dict, files: list[tuple[Path, str]], workdir: Path) -> dict:
+def analyze_workers(item: dict, files: list[tuple[Path, str]], workdir: Path, always_look: bool = False) -> dict:
     # Step 1: the words alone
     first = _ask_vision([{"type": "text", "text": sorting.caption_prompt(item)}], sorting.CAPTION_SCHEMA)
-    if sorting.caption_is_enough(first, item):
+    if not always_look and sorting.caption_is_enough(first, item):
         return sorting.clean(first, model=_model_label(""), sorted_on="sync", step="caption")
 
     # Step 2: look and listen

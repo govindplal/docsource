@@ -23,7 +23,9 @@ def env(name: str, default: str | None = None) -> str | None:
     return value if value not in (None, "") else default
 
 
-# AI: Cloudflare Workers AI when CF_AI_TOKEN is set (free daily allowance), else Gemini if a key is set
+# AI: Cloudflare Workers AI, free daily allowance. Through the site's own AI binding by default
+# (no token needed: the sync proves itself with a key in R2), or straight to the API if CF_AI_TOKEN is set
+SITE_URL = env("SITE_URL", "https://docsource.pages.dev").rstrip("/")
 CF_AI_TOKEN = env("CF_AI_TOKEN")
 CF_SPEECH_MODEL = env("CF_SPEECH_MODEL", "@cf/openai/whisper-large-v3-turbo")
 CF_VISION_MODEL = env("CF_VISION_MODEL", "@cf/google/gemma-4-26b-a4b-it")

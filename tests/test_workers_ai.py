@@ -131,5 +131,31 @@ class WorkersAITests(unittest.TestCase):
             self.assertEqual(len(self.calls), calls)  # no more requests once it's used up
 
 
+class SiteRouteTests(unittest.TestCase):
+    """Without CF_AI_TOKEN, the sync uses Workers AI through the site's own endpoint."""
+
+    def test_site_route(self):
+        calls = []
+
+        def fake_post(url, headers=None, json=None, timeout=None):
+            calls.append((url, headers, json))
+            return FakeResponse(200, {"success": True, "result": {"text": "hi"}})
+
+        with mock.patch.object(config, "CF_AI_TOKEN", None), \
+             mock.patch.object(config, "SITE_URL", "https://example.pages.dev"), \
+             mock.patch.object(config, "R2_ACCOUNT_ID", "a"), mock.patch.object(config, "R2_ACCESS_KEY_ID", "k"), \
+             mock.patch.object(config, "LOCAL_STORE", None), \
+             mock.patch.object(analyze, "_site_proof", lambda: "f" * 64), \
+             mock.patch.object(analyze.requests, "post", fake_post):
+            analyze._exhausted[0] = False
+            self.assertEqual(analyze.backend(), "site")
+            self.assertEqual(analyze._wa_run(config.CF_SPEECH_MODEL, {"audio": "x"}), {"text": "hi"})
+            self.assertEqual(analyze._wa_run(config.CF_VISION_MODEL, {"messages": []}), {"text": "hi"})
+        self.assertEqual(calls[0][0], "https://example.pages.dev/api/sort-ai")
+        self.assertEqual(calls[0][1], {"x-docsource-key": "f" * 64})
+        self.assertEqual(calls[0][2], {"model": "speech", "input": {"audio": "x"}})
+        self.assertEqual(calls[1][2]["model"], "vision")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -21,6 +21,8 @@ def meta(store) -> dict:
     return {
         "overrides": store.get_json("data/overrides.json", {}),
         "keep": store.get_json("data/keep.json", {}),
+        "groups": store.get_json("data/groups.json", {}),
+        "deleted": (store.get_json("data/deleted.json", {}) or {}).get("ids", []),
         "not_saved": (store.get_json("data/not_saved.json", {}) or {}).get("ids", []),
         "status": {
             "last_run": state.get("last_run"),
@@ -97,21 +99,41 @@ class Handler(BaseHTTPRequestHandler):
         length = int(self.headers.get("Content-Length") or 0)
         if path == "/api/override":
             body = json.loads(self.rfile.read(length) or b"{}")
+            ids = body.get("ids") or [body.get("id")]
+            out = {"ok": True}
             if "keep" in body:
                 keep = self.store.get_json("data/keep.json", {})
-                if body["keep"] in (True, False):
-                    keep[body["id"]] = body["keep"]
-                else:
-                    keep.pop(body.get("id"), None)
+                for i in ids:
+                    if body["keep"] in (True, False):
+                        keep[i] = body["keep"]
+                    else:
+                        keep.pop(i, None)
                 self.store.put_json("data/keep.json", keep)
-                return self._json({"ok": True, "keep": keep})
-            overrides = self.store.get_json("data/overrides.json", {})
-            if body.get("display") in ("media", "content"):
-                overrides[body["id"]] = body["display"]
-            else:
-                overrides.pop(body.get("id"), None)
-            self.store.put_json("data/overrides.json", overrides)
-            return self._json({"ok": True, "overrides": overrides})
+                out["keep"] = keep
+            if "group" in body:
+                groups = self.store.get_json("data/groups.json", {})
+                for i in ids:
+                    if body["group"]:
+                        groups[i] = body["group"].strip()[:60]
+                    else:
+                        groups.pop(i, None)
+                self.store.put_json("data/groups.json", groups)
+                out["groups"] = groups
+            if "display" in body:
+                overrides = self.store.get_json("data/overrides.json", {})
+                if body["display"] in ("media", "content"):
+                    overrides[ids[0]] = body["display"]
+                else:
+                    overrides.pop(ids[0], None)
+                self.store.put_json("data/overrides.json", overrides)
+                out["overrides"] = overrides
+            return self._json(out)
+        if path == "/api/delete":
+            body = json.loads(self.rfile.read(length) or b"{}")
+            current = self.store.get_json("data/deleted.json", {}) or {}
+            ids = sorted(set(current.get("ids") or []) | set(body.get("ids") or []))
+            self.store.put_json("data/deleted.json", {"ids": ids})
+            return self._json({"ok": True, "deleted": len(body.get("ids") or [])})
         if path == "/api/ai":
             body = json.loads(self.rfile.read(length) or b"{}")
             ai = body.get("ai") or {}

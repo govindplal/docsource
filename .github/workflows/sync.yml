@@ -35,6 +35,7 @@ jobs:
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
       R2_BUCKET: ${{ vars.R2_BUCKET || 'docsource' }}
       CF_AI_TOKEN: ${{ secrets.CF_AI_TOKEN }}
+      SITE_URL: ${{ vars.SITE_URL || 'https://docsource.pages.dev' }}
       CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || secrets.R2_ACCOUNT_ID }}
       CF_VISION_MODEL: ${{ vars.CF_VISION_MODEL || '@cf/google/gemma-4-26b-a4b-it' }}
       CF_SPEECH_MODEL: ${{ vars.CF_SPEECH_MODEL || '@cf/openai/whisper-large-v3-turbo' }}
@@ -51,9 +52,7 @@ jobs:
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
-          if [ -z "$CF_AI_TOKEN" ]; then
-            echo "::notice::No CF_AI_TOKEN: new posts are saved and wait for the AI (the Modal backlog job, or Workers AI once the token is added)."
-          fi
+          true  # new posts are sorted with Workers AI through the site (or CF_AI_TOKEN, if set)
 
       - uses: actions/checkout@v6
         if: steps.setup.outputs.ready == 'true'

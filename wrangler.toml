@@ -12,3 +12,7 @@ bucket_name = "docsource"
 #   SITE_PASSWORD   the password for the site (required)
 #   GITHUB_TOKEN    optional, starts a sync as soon as you add links
 #   GITHUB_REPO     optional, e.g. govindplal/docsource
+
+# Workers AI, used by functions/api/sort-ai.js to sort new posts within the free daily allowance
+[ai]
+binding = "AI"

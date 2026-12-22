@@ -91,6 +91,9 @@ export async function onRequest({ request, env, next }) {
     });
   }
 
+  // The sync's door to Workers AI: it has no password, so sort-ai.js checks its R2-backed key instead
+  if (url.pathname === "/api/sort-ai") return next();
+
   if (sameString(readCookie(request, COOKIE), token)) {
     const res = await next();
     const out = new Response(res.body, res);

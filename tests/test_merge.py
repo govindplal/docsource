@@ -2,7 +2,8 @@
 import tempfile
 import unittest
 
-from pipeline.run import merge_browser_results, update_not_saved
+from pipeline.links import Link
+from pipeline.run import merge_browser_results, purge_deleted, update_not_saved
 from pipeline.store import LocalStore
 
 
@@ -46,6 +47,22 @@ class MergeTests(unittest.TestCase):
         store.put_json("data/saved_list_ig.json", {"ids": ["P000"], "at": 500})
         self.assertEqual(update_not_saved(store, items), 0)
         self.assertEqual(store.get_json("data/not_saved.json")["ids"], [])
+
+
+    def test_purge_deleted(self):
+        store = LocalStore(tempfile.mkdtemp())
+        store.put_bytes("media/ig/A/0.mp4", b"v")
+        store.put_bytes("media/ig/A/0.poster.jpg", b"p")
+        store.put_bytes("media/ig/B/0.jpg", b"i")
+        store.put_json("data/deleted.json", {"ids": ["ig:A", "x:9"]})
+        items = {"ig:A": {"id": "ig:A"}, "ig:B": {"id": "ig:B"}}
+        queue = [Link("x", "9"), Link("ig", "C")]
+        gone = purge_deleted(store, items, queue)
+        self.assertEqual(gone, {"ig:A", "x:9"})
+        self.assertEqual(list(items), ["ig:B"])
+        self.assertEqual([l.key for l in queue], ["ig:C"])
+        self.assertEqual(store.list("media/ig/A/"), [])
+        self.assertEqual(store.list("media/ig/B/"), ["media/ig/B/0.jpg"])
 
 
 if __name__ == "__main__":

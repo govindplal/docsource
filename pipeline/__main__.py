@@ -58,6 +58,12 @@ def cmd_smoke() -> None:
     sys.exit(0 if ok else 1)
 
 
+def analyze_backend():
+    from . import analyze
+
+    return analyze.backend()
+
+
 def cmd_check() -> None:
     """Writes and reads one small file in R2 and makes one small AI request."""
     import json
@@ -78,7 +84,7 @@ def cmd_check() -> None:
         ok = False
         print(f"::error title=storage::{type(e).__name__}: {str(e)[:300]}")
 
-    if config.CF_AI_TOKEN:
+    if analyze_backend() in ("workers", "site"):
         try:
             import subprocess
 
@@ -91,9 +97,12 @@ def cmd_check() -> None:
                             "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(video)], check=True)
             item = {"id": "x:0", "platform": "x", "author": {"handle": "docsource"},
                     "text": "A settings check: a colour test pattern with a tone"}
-            result = analyze.analyze_workers(item, [(video, "video")], tmp)
-            print(f"::notice title=workers ai::{result['model']} answered: {result['title']!r}, "
-                  f"shown as {result['display']}")
+            try:
+                result = analyze.analyze_workers(item, [(video, "video")], tmp, always_look=True)
+            finally:
+                analyze.finish()
+            print(f"::notice title=workers ai::{result['model']} answered through the {analyze.backend()}: "
+                  f"{result['title']!r}, {result['category']}, shown as {result['display']}")
         except Exception as e:
             if "allowance" in str(e):
                 print(f"::warning title=workers ai::the settings work, but today's free allowance is used up: {str(e)[:200]}")
@@ -102,8 +111,8 @@ def cmd_check() -> None:
                 print(f"::error title=workers ai::{type(e).__name__}: {str(e)[:300]}")
     elif not config.GEMINI_API_KEY:
         ok = False
-        print("::error title=ai::Neither CF_AI_TOKEN (Workers AI) nor GEMINI_API_KEY is set")
-    if config.CF_AI_TOKEN or not config.GEMINI_API_KEY:
+        print("::error title=ai::No AI is set up: the R2 settings (for the site's Workers AI) are missing")
+    if analyze_backend() != "gemini":
         pass
     else:
         try:

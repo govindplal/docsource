@@ -328,3 +328,18 @@ dialog::backdrop { background: rgb(10 12 14 / .72); }
   .bar-title { display: none; }
   .checks div { grid-template-columns: 1fr; gap: 2px; }
 }
+
+/* Groups and deleting */
+.cat.boxed {
+  border: 1px solid var(--rule); border-radius: var(--r-control); padding: 7px 26px 7px 10px;
+  background-position: right 12px top 15px, right 8px top 15px;
+}
+.bulk { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; margin: -4px 0 16px; }
+.bulk[hidden] { display: none; }
+.new-group { display: inline-flex; gap: 8px; }
+.new-group[hidden] { display: none; }
+.new-group input {
+  height: 34px; padding: 0 10px; border: 1px solid var(--rule); border-radius: var(--r-control);
+  background: var(--paper); color: var(--ink); font: inherit; font-size: 14px; width: 12rem;
+}
+.linkish.danger { color: var(--pencil); }

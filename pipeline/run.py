@@ -75,7 +75,7 @@ def _run_ai(item: dict, files: list[tuple[Path, str]], workdir: Path) -> None:
     if not files:
         # Text-only posts show as they are; the AI only gives them a category, when it can
         item["ai"], item["needs_ai"] = None, False
-        if analyze.backend() == "workers" and not analyze.paused():
+        if analyze.backend() in ("workers", "site") and not analyze.paused():
             try:
                 item["ai"] = analyze.categorise_text(item)
             except Exception:
@@ -175,6 +175,32 @@ def merge_browser_results(store: Store, items: dict[str, dict]) -> tuple[list[st
     return keys, applied
 
 
+def purge_deleted(store: Store, items: dict[str, dict], queue: list) -> set[str]:
+    """Posts deleted on the site: remove their media and AI notes from R2 and drop them from the
+    library and the queue. The list of deleted ids stays, so they're never added again."""
+    gone = set((store.get_json("data/deleted.json", None) or {}).get("ids") or [])
+    doomed = [item_id for item_id in items if item_id in gone]
+    if doomed:
+        from concurrent.futures import ThreadPoolExecutor
+
+        def remove(item_id: str) -> None:
+            platform, post = item_id.split(":", 1)
+            keys = store.list(f"media/{platform}/{post}/") + [f"ai-done/{platform}_{post}.json"]
+            for key in keys:
+                try:
+                    store.delete(key)
+                except Exception:
+                    pass
+
+        with ThreadPoolExecutor(16) as pool:
+            list(pool.map(remove, doomed))
+        for item_id in doomed:
+            items.pop(item_id, None)
+        log(f"deleted {len(doomed)} posts and their media, as asked on the site")
+    queue[:] = [l for l in queue if l.key not in gone]
+    return gone
+
+
 def update_not_saved(store: Store, items: dict[str, dict]) -> int:
     """Posts that aren't on the extension's latest full saved list (liked, never saved, or unsaved
     since) are listed in data/not_saved.json, and the site hides them. Nothing is deleted.
@@ -228,6 +254,9 @@ def sync() -> dict:
         } if running else None
         store.put_json("data/state.json", state)
 
+    # 0. Posts deleted on the site go for good
+    gone = purge_deleted(store, items, queue)
+
     # 1. New files in the inbox (read again during the run, so links sent mid-run aren't left waiting)
     queued = {l.key for l in queue}
 
@@ -239,7 +268,8 @@ def sync() -> dict:
             found = extract(key, store.get_bytes(key) or b"")
             fresh = [
                 l for l in found
-                if l.key not in queued and (l.key not in items or items[l.key].get("status") != "ok")
+                if l.key not in queued and l.key not in gone
+                and (l.key not in items or items[l.key].get("status") != "ok")
             ]
             queue.extend(fresh)
             queued.update(l.key for l in fresh)
@@ -393,5 +423,6 @@ def sync() -> dict:
     }
     state["last_run"] = summary
     save(running=False)
+    analyze.finish()
     log(f"done: {summary}")
     return summary
