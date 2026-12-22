@@ -21,6 +21,10 @@ on:
         description: "Longest time to spend on the search index this run (default 40)"
         required: false
         default: ""
+      eval:
+        description: "Only tune search: queries separated by | (results go to the site, not this log)"
+        required: false
+        default: ""
 
 concurrency:
   group: sync
@@ -78,12 +82,18 @@ jobs:
         if: steps.setup.outputs.ready == 'true' && inputs.check
         run: python -m pipeline check
 
+      - name: Tune search
+        if: steps.setup.outputs.ready == 'true' && inputs.eval != ''
+        env:
+          EVAL_QUERIES: ${{ inputs.eval }}
+        run: python -m pipeline search-eval
+
       - name: Add links
-        if: steps.setup.outputs.ready == 'true' && !inputs.check && inputs.links != ''
+        if: steps.setup.outputs.ready == 'true' && !inputs.check && inputs.eval == '' && inputs.links != ''
         env:
           LINKS: ${{ inputs.links }}
         run: printf '%s\n' "$LINKS" | tr ' ' '\n' | python -m pipeline add -
 
       - name: Sync
-        if: steps.setup.outputs.ready == 'true' && !inputs.check
+        if: steps.setup.outputs.ready == 'true' && !inputs.check && inputs.eval == ''
         run: python -m pipeline sync

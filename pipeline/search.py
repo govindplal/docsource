@@ -601,3 +601,42 @@ def index(store: Store, items: dict[str, dict], deadline: float, proof, transcri
                          or (known.get(t[1]) or {}).get("v", "") != t[5])
     log(f"search: {counts}")
     return counts
+
+
+# ---------- tuning ----------
+
+def evaluate(store: Store, queries: list[str], proof) -> dict:
+    """For tuning: how each query ranks the library's posts by meaning and by looks, with the full
+    768 numbers and with the first 512, 256 and 128, and with and without the query prefix.
+    Written to media/_eval/latest.json (private: the site serves it only when you're signed in),
+    so nothing about the library shows in the Actions log."""
+    site = Site(proof)
+    files = [k for k in store.list("search/vectors/") if k.endswith(".json")]
+    with ThreadPoolExecutor(16) as pool:
+        saved = [d for d in pool.map(lambda k: store.get_json(k, None), files) if d]
+    vectors = [(d["id"], tag, decode(v["b"])) for d in saved for tag, v in (d.get("v") or {}).items()]
+    asks = [f"task: search result | query: {q}" for q in queries] + list(queries)
+    full = [decode(b) for b in site.embed([{"text": t} for t in asks])]
+    report = {"queries": {}, "vectors": len(vectors)}
+    cut = {dims: [shorten(v, dims) for _, _, v in vectors] for dims in (768, 512, 256, 128)}
+    for n, q in enumerate(queries):
+        report["queries"][q] = {}
+        for label, qv in (("prefix", full[n]), ("plain", full[len(queries) + n])):
+            for dims in (768, 512, 256, 128):
+                qs = shorten(qv, dims)
+                scored = [(sum(a * b for a, b in zip(qs, cv)), i, tag) for cv, (i, tag, _) in zip(cut[dims], vectors)]
+                about = sorted((s for s in scored if s[2] == "p"), reverse=True)[:15]
+                looks, seen = [], set()
+                for s in sorted((s for s in scored if s[2] != "p"), reverse=True):
+                    if s[1] not in seen:
+                        seen.add(s[1])
+                        looks.append(s)
+                    if len(looks) == 15:
+                        break
+                report["queries"][q][f"{label}-{dims}"] = {
+                    "about": [[round(s, 4), i] for s, i, _ in about],
+                    "looks": [[round(s, 4), i, tag] for s, i, tag in looks],
+                }
+    store.put_json("media/_eval/latest.json", report)
+    log(f"search eval: {len(queries)} queries against {len(vectors)} vectors, saved for the site")
+    return report

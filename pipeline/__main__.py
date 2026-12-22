@@ -173,6 +173,16 @@ def main() -> None:
         cmd_smoke()
     elif cmd == "check":
         cmd_check()
+    elif cmd == "search-eval":
+        import os
+
+        from . import analyze, search
+        from .store import open_store
+        queries = [q.strip() for q in (os.environ.get("EVAL_QUERIES") or " ".join(args[1:])).split("|") if q.strip()]
+        try:
+            search.evaluate(open_store(), queries, analyze._site_proof)
+        finally:
+            analyze.finish()
     elif cmd == "serve":
         from .devserver import serve
         serve(int(args[1]) if len(args) > 1 else 8787)
