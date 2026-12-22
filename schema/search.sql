@@ -1,5 +1,6 @@
 -- The search database (D1, "docsource"). Words only: vectors live in Vectorize.
--- A post's passages have rowids seq * 1000 + n, so they can be replaced with one range delete.
+-- A post's passages have rowids seq * 1000 + n. Replace them by deleting rowid = each one:
+-- D1 reads the whole table from the range's start for a rowid range on a full-text table.
 CREATE TABLE IF NOT EXISTS posts (
   seq INTEGER PRIMARY KEY,
   id TEXT NOT NULL UNIQUE,      -- "ig:ABC" or "x:123"

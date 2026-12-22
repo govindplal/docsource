@@ -50,22 +50,30 @@ async function embed(env, inputs) {
 }
 
 // Replace each post's passages: [[kind, media, start, text], ...]
+// Old passages are deleted one rowid at a time: D1 counts a rowid range on the full-text table as
+// reading everything from the start of the range on, which used up the free plan's daily reads.
 async function words(env, posts) {
   if (!env.DB) return json({ error: "The site has no D1 binding" }, 500);
   if (!Array.isArray(posts) || posts.length > 50) return json({ error: "Send up to 50 posts" }, 400);
   if (!posts.length) return json({ success: true, posts: 0 });
   const now = Math.floor(Date.now() / 1000);
+  const find = env.DB.prepare("SELECT passages FROM posts WHERE id = ?1");
+  const before = await env.DB.batch(posts.map((p) => find.bind(String(p.id))));
   const upsert = env.DB.prepare(
     "INSERT INTO posts (id, platform, passages, updated) VALUES (?1, ?2, ?3, ?4) " +
     "ON CONFLICT(id) DO UPDATE SET platform = excluded.platform, passages = excluded.passages, updated = excluded.updated RETURNING seq");
   const rows = await env.DB.batch(posts.map((p) =>
     upsert.bind(String(p.id), p.platform || null, Math.min((p.passages || []).length, MAX_PASSAGES), now)));
-  const remove = env.DB.prepare("DELETE FROM passages WHERE rowid BETWEEN ?1 AND ?2");
+  const remove = env.DB.prepare("DELETE FROM passages WHERE rowid = ?1");
   const insert = env.DB.prepare("INSERT INTO passages (rowid, post_id, kind, media, start, text) VALUES (?1, ?2, ?3, ?4, ?5, ?6)");
   const statements = [];
   posts.forEach((p, k) => {
     const base = rows[k].results[0].seq * 1000;
-    statements.push(remove.bind(base, base + 999));
+    // A few past the recorded count too, in case an earlier write stopped halfway (deleting a
+    // rowid that isn't there costs nothing)
+    const fresh = Math.min((p.passages || []).length, MAX_PASSAGES);
+    const old = Math.min(Math.max(before[k].results[0]?.passages || 0, fresh) + (before[k].results[0] ? 8 : 0), MAX_PASSAGES);
+    for (let n = 0; n < old; n++) statements.push(remove.bind(base + n));
     (p.passages || []).slice(0, MAX_PASSAGES).forEach(([kind, media, start, text], n) => {
       statements.push(insert.bind(base + n, String(p.id), String(kind), String(media || ""),
         typeof start === "number" ? start : null, String(text || "").slice(0, 20000)));
@@ -90,16 +98,17 @@ async function about(env, posts) {
 async function forget(env, ids, vectorIds) {
   if (!Array.isArray(ids) || ids.length > 200) return json({ error: "Send up to 200 ids" }, 400);
   if (env.DB && ids.length) {
-    const find = env.DB.prepare("SELECT seq FROM posts WHERE id = ?1");
+    const find = env.DB.prepare("SELECT seq, passages FROM posts WHERE id = ?1");
     const found = await env.DB.batch(ids.map((id) => find.bind(String(id))));
+    const remove = env.DB.prepare("DELETE FROM passages WHERE rowid = ?1");
     const statements = [];
     found.forEach((r, k) => {
-      const seq = r.results[0]?.seq;
-      if (seq == null) return;
-      statements.push(env.DB.prepare("DELETE FROM passages WHERE rowid BETWEEN ?1 AND ?2").bind(seq * 1000, seq * 1000 + 999));
+      const row = r.results[0];
+      if (!row) return;
+      for (let n = 0; n < Math.min(row.passages || 0, MAX_PASSAGES); n++) statements.push(remove.bind(row.seq * 1000 + n));
       statements.push(env.DB.prepare("DELETE FROM posts WHERE id = ?1").bind(String(ids[k])));
     });
-    if (statements.length) await env.DB.batch(statements);
+    for (let i = 0; i < statements.length; i += 400) await env.DB.batch(statements.slice(i, i + 400));
   }
   if (env.VECTORS && Array.isArray(vectorIds) && vectorIds.length) {
     for (let i = 0; i < vectorIds.length; i += 500) await env.VECTORS.deleteByIds(vectorIds.slice(i, i + 500));
