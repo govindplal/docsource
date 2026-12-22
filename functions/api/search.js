@@ -6,6 +6,10 @@
 // Returns post ids in order, each with why it matched. The site filters by view and category.
 
 const EMBED_MODEL = "@cf/google/embeddinggemma-2";
+const RERANK_MODEL = "@cf/baai/bge-reranker-base";
+// The reranker reads the query next to each of the top results and scores how well they fit;
+// results it finds unrelated drop out unless every searched word is in them
+const RERANK = { top: 30, drop: 0.02, timeoutMs: 2500 };
 const INDEX_DIMS = 256;
 const RRF_K = 8; // reciprocal-rank fusion: a smaller K favours each list's top results
 const WEIGHT = { words: 1.0, meaning: 0.7, looks: 0.6 };
@@ -91,20 +95,71 @@ export async function onRequestGet({ request, env }) {
 
   // Posts with every word always show; long tails of weaker matches don't help: those need at
   // least a fifth of the best score
-  const ranked = [...posts.values()].sort((a, b) => b.score - a.score);
+  let ranked = [...posts.values()].sort((a, b) => b.score - a.score);
   const floor = (ranked[0]?.score || 0) * 0.2;
-  const results = ranked.filter((p) => p.full || p.score >= floor).slice(0, 300).map((p) => ({
+  ranked = ranked.filter((p) => p.full || p.score >= floor);
+
+  // Rerank the top: a cross-encoder reads the query with each post's description
+  const reranked = await rerank(env, q, ranked.slice(0, RERANK.top), timing, started)
+    .catch((e) => ({ error: String(e?.message || e) }));
+  if (Array.isArray(reranked)) ranked = [...reranked, ...ranked.slice(RERANK.top)];
+
+  const results = ranked.slice(0, 300).map((p) => ({
     id: p.id,
     why: p.why.slice(0, 3),
     ...(debug ? { score: +p.score.toFixed(4), from: p.from, meaning: p.meaning, mz: p.mz && +p.mz.toFixed(2),
-      looks: p.looks, lz: p.lz && +p.lz.toFixed(2) } : {}),
+      looks: p.looks, lz: p.lz && +p.lz.toFixed(2), rr: p.rr != null ? +p.rr.toFixed(4) : undefined } : {}),
   }));
   return json({
     q, results, ms: Date.now() - started,
     ...(debug ? { timing, raw: near && !near.error ? { about: near.about.slice(0, 15), looks: near.looks.slice(0, 25) } : null } : {}),
     ...(words?.error ? { words_error: words.error } : {}),
+    ...(reranked?.error ? { rerank_error: reranked.error } : {}),
     ...(near?.error ? { meaning_error: near.error } : {}),
   });
+}
+
+// ---------- reranking ----------
+
+const plain = (s) => String(s || "").replace(/[\u0001\u0002]/g, "");
+const sigmoid = (x) => 1 / (1 + Math.exp(-x));
+
+// The top posts in a new order: the reranker's, blended with how they were found (so a post with
+// every searched word doesn't sink on one model's say), minus the ones it finds unrelated
+async function rerank(env, q, top, timing = {}, started = Date.now()) {
+  if (!env.AI || top.length < 2) return null;
+  const ids = top.map((p) => p.id);
+  const rows = (await env.DB.prepare(`SELECT id, about FROM posts WHERE id IN (${ids.map((_, i) => `?${i + 1}`).join(",")})`)
+    .bind(...ids).all()).results || [];
+  const about = new Map(rows.map((r) => [r.id, r.about || ""]));
+  const contexts = top.map((p) => {
+    const said = p.why.find((w) => w.s);
+    const text = [about.get(p.id), said ? `Matched: ${plain(said.s)}` : ""].filter(Boolean).join(" ");
+    return { text: text.slice(0, 1500) || "(no description)" };
+  });
+  const run = env.AI.run(RERANK_MODEL, { query: q, contexts });
+  const timeout = new Promise((_, reject) => setTimeout(() => reject(new Error("reranker took too long")), RERANK.timeoutMs));
+  const res = await Promise.race([run, timeout]);
+  timing.rerank = Date.now() - started;
+  const scores = new Array(top.length).fill(null);
+  for (const r of res?.response || []) {
+    const raw = Number(r.score);
+    scores[r.id] = raw < 0 || raw > 1 ? sigmoid(raw) : raw;
+  }
+  if (scores.every((v) => v == null)) return null;
+  // Blend: the reranker's order counts most, the first ranking still counts
+  const byRerank = top.map((p, i) => [i, scores[i] ?? 0]).sort((a, b) => b[1] - a[1]).map(([i]) => i);
+  const blend = new Map();
+  byRerank.forEach((i, r) => blend.set(i, 1.0 / (RRF_K + r)));
+  top.forEach((p, i) => {
+    p.rr = scores[i];
+    blend.set(i, blend.get(i) + 0.6 / (RRF_K + i));
+  });
+  return top
+    .map((p, i) => [p, blend.get(i)])
+    .filter(([p]) => p.full || p.rr == null || p.rr >= RERANK.drop)
+    .sort((a, b) => b[1] - a[1])
+    .map(([p]) => p);
 }
 
 // ---------- words (D1 full-text) ----------

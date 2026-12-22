@@ -50,6 +50,7 @@ MAX_PASSAGE = 20000   # characters per passage
 MAX_PASSAGES = 900    # per post (rowids are seq * 1000 + n)
 EMBED_BATCH = 6       # inputs per embedding request
 WORDS_BATCH = 20      # posts per D1 request
+ABOUT_BATCH = 100     # posts per request for the reranker's text
 VECTOR_BATCH = 200    # vectors per Vectorize request
 MAX_TRANSCRIBE_PER_RUN = 60  # library posts with video and nothing transcribed yet (the Modal job does the backlog)
 
@@ -198,6 +199,26 @@ def about_text(item: dict, segments: dict | None) -> str:
              said and "Said: " + cut(said, 1500)]
     text = "\n".join(p for p in parts if p)
     return f"title: {title} | text: {text or title}"
+
+
+ABOUT_VERSION = 1
+
+
+def rerank_text(item: dict, segments: dict | None) -> str:
+    """A short plain description of the post (under 1,200 characters, the reranker reads about 500
+    tokens), kept in D1 so search can rerank its top results against the query."""
+    ai = item.get("ai") or {}
+    cut = lambda text, n: re.sub(r"\s+", " ", str(text or "")).strip()[:n]
+    said = " ".join(text for segs in ((segments or {}).get("media") or {}).values()
+                    for _, text in windows(segs)) or ai.get("transcript") or ""
+    parts = [cut(ai.get("title"), 120), cut(ai.get("summary"), 400),
+             ai.get("category") and f"Category: {ai['category']}.",
+             ai.get("place") and f"Place: {cut(ai['place'], 80)}.",
+             ai.get("tags") and "Tags: " + ", ".join(ai["tags"][:10]) + ".",
+             ai.get("on_screen_text") and "On screen: " + cut(ai["on_screen_text"], 200),
+             caption_text(item) and "Caption: " + cut(caption_text(item), 250),
+             said and "Said: " + cut(said, 250)]
+    return cut(" ".join(p for p in parts if p), 1200)
 
 
 # ---------- frames ----------
@@ -420,13 +441,15 @@ def index(store: Store, items: dict[str, dict], deadline: float, proof, transcri
         entry = known.get(i) or {}
         if not vectors_ready:
             vec_sig = entry.get("v", "")  # vectors wait until the index exists
-        if entry.get("w") != words_sig or entry.get("v", "") != vec_sig:
+        about_sig = _hash(ABOUT_VERSION, words_sig)
+        if entry.get("w") != words_sig or entry.get("v", "") != vec_sig or entry.get("a") != about_sig:
             todo.append((it.get("saved_at") or 0, i, visible, plan, words_sig, vec_sig))
     # Library posts first, newest first, so search is useful early on a first run
     todo.sort(key=lambda t: (not t[2], -t[0]))
     log(f"search: {len(todo)} posts to index ({sum(1 for t in todo if t[2])} in the library)")
 
     words_queue: list[tuple[str, str, dict]] = []                       # (id, words sig, payload)
+    about_queue: list[tuple[str, str, str]] = []                        # (id, about sig, text)
     vector_queue: list[tuple[str, str, list, list, list]] = []         # (id, sig, vids, upsert, delete)
 
     def flush(force: bool = False) -> None:
@@ -436,6 +459,12 @@ def index(store: Store, items: dict[str, dict], deadline: float, proof, transcri
                 known.setdefault(i, {})["w"] = sig
             counts["words"] += len(words_queue)
             words_queue.clear()
+        if about_queue and (force or len(about_queue) >= ABOUT_BATCH):
+            site.call("about", posts=[{"id": i, "about": text} for i, _, text in about_queue])
+            for i, sig, _ in about_queue:
+                known.setdefault(i, {})["a"] = sig
+            counts["about"] = counts.get("about", 0) + len(about_queue)
+            about_queue.clear()
         size = sum(len(q[3]) for q in vector_queue)
         if vector_queue and (force or size >= VECTOR_BATCH):
             upsert = [v for q in vector_queue for v in q[3]]
@@ -484,6 +513,9 @@ def index(store: Store, items: dict[str, dict], deadline: float, proof, transcri
                     segs = None
             if entry.get("w") != out["w"]:
                 out["words"] = {"id": i, "platform": it.get("platform"), "passages": passages(it, segs)}
+            about_sig = _hash(ABOUT_VERSION, out["w"])
+            if entry.get("a") != about_sig:
+                out["about"] = (about_sig, rerank_text(it, segs))
             if not vectors_ready:
                 return out
             if not visible:
@@ -580,6 +612,8 @@ def index(store: Store, items: dict[str, dict], deadline: float, proof, transcri
                         words_queue.append((i, out["w"], out["words"]))
                     else:
                         known.setdefault(i, {})["w"] = out["w"]
+                    if "about" in out:
+                        about_queue.append((i, *out["about"]))
                     if "v" in out:
                         vector_queue.append((i, out["v"], out["vids"], out.get("upsert") or [], out.get("delete") or []))
                     counts["embedded"] += out.get("embedded", 0)

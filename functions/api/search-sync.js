@@ -24,6 +24,7 @@ export async function onRequestPost({ request, env }) {
       });
       case "embed": return await embed(env, body.inputs);
       case "words": return await words(env, body.posts);
+      case "about": return await about(env, body.posts);
       case "forget": return await forget(env, body.ids, body.vectors);
       case "vectors": return await vectors(env, body.upsert, body.delete);
       default: return json({ error: "Unknown op" }, 400);
@@ -71,6 +72,17 @@ async function words(env, posts) {
     });
   });
   for (let i = 0; i < statements.length; i += 400) await env.DB.batch(statements.slice(i, i + 400));
+  return json({ success: true, posts: posts.length });
+}
+
+// Each post's short description, which search reranks its top results with
+async function about(env, posts) {
+  if (!env.DB) return json({ error: "The site has no D1 binding" }, 500);
+  if (!Array.isArray(posts) || posts.length > 200) return json({ error: "Send up to 200 posts" }, 400);
+  if (!posts.length) return json({ success: true, posts: 0 });
+  const upsert = env.DB.prepare(
+    "INSERT INTO posts (id, about) VALUES (?1, ?2) ON CONFLICT(id) DO UPDATE SET about = excluded.about");
+  await env.DB.batch(posts.map((p) => upsert.bind(String(p.id), String(p.about || "").slice(0, 1500))));
   return json({ success: true, posts: posts.length });
 }
 

@@ -158,10 +158,17 @@ class IndexTests(unittest.TestCase):
         status = self.store.get_json("search/status.json")
         self.assertEqual((status["library"], status["with_vectors"]), (3, 3))
 
+        # Every post gets a short description for the reranker, hidden ones too
+        about = {p["id"]: p["about"] for body in site.ops("about") for p in body["posts"]}
+        self.assertEqual(set(about), {"ig:V", "ig:P", "x:1", "ig:F"})
+        self.assertIn("Title ig:V", about["ig:V"])
+        self.assertIn("brown notebook", about["ig:V"])
+        self.assertTrue(all(len(t) <= 1200 for t in about.values()))
+
         # A second run with nothing changed does nothing
         again = FakeSite()
         search.index(self.store, items, time.time() + 300, proof=lambda: "k", site=again)
-        self.assertEqual(again.ops("words") + again.ops("vectors"), [])
+        self.assertEqual(again.ops("words") + again.ops("vectors") + again.ops("about"), [])
 
         # Hiding a post drops its vectors (its words stay); deleting one forgets everything
         self.store.put_json("data/keep.json", {"ig:P": False})
