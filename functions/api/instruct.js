@@ -16,8 +16,7 @@ const CATEGORIES = [
 const SCHEMA = {
   type: "object",
   properties: {
-    understood: { type: "boolean" },
-    reply: { type: "string" },
+    parts: { type: "array", items: { type: "string" } },
     list: {
       type: "object",
       properties: {
@@ -44,18 +43,22 @@ const SCHEMA = {
       },
       required: ["make", "name", "categories", "condition", "check"],
     },
+    understood: { type: "boolean" },
+    reply: { type: "string" },
   },
-  required: ["understood", "reply", "list", "tags", "keep", "group", "show_as", "bin", "rule"],
+  required: ["parts", "list", "tags", "keep", "group", "show_as", "bin", "rule", "understood", "reply"],
 };
 
-const SYSTEM = `You help one person organise their saved Instagram and X posts in docsource. They tell you what to do with the post they're looking at, and you fill in a checklist. Every field starts as doing nothing (add false, empty lists, "", false). Change a field only for something they said: each part they asked for must be in the checklist, and nothing they didn't ask for. "Tag this kerala" only tags it; it doesn't add it to a list or keep it.
+const SYSTEM = `You help one person organise their saved Instagram and X posts in docsource. They tell you what to do with the post they're looking at, and you fill in a checklist.
+- parts: first, each separate thing they asked for, in a few words ("tag it weekend trip", "tag it kerala", "add it to places I want to visit"). Then fill in the checklist so that every part is in it.
+Every other field starts as doing nothing (add false, empty lists, "", false). Change a field only for one of the parts, so that nothing they didn't ask for happens: "tag this kerala" only adds the tag "kerala", with no list and no change to where it's kept.
 - list: only when they ask to add, save or put it in a list (lists are things like "Places I want to visit", "Restaurants to try"), set add to true. list: an existing list when one fits, else a new name in their words, in sentence case. title: the entry's name (the place's name for a place, the restaurant or dish for food). place: where it is, if known. note: one short sentence worth remembering. photos: "pictures" keeps its photos and stills from its videos (the default), "all" also keeps the videos (only when they ask for the video), "none" when they say no photos.
 - tags: only the tags they name, word for word in lowercase ("tag it maybe later" adds "maybe later"), and the tags they ask to take off. Never tags of your own. Empty lists when they don't mention tags.
 - keep: "hide" when they ask to hide it, "show" when they ask to keep it in the library or unhide it, else "".
 - group: change true and a name to put it in one of their groups, change true and an empty name to take it out of its group, else change false.
 - show_as: "media" or "content" (text) when they ask to show it differently, else "".
 - bin: true when they say to remove, delete or get rid of the post, or that they don't need it any more. It goes to the bin, which they empty themselves.
-- rule: make true when the instruction is about a kind of post rather than only this one ("things like this", "from now on", "always", "next time"), or when they ask to add the post to a list they'd keep adding to (places, food, things to buy); then they'd want the same done to similar new posts. condition: which posts, in one short sentence ("posts about a place to travel to"). If one or more of the categories clearly covers those posts, list them and set check to "category"; otherwise no categories and check "ai". name: a few words naming the rule, in sentence case.
+- rule: make true when the instruction is about a kind of post rather than only this one ("things like this", "from now on", "always", "next time"), or when they ask to add the post to a list they'd keep adding to (places, food, things to buy); then they'd want the same done to similar new posts. condition: which posts, in one short sentence ("posts about a place to travel to"). When the posts they mean are a whole category (any place to visit, any restaurant), list it and set check to "category". When they mean a narrower kind (posts about Claude Code skills, waterfalls in Kerala), leave categories empty and set check to "ai". name: a few words naming the rule, in sentence case.
 reply: one short sentence saying what you'll do, in plain words. If nothing they asked can be done with this checklist, set understood to false and say why in reply.`;
 
 // The checklist as actions, in the order they're done (binning last)
@@ -145,6 +148,10 @@ export async function onRequestPost({ request, env }) {
   try {
     try {
       plan = await ask(input);
+      // It named things to do but left the checklist empty: once more
+      if (!actionsFrom(plan).length && !(Array.isArray(plan.actions) && plan.actions.length) && plan.parts?.length) {
+        plan = await ask({ ...input, temperature: 0.4 });
+      }
     } catch (e) {
       if (/neuron|4006|allocation/i.test(String(e?.message || e))) throw e;
       plan = await ask({ ...input, temperature: 0 }); // once more, when the answer wasn't readable
