@@ -32,3 +32,10 @@ assert.equal(calls, 2);
 assert.deepEqual(r2.actions.map((a) => a.type), ["list", "tag", "bin"]);
 assert.equal(r2.rule, null);
 console.log("checklist plan:", r2.summary);
+
+// Cut off while padding with blank space: still read
+const padded = JSON.stringify(checklist, null, 2).replace(/\n}$/, "") + "\n" + " \n".repeat(300);
+const env3 = { MEDIA: env.MEDIA, AI: { run: async () => ({ response: padded }) } };
+const r3 = await (await onRequestPost({ request: req({ instruction: "x", post: { id: "ig:abc" } }), env: env3 })).json();
+assert.deepEqual(r3.actions.map((a) => a.type), ["list", "tag", "bin"]);
+console.log("cut-off answer read:", r3.summary);

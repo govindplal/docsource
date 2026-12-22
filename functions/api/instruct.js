@@ -17,6 +17,7 @@ const SCHEMA = {
   type: "object",
   properties: {
     parts: { type: "array", items: { type: "string" } },
+    reply: { type: "string" },
     list: {
       type: "object",
       properties: {
@@ -43,14 +44,13 @@ const SCHEMA = {
       },
       required: ["make", "name", "categories", "condition", "check"],
     },
-    understood: { type: "boolean" },
-    reply: { type: "string" },
   },
-  required: ["parts", "list", "tags", "keep", "group", "show_as", "bin", "rule", "understood", "reply"],
+  required: ["parts", "reply", "list", "tags", "keep", "group", "show_as", "bin", "rule"],
 };
 
 const SYSTEM = `You help one person organise their saved Instagram and X posts in docsource. They tell you what to do with the post they're looking at, and you fill in a checklist.
-- parts: first, each separate thing they asked for, in a few words ("tag it weekend trip", "tag it kerala", "add it to places I want to visit"). Then fill in the checklist so that every part is in it.
+- parts: first, each separate thing they asked for, in a few words ("tag it weekend trip", "tag it kerala", "add it to places I want to visit"). Then reply, then the checklist, so that every part is in it.
+- reply: one short sentence saying what you'll do, in plain words. If nothing they asked can be done with this checklist, say why, and leave the checklist doing nothing.
 Every other field starts as doing nothing (add false, empty lists, "", false). Change a field only for one of the parts, so that nothing they didn't ask for happens: "tag this kerala" only adds the tag "kerala", with no list and no change to where it's kept.
 - list: only when they ask to add, save or put it in a list (lists are things like "Places I want to visit", "Restaurants to try"), set add to true. list: an existing list when one fits, else a new name in their words, in sentence case. title: the entry's name (the place's name for a place, the restaurant or dish for food). place: where it is, if known. note: one short sentence worth remembering. photos: "pictures" keeps its photos and stills from its videos (the default), "all" also keeps the videos (only when they ask for the video), "none" when they say no photos.
 - tags: only the tags they name, word for word in lowercase ("tag it maybe later" adds "maybe later"), and the tags they ask to take off. Never tags of your own. Empty lists when they don't mention tags.
@@ -59,7 +59,7 @@ Every other field starts as doing nothing (add false, empty lists, "", false). C
 - show_as: "media" or "content" (text) when they ask to show it differently, else "".
 - bin: true when they say to remove, delete or get rid of the post, or that they don't need it any more. It goes to the bin, which they empty themselves.
 - rule: make true when the instruction is about a kind of post rather than only this one ("things like this", "from now on", "always", "next time"), or when they ask to add the post to a list they'd keep adding to (places, food, things to buy); then they'd want the same done to similar new posts. condition: which posts, in one short sentence ("posts about a place to travel to"). When the posts they mean are a whole category (any place to visit, any restaurant), list it and set check to "category". When they mean a narrower kind (posts about Claude Code skills, waterfalls in Kerala), leave categories empty and set check to "ai". name: a few words naming the rule, in sentence case.
-reply: one short sentence saying what you'll do, in plain words. If nothing they asked can be done with this checklist, set understood to false and say why in reply.`;
+Then end the answer.`;
 
 // The checklist as actions, in the order they're done (binning last)
 function actionsFrom(plan) {
@@ -88,7 +88,26 @@ function parsePlan(text) {
     else if (c === "{") depth++;
     else if (c === "}" && --depth === 0) return JSON.parse(t.slice(start, i + 1));
   }
-  throw new Error("the AI's answer wasn't readable");
+  return closeCutOff(t.slice(Math.max(0, start)));
+}
+
+// An answer cut off by the length limit (the model sometimes pads with blank space instead of ending):
+// close what's open and read it, if what was written so far is whole
+function closeCutOff(t) {
+  const stack = [];
+  let inString = false, escaped = false;
+  for (const c of t) {
+    if (inString) { if (escaped) escaped = false; else if (c === "\\") escaped = true; else if (c === '"') inString = false; continue; }
+    if (c === '"') inString = true;
+    else if (c === "{" || c === "[") stack.push(c === "{" ? "}" : "]");
+    else if (c === "}" || c === "]") stack.pop();
+  }
+  if (inString || !stack.length) throw new Error("the AI's answer wasn't readable");
+  try {
+    return JSON.parse(t.trimEnd().replace(/,$/, "") + stack.reverse().join(""));
+  } catch {
+    throw new Error("the AI's answer wasn't readable");
+  }
 }
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
@@ -131,7 +150,7 @@ export async function onRequestPost({ request, env }) {
       { role: "user", content: `${about}\n\nWhat they said: ${instruction}` },
     ],
     response_format: { type: "json_schema", json_schema: { name: "plan", schema: SCHEMA, strict: true } },
-    max_completion_tokens: 900, temperature: 0.1,
+    max_completion_tokens: 600, temperature: 0.1,
     chat_template_kwargs: { enable_thinking: false },
   };
   const ask = async (payload) => {
@@ -175,7 +194,7 @@ export async function onRequestPost({ request, env }) {
     check: plan.rule.check === "category" && plan.rule.categories?.length ? "category" : "ai",
   } : null;
   return json({
-    understood: plan.understood !== false && actions.length > 0,
+    understood: actions.length > 0,
     reply: String(plan.reply || "").slice(0, 400),
     actions,
     summary: describe(actions),
