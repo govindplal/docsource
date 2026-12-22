@@ -352,6 +352,8 @@ def _ask_vision(content, schema: dict) -> dict:
         "response_format": {"type": "json_schema", "json_schema": {"name": "post", "schema": schema, "strict": True}},
         "max_completion_tokens": 2048,
         "temperature": 0.2,
+        # Gemma 4 thinks first by default, which can spend the whole answer on reasoning
+        "chat_template_kwargs": {"enable_thinking": False},
     }
     try:
         res = _wa_run(config.CF_VISION_MODEL, payload)
@@ -364,7 +366,14 @@ def _ask_vision(content, schema: dict) -> dict:
         return _json_from(_message_text(res))
     except json.JSONDecodeError:
         payload["temperature"] = 0
-        return _json_from(_message_text(_wa_run(config.CF_VISION_MODEL, payload)))
+        res = _wa_run(config.CF_VISION_MODEL, payload)
+    try:
+        return _json_from(_message_text(res))
+    except json.JSONDecodeError:
+        choice = (res.get("choices") or [{}])[0] if isinstance(res, dict) else {}
+        raise RuntimeError(f"{config.CF_VISION_MODEL.split('/')[-1]} gave no readable answer: "
+                           f"keys {sorted(res)[:8] if isinstance(res, dict) else type(res).__name__}, "
+                           f"finish {choice.get('finish_reason')!r}, {len(_message_text(res))} characters") from None
 
 
 def _model_label(transcript: str) -> str:
