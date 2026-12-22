@@ -142,8 +142,11 @@ export async function onRequestPost({ request, env }) {
       if (!/response_format|json_schema/i.test(String(e?.message || e))) throw e;
       res = await env.AI.run(MODEL, { ...payload, response_format: { type: "json_object" } });
     }
-    return parsePlan(res?.choices?.[0]?.message?.content ?? res?.response ?? "");
+    const text = res?.choices?.[0]?.message?.content ?? res?.response ?? "";
+    lastRaw = typeof text === "string" ? text : JSON.stringify(text);
+    return parsePlan(text);
   };
+  let lastRaw = "";
   let plan;
   try {
     try {
@@ -158,7 +161,10 @@ export async function onRequestPost({ request, env }) {
     }
   } catch (e) {
     const message = String(e?.message || e);
-    return json({ error: /neuron|4006|allocation/i.test(message) ? "The AI's free allowance for today is used up, try again tomorrow" : `The AI couldn't plan that (${message.slice(0, 160)})` }, 502);
+    return json({
+      error: /neuron|4006|allocation/i.test(message) ? "The AI's free allowance for today is used up, try again tomorrow" : `The AI couldn't plan that (${message.slice(0, 160)})`,
+      ...(new URL(request.url).searchParams.has("debug") ? { raw: lastRaw.slice(0, 600) + " … " + lastRaw.slice(-600), length: lastRaw.length } : {}),
+    }, 502);
   }
 
   const actions = cleanActions(Array.isArray(plan.actions) ? plan.actions : actionsFrom(plan));
