@@ -150,6 +150,8 @@ class IndexTests(unittest.TestCase):
         frames = [i for i in ids if i.startswith("ig:V#f0@")]
         self.assertTrue(2 <= len(frames) <= 4, frames)  # three scenes, near-duplicates dropped
         self.assertTrue(all(len(v["values"]) == 256 for body in site.ops("vectors") for v in body["upsert"]))
+        spaces = {v["id"]: v["namespace"] for body in site.ops("vectors") for v in body["upsert"]}
+        self.assertEqual((spaces["ig:V#p"], spaces["ig:P#i0"], spaces[frames[0]]), ("about", "looks", "looks"))
         t = frames[0].split("@")[1]
         self.assertIsNotNone(self.store.get_bytes(f"media/ig/V/frames/0_{t}.jpg"))
         self.assertIn("ig:V", self.store.get_json("search/state.json")["posts"])

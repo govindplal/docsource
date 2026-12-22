@@ -101,6 +101,10 @@ async function vectors(env, upsert, remove) {
   const del = Array.isArray(remove) ? remove : [];
   if (up.length > 500) return json({ error: "Send up to 500 vectors" }, 400);
   if (del.length) for (let i = 0; i < del.length; i += 500) await env.VECTORS.deleteByIds(del.slice(i, i + 500));
-  if (up.length) await env.VECTORS.upsert(up.map((v) => ({ id: String(v.id).slice(0, 64), values: v.values })));
+  if (up.length) {
+    await env.VECTORS.upsert(up.map((v) => ({
+      id: String(v.id).slice(0, 64), values: v.values, ...(v.namespace ? { namespace: String(v.namespace) } : {}),
+    })));
+  }
   return json({ success: true, upserted: up.length, deleted: del.length });
 }

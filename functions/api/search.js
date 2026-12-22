@@ -8,10 +8,11 @@
 const EMBED_MODEL = "@cf/google/embeddinggemma-2";
 const INDEX_DIMS = 256;
 const RRF_K = 8; // reciprocal-rank fusion: a smaller K favours each list's top results
-const WEIGHT = { words: 1.0, meaning: 0.9, looks: 0.8 };
-// Vector matches are kept when they're close to the best one and above a floor
-const MEANING = { floor: 0.3, spread: 0.14, max: 40 };
-const LOOKS = { floor: 0.18, spread: 0.07, max: 30 };
+const WEIGHT = { words: 1.0, meaning: 0.8, looks: 0.7 };
+// Every query is somewhat similar to everything, so a vector match counts only when it stands out
+// from the rest of its top 100: z standard deviations above their average, and close to the best
+const MEANING = { z: 1.2, spread: 0.08, max: 40 };
+const LOOKS = { z: 2.0, spread: 0.05, max: 30 };
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
 
@@ -56,21 +57,25 @@ export async function onRequestGet({ request, env }) {
   }
 
   // Meaning and looks
-  if (Array.isArray(near)) {
-    const keep = (hits, rule) => {
-      const best = hits[0]?.score ?? 0;
-      return hits.filter((h) => h.score >= rule.floor && h.score >= best - rule.spread).slice(0, rule.max);
+  if (near && !near.error) {
+    const keep = (hits, all, rule) => {
+      if (!hits.length) return [];
+      const scores = all.map((h) => h.score);
+      const mean = scores.reduce((a, b) => a + b, 0) / scores.length;
+      const sd = Math.sqrt(scores.reduce((a, b) => a + (b - mean) ** 2, 0) / scores.length) || 1;
+      const best = hits[0].score;
+      return hits.filter((h) => (h.score - mean) / sd >= rule.z && h.score >= best - rule.spread).slice(0, rule.max);
     };
-    const meaning = keep(near.filter((h) => h.tag === "p"), MEANING);
+    const meaning = keep(near.about, near.about, MEANING);
     meaning.forEach((h, i) => add(h.post, "meaning", i, null).meaning = h.score);
     const looks = [];
     const seen = new Set();
-    for (const h of near) {
-      if (h.tag === "p" || seen.has(h.post)) continue;
+    for (const h of near.looks) {
+      if (seen.has(h.post)) continue;
       seen.add(h.post); // the best picture or frame of each post
       looks.push(h);
     }
-    keep(looks, LOOKS).forEach((h, i) => {
+    keep(looks, near.looks, LOOKS).forEach((h, i) => {
       const why = h.tag.startsWith("f")
         ? { k: "seen", m: h.tag.slice(1).split("@")[0], t: Number(h.tag.split("@")[1]) }
         : { k: "picture", m: h.tag.slice(1) };
@@ -85,8 +90,8 @@ export async function onRequestGet({ request, env }) {
   }));
   return json({
     q, results, ms: Date.now() - started, ...(debug ? { timing } : {}),
-    ...(words.error ? { words_error: words.error } : {}),
-    ...(near.error ? { meaning_error: near.error } : {}),
+    ...(words?.error ? { words_error: words.error } : {}),
+    ...(near?.error ? { meaning_error: near.error } : {}),
   });
 }
 
@@ -120,22 +125,24 @@ async function findWords(db, q) {
 // ---------- meaning and looks (Vectorize) ----------
 
 async function findNear(env, q, timing = {}, started = Date.now()) {
-  if (!env.VECTORS || !env.AI) return [];
+  if (!env.VECTORS || !env.AI) return { about: [], looks: [] };
   const res = await env.AI.run(EMBED_MODEL, {
     messages: [[{ role: "user", content: `task: search result | query: ${q}` }]],
     dimensions: 768, encoding_format: "base64",
   });
   const b64 = res?.data?.[0]?.embedding;
-  if (!b64) return [];
+  if (!b64) return { about: [], looks: [] };
   const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
   const full = new Float32Array(bytes.buffer);
   const head = full.slice(0, INDEX_DIMS);
   const norm = Math.hypot(...head) || 1;
   const vector = Array.from(head, (v) => v / norm);
   timing.embed = Date.now() - started;
-  const found = await env.VECTORS.query(vector, { topK: 100, returnValues: false, returnMetadata: "none" });
-  return (found.matches || []).map((m) => {
+  const ask = (namespace) => env.VECTORS.query(vector, { topK: 100, namespace, returnValues: false, returnMetadata: "none" });
+  const [about, looks] = await Promise.all([ask("about"), ask("looks")]);
+  const hits = (found) => (found.matches || []).map((m) => {
     const cut = m.id.lastIndexOf("#");
     return { post: m.id.slice(0, cut), tag: m.id.slice(cut + 1), score: m.score };
   });
+  return { about: hits(about), looks: hits(looks) };
 }

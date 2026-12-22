@@ -39,6 +39,9 @@ from .store import Store
 
 VERSION = 1           # bump to rebuild everything
 FRAMES_VERSION = 1    # bump to pick video frames again
+LAYOUT_VERSION = 2    # bump to send every vector to Vectorize again (from the R2 copies, no new embeddings)
+# Vectorize namespaces: a post's meaning, and what it looks like (pictures, frames), searched separately
+NAMESPACE = {"p": "about"}  # everything else: "looks"
 FULL_DIMS = 768       # what's kept in R2
 INDEX_DIMS = 256      # what goes into Vectorize (Matryoshka: the first 256, renormalised)
 FRAME_SIDE = 512      # pixels, longest side of a frame or picture sent for embedding
@@ -177,17 +180,23 @@ def passages(item: dict, segments: dict | None) -> list[list]:
 
 
 def about_text(item: dict, segments: dict | None) -> str:
-    """What the post vector is made from, in EmbeddingGemma's document format."""
+    """What the post vector is made from, in EmbeddingGemma's document format: the AI's summary and
+    labels first, then trimmed caption, notes, on-screen text and speech, so long transcripts
+    don't drown out what the post is about."""
     ai = item.get("ai") or {}
     title = (ai.get("title") or "").strip() or "none"
     said = " ".join(text for segs in ((segments or {}).get("media") or {}).values()
                     for _, text in windows(segs)) or ai.get("transcript") or ""
-    parts = [ai.get("summary"), caption_text(item), ai.get("content"),
-             ai.get("on_screen_text") and f"On screen: {ai['on_screen_text']}",
-             said and f"Said: {said}", ai.get("place") and f"Place: {ai['place']}",
-             ai.get("category"), " ".join(ai.get("tags") or [])]
+    cut = lambda text, n: re.sub(r"\s+", " ", str(text or "")).strip()[:n]
+    parts = [cut(ai.get("summary"), 600),
+             ai.get("category") and f"Category: {ai['category']}",
+             ai.get("place") and f"Place: {ai['place']}",
+             ai.get("tags") and "Tags: " + ", ".join(ai["tags"][:12]),
+             cut(caption_text(item), 1200),
+             cut(ai.get("content"), 1500),
+             ai.get("on_screen_text") and "On screen: " + cut(ai["on_screen_text"], 500),
+             said and "Said: " + cut(said, 1500)]
     text = "\n".join(p for p in parts if p)
-    text = re.sub(r"\s+", " ", text).strip()[:7000]
     return f"title: {title} | text: {text or title}"
 
 
@@ -407,7 +416,7 @@ def index(store: Store, items: dict[str, dict], deadline: float, proof, transcri
         has_segs = segments_key(i) in seg_keys
         words_sig = _hash(VERSION, caption_text(it), notes_text(it), (it.get("ai") or {}).get("on_screen_text"),
                           (it.get("ai") or {}).get("transcript"), has_segs)
-        vec_sig = _hash(VERSION, FRAMES_VERSION, plan, words_sig if visible else "") if visible else ""
+        vec_sig = _hash(VERSION, FRAMES_VERSION, LAYOUT_VERSION, plan, words_sig if visible else "") if visible else ""
         entry = known.get(i) or {}
         if not vectors_ready:
             vec_sig = entry.get("v", "")  # vectors wait until the index exists
@@ -468,7 +477,7 @@ def index(store: Store, items: dict[str, dict], deadline: float, proof, transcri
                     out["w"] = words_sig = _hash(VERSION, caption_text(it), notes_text(it),
                                                  (it.get("ai") or {}).get("on_screen_text"),
                                                  (it.get("ai") or {}).get("transcript"), True)
-                    vec_sig = _hash(VERSION, FRAMES_VERSION, plan, words_sig)
+                    vec_sig = _hash(VERSION, FRAMES_VERSION, LAYOUT_VERSION, plan, words_sig)
                 except Exception as e:
                     if "allowance" in str(e).lower() or isinstance(e, UsedUp):
                         site.used_up = True
@@ -531,7 +540,8 @@ def index(store: Store, items: dict[str, dict], deadline: float, proof, transcri
                 out["embedded"] = len(needed)
                 store.put_json(vectors_key(i), {"id": i, "model": "embeddinggemma-2", "dims": FULL_DIMS, "v": fresh})
             vids = [vector_id(i, tag) for tag in fresh]
-            out["upsert"] = [{"id": vector_id(i, tag), "values": shorten(decode(v["b"]))} for tag, v in fresh.items()]
+            out["upsert"] = [{"id": vector_id(i, tag), "values": shorten(decode(v["b"])),
+                              "namespace": NAMESPACE.get(tag, "looks")} for tag, v in fresh.items()]
             out["delete"] = [v for v in entry.get("vids") or [] if v not in vids]
             out.update(v=vec_sig, vids=vids)
             return out
