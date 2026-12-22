@@ -23,9 +23,11 @@ export async function onRequestGet({ request, env }) {
   if (!env.DB) return json({ q, results: [], error: "Search isn't set up yet" }, 503);
 
   const started = Date.now();
+  const timing = {};
+  const timed = (name, promise) => promise.finally(() => { timing[name] = Date.now() - started; });
   const [words, near] = await Promise.all([
-    findWords(env.DB, q).catch((e) => ({ error: String(e?.message || e) })),
-    findNear(env, q).catch((e) => ({ error: String(e?.message || e) })),
+    timed("words", findWords(env.DB, q)).catch((e) => ({ error: String(e?.message || e) })),
+    timed("near", findNear(env, q, timing, started)).catch((e) => ({ error: String(e?.message || e) })),
   ]);
 
   const posts = new Map();
@@ -82,7 +84,7 @@ export async function onRequestGet({ request, env }) {
     ...(debug ? { score: +p.score.toFixed(4), from: p.from, meaning: p.meaning, looks: p.looks } : {}),
   }));
   return json({
-    q, results, ms: Date.now() - started,
+    q, results, ms: Date.now() - started, ...(debug ? { timing } : {}),
     ...(words.error ? { words_error: words.error } : {}),
     ...(near.error ? { meaning_error: near.error } : {}),
   });
@@ -117,7 +119,7 @@ async function findWords(db, q) {
 
 // ---------- meaning and looks (Vectorize) ----------
 
-async function findNear(env, q) {
+async function findNear(env, q, timing = {}, started = Date.now()) {
   if (!env.VECTORS || !env.AI) return [];
   const res = await env.AI.run(EMBED_MODEL, {
     messages: [[{ role: "user", content: `task: search result | query: ${q}` }]],
@@ -130,6 +132,7 @@ async function findNear(env, q) {
   const head = full.slice(0, INDEX_DIMS);
   const norm = Math.hypot(...head) || 1;
   const vector = Array.from(head, (v) => v / norm);
+  timing.embed = Date.now() - started;
   const found = await env.VECTORS.query(vector, { topK: 100, returnValues: false, returnMetadata: "none" });
   return (found.matches || []).map((m) => {
     const cut = m.id.lastIndexOf("#");
