@@ -572,8 +572,8 @@ async function setPlace(ids, place) {
 async function deletePosts(ids) {
   const one = ids.length === 1;
   const ok = confirm(one
-    ? "Delete this post for good? Its media is removed from docsource and it won't come back, even if the extension sends it again. Your save on Instagram or X stays as it is."
-    : `Delete these ${ids.length.toLocaleString()} posts for good? Their media is removed from docsource and they won't come back. Your saves on Instagram and X stay as they are.`);
+    ? "Delete this post for good? Its media is removed from docsource and it won't come back, even if the extension sends it again. Your save on Instagram or X stays as it is"
+    : `Delete these ${ids.length.toLocaleString()} posts for good? Their media is removed from docsource and they won't come back. Your saves on Instagram and X stay as they are`);
   if (!ok) return;
   ids.forEach((id) => state.deleted.add(id));
   if (state.openId && ids.includes(state.openId)) $("#detail").close();
