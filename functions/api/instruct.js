@@ -12,23 +12,29 @@ const CATEGORIES = [
   "Other useful", "Just for fun",
 ];
 
-const ACTION = {
-  type: "object",
-  properties: {
-    type: { type: "string", enum: ["list", "bin", "tag", "hide", "show", "group", "display"] },
-    list: { type: "string" }, title: { type: "string" }, note: { type: "string" }, place: { type: "string" },
-    photos: { type: "string", enum: ["pictures", "all", "none"] },
-    add: { type: "array", items: { type: "string" } }, remove: { type: "array", items: { type: "string" } },
-    name: { type: "string" }, as: { type: "string", enum: ["media", "content", ""] },
-  },
-  required: ["type", "list", "title", "note", "place", "photos", "add", "remove", "name", "as"],
-};
+// A checklist, one field per kind of action, so the model weighs each part of what you said
 const SCHEMA = {
   type: "object",
   properties: {
     understood: { type: "boolean" },
     reply: { type: "string" },
-    actions: { type: "array", items: ACTION },
+    list: {
+      type: "object",
+      properties: {
+        add: { type: "boolean" }, list: { type: "string" }, title: { type: "string" }, note: { type: "string" },
+        place: { type: "string" }, photos: { type: "string", enum: ["pictures", "all", "none"] },
+      },
+      required: ["add", "list", "title", "note", "place", "photos"],
+    },
+    tags: {
+      type: "object",
+      properties: { add: { type: "array", items: { type: "string" } }, remove: { type: "array", items: { type: "string" } } },
+      required: ["add", "remove"],
+    },
+    keep: { type: "string", enum: ["", "hide", "show"] },
+    group: { type: "object", properties: { change: { type: "boolean" }, name: { type: "string" } }, required: ["change", "name"] },
+    show_as: { type: "string", enum: ["", "media", "content"] },
+    bin: { type: "boolean" },
     rule: {
       type: "object",
       properties: {
@@ -39,19 +45,48 @@ const SCHEMA = {
       required: ["make", "name", "categories", "condition", "check"],
     },
   },
-  required: ["understood", "reply", "actions", "rule"],
+  required: ["understood", "reply", "list", "tags", "keep", "group", "show_as", "bin", "rule"],
 };
 
-const SYSTEM = `You help one person organise their saved Instagram and X posts in docsource. They tell you what to do with the post they're looking at; you turn it into actions. Actions:
-- list: add the post to one of their lists as an entry (lists are things like "Places I want to visit", "Restaurants to try"). Use an existing list when one fits, else name a new one in their words. title: the entry's name (a place's name for places, a dish or restaurant for food); place: where it is, if known; note: one sentence worth remembering; photos: "pictures" keeps the post's photos (and stills from its videos), "all" keeps its videos too, "none" keeps no media.
-- bin: remove the post. It goes to the bin, where they empty it themselves. Use for "remove", "delete", "get rid of", "don't need the post".
-- tag: add tags (short, lowercase) and/or remove tags.
-- hide / show: hide the post from the library, or keep it in the library.
-- group: put the post in one of their groups (name), or take it out (empty name).
-- display: show the post as "media" or as text ("content").
-Only use actions they asked for. Keep list entries' photos when they say keep the photos, pictures or images.
-rule: set make to true when the instruction is about a kind of post rather than only this one ("things like this", "from now on", "always", "next time"), or when it sorts the post into a list of places, food or other things they'd collect; then they'd want the same done to similar new posts. Describe which posts in condition (one short sentence, like "posts about a place to travel to"). If one or more of the categories clearly covers those posts, list them in categories and set check to "category"; otherwise leave categories empty and set check to "ai". name: a few words naming the rule.
-reply: one short sentence, in plain words, saying what you'll do. If the instruction can't be done with these actions, set understood to false, leave actions empty and say why in reply.`;
+const SYSTEM = `You help one person organise their saved Instagram and X posts in docsource. They tell you what to do with the post they're looking at, and you fill in a checklist. Go through every part of what they said: each part they asked for must be in the checklist, and nothing they didn't ask for.
+- list: to add the post to one of their lists as an entry (lists are things like "Places I want to visit", "Restaurants to try"), set add to true. list: an existing list when one fits, else a new name in their words, in sentence case. title: the entry's name (the place's name for a place, the restaurant or dish for food). place: where it is, if known. note: one short sentence worth remembering. photos: "pictures" keeps its photos and stills from its videos (the default), "all" also keeps the videos (only when they ask for the video), "none" when they say no photos.
+- tags: tags to add (short, lowercase, in their words) and tags to take off. Empty lists when they don't mention tags.
+- keep: "hide" to hide the post from the library, "show" to keep it in the library, else "".
+- group: change true and a name to put it in one of their groups, change true and an empty name to take it out of its group, else change false.
+- show_as: "media" or "content" (text) when they ask to show it differently, else "".
+- bin: true when they say to remove, delete or get rid of the post, or that they don't need it any more. It goes to the bin, which they empty themselves.
+- rule: make true when the instruction is about a kind of post rather than only this one ("things like this", "from now on", "always", "next time"), or when it adds the post to a list they'd keep adding to (places, food, things to buy); then they'd want the same done to similar new posts. condition: which posts, in one short sentence ("posts about a place to travel to"). If one or more of the categories clearly covers those posts, list them and set check to "category"; otherwise no categories and check "ai". name: a few words naming the rule, in sentence case.
+reply: one short sentence saying what you'll do, in plain words. If nothing they asked can be done with this checklist, set understood to false and say why in reply.`;
+
+// The checklist as actions, in the order they're done (binning last)
+function actionsFrom(plan) {
+  const out = [];
+  const l = plan.list || {};
+  if (l.add && l.list) out.push({ type: "list", list: l.list, title: l.title, note: l.note, place: l.place, photos: l.photos });
+  if (plan.tags?.add?.length || plan.tags?.remove?.length) out.push({ type: "tag", add: plan.tags.add || [], remove: plan.tags.remove || [] });
+  if (plan.keep === "hide" || plan.keep === "show") out.push({ type: plan.keep });
+  if (plan.group?.change) out.push({ type: "group", name: plan.group.name || "" });
+  if (plan.show_as === "media" || plan.show_as === "content") out.push({ type: "display", as: plan.show_as });
+  if (plan.bin) out.push({ type: "bin" });
+  return out;
+}
+
+// The model's answer as JSON: fenced or not, with anything after the object cut off
+function parsePlan(text) {
+  if (text && typeof text === "object") return text;
+  const t = String(text || "").replace(/^\s*```(json)?|```\s*$/g, "").trim();
+  try { return JSON.parse(t); } catch { /* cut to the first whole object */ }
+  const start = t.indexOf("{");
+  let depth = 0, inString = false, escaped = false;
+  for (let i = start; i >= 0 && i < t.length; i++) {
+    const c = t[i];
+    if (inString) { if (escaped) escaped = false; else if (c === "\\") escaped = true; else if (c === '"') inString = false; continue; }
+    if (c === '"') inString = true;
+    else if (c === "{") depth++;
+    else if (c === "}" && --depth === 0) return JSON.parse(t.slice(start, i + 1));
+  }
+  throw new Error("the AI's answer wasn't readable");
+}
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
 
@@ -87,32 +122,39 @@ export async function onRequestPost({ request, env }) {
     `Tags they use: ${myTags.join(", ") || "none yet"}`,
   ].filter(Boolean).join("\n");
 
-  let plan;
-  try {
-    const input = {
-      messages: [
-        { role: "system", content: SYSTEM },
-        { role: "user", content: `${about}\n\nWhat they said: ${instruction}` },
-      ],
-      response_format: { type: "json_schema", json_schema: { name: "plan", schema: SCHEMA, strict: true } },
-      max_completion_tokens: 900, temperature: 0.1,
-      chat_template_kwargs: { enable_thinking: false },
-    };
+  const input = {
+    messages: [
+      { role: "system", content: SYSTEM },
+      { role: "user", content: `${about}\n\nWhat they said: ${instruction}` },
+    ],
+    response_format: { type: "json_schema", json_schema: { name: "plan", schema: SCHEMA, strict: true } },
+    max_completion_tokens: 900, temperature: 0.1,
+    chat_template_kwargs: { enable_thinking: false },
+  };
+  const ask = async (payload) => {
     let res;
     try {
-      res = await env.AI.run(MODEL, input);
+      res = await env.AI.run(MODEL, payload);
     } catch (e) {
       if (!/response_format|json_schema/i.test(String(e?.message || e))) throw e;
-      res = await env.AI.run(MODEL, { ...input, response_format: { type: "json_object" } });
+      res = await env.AI.run(MODEL, { ...payload, response_format: { type: "json_object" } });
     }
-    const text = res?.choices?.[0]?.message?.content ?? res?.response ?? "";
-    plan = typeof text === "string" ? JSON.parse(text.replace(/^\s*```(json)?|```\s*$/g, "").trim()) : text;
+    return parsePlan(res?.choices?.[0]?.message?.content ?? res?.response ?? "");
+  };
+  let plan;
+  try {
+    try {
+      plan = await ask(input);
+    } catch (e) {
+      if (/neuron|4006|allocation/i.test(String(e?.message || e))) throw e;
+      plan = await ask({ ...input, temperature: 0 }); // once more, when the answer wasn't readable
+    }
   } catch (e) {
     const message = String(e?.message || e);
     return json({ error: /neuron|4006|allocation/i.test(message) ? "The AI's free allowance for today is used up, try again tomorrow" : `The AI couldn't plan that (${message.slice(0, 160)})` }, 502);
   }
 
-  const actions = cleanActions(plan.actions);
+  const actions = cleanActions(Array.isArray(plan.actions) ? plan.actions : actionsFrom(plan));
   const rule = plan.rule?.make && actions.length ? {
     name: String(plan.rule.name || "").slice(0, 80),
     categories: (plan.rule.categories || []).filter((c) => CATEGORIES.includes(c)),

@@ -20,3 +20,15 @@ assert.equal(bad.status, 400);
 const used = await (await onRequestPost({ request: req({ instruction: "x", post: { id: "ig:abc" } }), env: { ...env, AI: { run: async () => { throw new Error("4006: daily free allocation") } } } })).json();
 assert.match(used.error, /allowance/);
 console.log("instruct tests passed:", r.summary);
+
+// The checklist format, with junk after the object, and a retry after an unreadable answer
+const checklist = { understood: true, reply: "ok", list: { add: true, list: "Restaurants to try", title: "Kayees", note: "", place: "Mattancherry", photos: "pictures" },
+  tags: { add: ["must try"], remove: [] }, keep: "", group: { change: false, name: "" }, show_as: "", bin: true,
+  rule: { make: false, name: "", categories: [], condition: "", check: "ai" } };
+let calls = 0;
+const env2 = { MEDIA: env.MEDIA, AI: { run: async () => (++calls === 1 ? { response: '{"understood": true, "reply": "x" "broken' } : { response: JSON.stringify(checklist) + "\n\nHope that helps!" }) } };
+const r2 = await (await onRequestPost({ request: req({ instruction: "tag it must try, add to restaurants to try, remove it", post: { id: "ig:abc" } }), env: env2 })).json();
+assert.equal(calls, 2);
+assert.deepEqual(r2.actions.map((a) => a.type), ["list", "tag", "bin"]);
+assert.equal(r2.rule, null);
+console.log("checklist plan:", r2.summary);
