@@ -315,14 +315,21 @@ def _b64(path: Path) -> str:
     return base64.b64encode(path.read_bytes()).decode("ascii")
 
 
-def _transcribe(video: Path, workdir: Path, n: int) -> tuple[str, str]:
+def _transcribe(video: Path, workdir: Path, n: int) -> tuple[str, str, list]:
+    """What's said: the text, its language, and Whisper's segments [[start, end, text], ...] for search."""
     track = mediautil.audio(video, workdir / f"speech{n}.mp3", config.MAX_AUDIO_MINUTES * 60)
     if not track:
-        return "", ""
+        return "", "", []
     res = _wa_run(config.CF_SPEECH_MODEL, {"audio": _b64(track), "task": "transcribe", "vad_filter": True})
     text = (res.get("text") or "").strip()
     language = ((res.get("transcription_info") or {}).get("language") or "").strip()
-    return text, language
+    segments = [[round(float(s.get("start") or 0), 1), round(float(s.get("end") or 0), 1), (s.get("text") or "").strip()]
+                for s in (res.get("segments") or []) if isinstance(s, dict) and (s.get("text") or "").strip()]
+    if not sorting.meaningful(text):
+        segments = []
+    elif not segments:
+        segments = [[-1, -1, text]]  # said, but without times
+    return text, language, segments
 
 
 def _json_from(text: str) -> dict:
@@ -413,8 +420,10 @@ def analyze_workers(item: dict, files: list[tuple[Path, str]], workdir: Path, al
     pictures = pictures[:MAX_WA_IMAGES]
 
     said = []
+    timed: dict[str, list] = {}  # video name in the post ("0", "q1"…) → segments, kept for search
     for n, video in enumerate(videos[:2]):
-        text, _language = _transcribe(video, workdir, n)
+        text, _language, segments = _transcribe(video, workdir, n)
+        timed[video.stem] = segments
         if text and sorting.meaningful(text):
             said.append(text)
     transcript = "\n\n".join(said)
@@ -422,5 +431,8 @@ def analyze_workers(item: dict, files: list[tuple[Path, str]], workdir: Path, al
     prompt = sorting.full_prompt(item, transcript, len(pictures), bool(videos) and len(videos) == len(files), bool(videos))
     content = [{"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{_b64(p)}"}} for p in pictures]
     content.append({"type": "text", "text": prompt})
-    return sorting.clean(_ask_vision(content, sorting.FULL_SCHEMA), transcript,
-                         model=_model_label(transcript), sorted_on="sync", step="media")
+    result = sorting.clean(_ask_vision(content, sorting.FULL_SCHEMA), transcript,
+                           model=_model_label(transcript), sorted_on="sync", step="media")
+    if timed and len(videos) <= 2:
+        result["_segments"] = timed  # run.py files these under search/segments/ and drops them from the post
+    return result

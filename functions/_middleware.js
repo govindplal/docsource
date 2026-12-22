@@ -91,8 +91,9 @@ export async function onRequest({ request, env, next }) {
     });
   }
 
-  // The sync's door to Workers AI: it has no password, so sort-ai.js checks its R2-backed key instead
-  if (url.pathname === "/api/sort-ai") return next();
+  // The sync's doors to Workers AI and the search index: it has no password, so these check its
+  // R2-backed key instead (lib/sync-key.js)
+  if (url.pathname === "/api/sort-ai" || url.pathname === "/api/search-sync") return next();
 
   if (sameString(readCookie(request, COOKIE), token)) {
     const res = await next();

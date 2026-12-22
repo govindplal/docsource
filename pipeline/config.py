@@ -57,3 +57,8 @@ IG_DELAY = float(env("IG_DELAY", "4"))
 MAX_ATTEMPTS = int(env("MAX_ATTEMPTS", "5"))
 # Longest video side kept, in pixels (720p reels are 720x1280)
 MAX_VIDEO_SIDE = int(env("MAX_VIDEO_SIDE", "1280"))
+
+# Search index (D1 + Vectorize through the site). On for the real sync; off for local test runs
+# unless SEARCH=1 is set. A run spends at most this many minutes on it and continues next time
+SEARCH = env("SEARCH", "0" if LOCAL_STORE else "1") == "1"
+SEARCH_MINUTES = float(env("SEARCH_MINUTES", "40"))

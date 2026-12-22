@@ -5,6 +5,8 @@ const state = {
   items: [], overrides: {}, keep: {}, notSaved: new Set(), status: {},
   src: "all", type: "all", q: "", cat: "all", view: "library", groups: {}, deleted: new Set(),
   list: [], rendered: 0, cols: [], openId: null, dirty: false,
+  found: null, // the search index's answer for the current words: { q, order: id → rank, why: id → reasons }
+  seek: null, // where to open the next post: { id, m (which video or picture), t (seconds) }
 };
 const PAGE = 40;
 const PLATFORM = { x: "X", ig: "Instagram" };
@@ -139,12 +141,19 @@ function matches(it) {
   if (state.type === "image" && (!hasImage(it) || hasVideo(it))) return false;
   if (state.type === "text" && d !== "text") return false;
   if (state.type === "content" && d !== "content") return false;
-  if (state.q) {
-    const hay = haystack(it);
-    return state.q.split(/\s+/).every((term) => hay.includes(term));
-  }
+  if (state.q) return searchHit(it);
   return true;
 }
+
+// Found by the search index (words, meaning or looks), or by the words in the browser while it answers
+function searchHit(it) {
+  if (state.found?.order.has(it.id)) return true;
+  const hay = haystack(it);
+  return state.q.split(/\s+/).every((term) => hay.includes(term));
+}
+
+const rankOf = (it) => state.found?.order.get(it.id) ?? Infinity;
+const whyOf = (it) => (state.q && state.found?.why.get(it.id)) || null;
 
 // ---------- data ----------
 async function getJSON(url, opts) {
@@ -209,6 +218,14 @@ function renderStatus() {
       : `AI sorting in the cloud is starting (${job.total.toLocaleString()} posts)`);
   }
   if (needAI && !jobLive) parts.push(`${needAI} waiting for AI`);
+  const sj = s.search_job;
+  if (sj && ["starting", "loading model", "transcribing"].includes(sj.state) && Date.now() / 1000 - sj.updated_at < 1200) {
+    parts.push(`Listening to videos for search: ${(sj.done || 0).toLocaleString()} of ${(sj.total || 0).toLocaleString()}`);
+  }
+  const si = s.search;
+  if (si && si.total && (si.posts < si.total * 0.98 || si.with_vectors < si.library * 0.95)) {
+    parts.push(`Search index: ${Math.min(si.with_vectors, si.library).toLocaleString()} of ${si.library.toLocaleString()} library posts`);
+  }
   const el = $("#status");
   el.textContent = parts.join(", ");
   if (needAI && !jobLive) {
@@ -287,6 +304,9 @@ function renderBulk() {
 function apply() {
   renderMenus();
   state.list = state.items.filter(matches);
+  if (state.q && state.found) {
+    state.list = state.list.map((it, i) => [it, i]).sort((a, b) => rankOf(a[0]) - rankOf(b[0]) || a[1] - b[1]).map(([it]) => it);
+  }
   state.rendered = 0;
   const grid = $("#grid");
   grid.innerHTML = "";
@@ -300,8 +320,25 @@ function apply() {
   const what = state.view === "library" ? "saved posts"
     : state.view === "hidden" ? "hidden posts, kept apart from the library"
     : `posts in ${state.view.slice(6)}`;
-  $("#count").textContent = !total ? "" :
-    n === total ? `${total} ${what}` : `${n} of ${total} ${what}`;
+  const count = $("#count");
+  if (state.q && total) {
+    count.textContent = `${n.toLocaleString()} ${n === 1 ? "post" : "posts"} for “${state.qRaw || state.q}”`;
+    const elsewhere = new Map();
+    for (const it of state.items) {
+      const p = placeOf(it);
+      if (p && p !== state.view && searchHit(it)) elsewhere.set(p, (elsewhere.get(p) || 0) + 1);
+    }
+    for (const [p, k] of elsewhere) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "linkish";
+      b.dataset.gotoView = p;
+      b.textContent = `${k.toLocaleString()} in ${p === "library" ? "the library" : p === "hidden" ? "Hidden" : p.slice(6)}`;
+      count.append(", ", b);
+    }
+  } else {
+    count.textContent = !total ? "" : n === total ? `${total} ${what}` : `${n} of ${total} ${what}`;
+  }
   renderEmpty(total, n);
   renderBulk();
   renderMore();
@@ -344,11 +381,50 @@ function metaLine(it, extra = "") {
   return `<div class="meta"><span class="who">${esc(whoOf(it))}</span>${extra}<span class="plat">${PLATFORM[it.platform]}</span></div>`;
 }
 
+// Why a post matched the search, in a line: what's said and when, what's on screen, which picture
+const marked = (s) => esc(s || "").replace(/\u0001/g, "<mark>").replace(/\u0002/g, "</mark>");
+
+function hitWhy(why) {
+  return why.find((w) => w.k === "said" && w.t != null) || why.find((w) => w.k === "seen") || why[0];
+}
+
+function hitHTML(it, why) {
+  if (!why?.length) return "";
+  const w = hitWhy(why);
+  const several = allMedia(it).length > 1 && w.m != null && !String(w.m).startsWith("q");
+  const which = several ? ` in ${allMedia(it)[Number(w.m)]?.type === "video" ? "video" : "picture"} ${Number(w.m) + 1}` : "";
+  const label = {
+    said: w.t != null ? `Said at ${dur(w.t)}${which}` : "Said",
+    seen: `Seen at ${dur(w.t)}${which}`,
+    picture: `In picture ${Number(w.m) + 1}`,
+    screen: "On screen",
+    notes: "In the notes",
+  }[w.k] || "";
+  const text = w.s ? marked(w.s) : "";
+  return `<p class="hit">${label ? `<span class="hit-k">${label}</span>` : ""}${label && text ? " " : ""}${text}</p>`;
+}
+
+// The picture to show for a post found by what's in it: the matching frame or picture
+function hitPicture(it, why) {
+  const w = why?.find((x) => x.k === "seen" || x.k === "picture");
+  if (!w || String(w.m).startsWith("q")) return null;
+  const [platform, post] = it.id.split(":");
+  if (w.k === "seen") return { src: `/media/${platform}/${post}/frames/${w.m}_${w.t}.jpg`, label: `at ${dur(w.t)}` };
+  const m = allMedia(it)[Number(w.m)];
+  return m ? { src: media(m.thumb || m.key), label: `${Number(w.m) + 1} of ${allMedia(it).length}` } : null;
+}
+
 function buildTile(it) {
   const a = document.createElement("a");
   a.className = "tile";
   a.href = `#p/${encodeURIComponent(it.id)}`;
   const d = displayOf(it);
+  const why = whyOf(it);
+  if (why?.length) {
+    const w = hitWhy(why);
+    if (w.m != null && !String(w.m).startsWith("q")) a.dataset.seekM = w.m;
+    if (w.t != null) a.dataset.seekT = w.t;
+  }
 
   if (d === "gone") {
     a.href = it.url;
@@ -361,13 +437,14 @@ function buildTile(it) {
   if (d === "media") {
     const m = allMedia(it)[0];
     const ratio = m.width && m.height ? Math.min(Math.max(m.height / m.width, 0.5), 1.78) : 1;
-    const thumb = media(m.thumb || m.poster || (m.type === "image" ? m.key : ""));
+    const found = hitPicture(it, why);
+    const thumb = found?.src || media(m.thumb || m.poster || (m.type === "image" ? m.key : ""));
     a.innerHTML = `
       <figure class="frame" style="aspect-ratio: 1 / ${ratio.toFixed(3)}">
         ${thumb ? `<img src="${thumb}" alt="${esc(m.alt || titleOf(it))}" loading="lazy" decoding="async">` : ""}
-        ${badge(it)}
+        ${found ? `<span class="badge">${found.label}</span>` : badge(it)}
       </figure>
-      <div class="cap"><p class="title">${esc(titleOf(it))}</p>${metaLine(it)}</div>`;
+      <div class="cap"><p class="title">${esc(titleOf(it))}</p>${hitHTML(it, why)}${metaLine(it)}</div>`;
     return a;
   }
 
@@ -379,6 +456,7 @@ function buildTile(it) {
       ${head ? `<h3>${esc(head)}</h3>` : ""}
       ${body ? `<p>${esc(body)}</p>` : ""}
       ${it.quote ? `<p class="q">@${esc(it.quote.author?.handle)}: ${esc(it.quote.text)}</p>` : ""}
+      ${hitHTML(it, why)}
       ${metaLine(it, turned ? `<span class="from">${fromLabel(it)}</span>` : "")}
     </div>`;
   return a;
@@ -392,15 +470,21 @@ function slideHTML(m, autoplay) {
   return `<img src="${media(m.key)}" alt="${esc(m.alt || "")}">`;
 }
 
-function renderStage(it, autoplay) {
+function renderStage(it, autoplay, seek = null) {
   const stage = $("#stage");
   const list = allMedia(it);
-  let i = 0;
+  let i = seek?.m != null && list[Number(seek.m)] ? Number(seek.m) : 0;
+  const first = i;
   const draw = () => {
-    stage.innerHTML = `<div class="slide">${slideHTML(list[i], autoplay && i === 0)}</div>` +
+    stage.innerHTML = `<div class="slide">${slideHTML(list[i], autoplay && i === first)}</div>` +
       (list.length > 1 ? `<div class="slider-ctl"><button type="button" data-s="-1" aria-label="Previous image or video">&#8249;</button><span>${i + 1} / ${list.length}</span><button type="button" data-s="1" aria-label="Next image or video">&#8250;</button></div>` : "");
-    const v = stage.querySelector("video[data-autoplay]");
-    if (v) v.play().catch(() => {});
+    const v = stage.querySelector("video");
+    if (v && seek?.t != null && i === first) {
+      const go = () => { v.currentTime = Math.max(0, seek.t - 0.5); if (autoplay) v.play().catch(() => {}); };
+      if (v.readyState >= 1) go(); else v.addEventListener("loadedmetadata", go, { once: true });
+    } else if (v?.dataset.autoplay !== undefined) {
+      v.play().catch(() => {});
+    }
   };
   stage.onclick = (e) => {
     const b = e.target.closest("[data-s]");
@@ -488,9 +572,13 @@ function renderDetail(it) {
   const inner = $(".detail-inner");
   const stage = $("#stage");
   const textOnly = d === "content" || d === "text";
+  const seek = state.seek?.id === it.id ? state.seek : null;
+  state.seek = null;
   inner.classList.toggle("textonly", textOnly);
   stage.classList.remove("open");
-  renderStage(it, !textOnly);
+  // Found by something said or seen at a moment: open the video there, even on a post shown as text
+  if (seek?.t != null && textOnly && hasVideo(it)) stage.classList.add("open");
+  renderStage(it, !textOnly || !!seek, seek);
   renderReader(it);
 }
 
@@ -639,6 +727,20 @@ async function submitAdd(e) {
 
 // ---------- wiring ----------
 document.addEventListener("click", (e) => {
+  const tile = e.target.closest("a.tile");
+  if (tile) {
+    state.seek = tile.dataset.seekM != null || tile.dataset.seekT != null
+      ? { id: decodeURIComponent(tile.hash.slice(3)), m: tile.dataset.seekM ?? null, t: tile.dataset.seekT != null ? Number(tile.dataset.seekT) : null }
+      : null;
+  }
+  const goto = e.target.closest("[data-goto-view]");
+  if (goto) {
+    state.view = goto.dataset.gotoView;
+    state.cat = "all";
+    apply();
+    window.scrollTo(0, 0);
+    return;
+  }
   const chip = e.target.closest(".chip[data-f]");
   if (chip) {
     const f = chip.dataset.f;
@@ -673,11 +775,35 @@ $("#detail").addEventListener("close", closeDetail);
 $("#detail").addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 window.addEventListener("hashchange", openFromHash);
 
-let qTimer;
-$("#q").addEventListener("input", (e) => {
+let qTimer, searchTimer, searchSeq = 0;
+function setQuery(value, now = false) {
   clearTimeout(qTimer);
-  qTimer = setTimeout(() => { state.q = e.target.value.trim().toLowerCase(); apply(); }, 140);
-});
+  clearTimeout(searchTimer);
+  qTimer = setTimeout(() => {
+    state.qRaw = value;
+    state.q = value.toLowerCase();
+    if (state.found?.q !== value) state.found = null;
+    apply();
+  }, now ? 0 : 140);
+  const seq = ++searchSeq;
+  if (value.length < 2) return;
+  searchTimer = setTimeout(async () => {
+    try {
+      const r = await getJSON(`/api/search?q=${encodeURIComponent(value)}`);
+      if (seq !== searchSeq || !Array.isArray(r.results)) return;
+      state.found = {
+        q: value,
+        order: new Map(r.results.map((x, i) => [x.id, i])),
+        why: new Map(r.results.map((x) => [x.id, x.why || []])),
+      };
+      state.qRaw = value;
+      state.q = value.toLowerCase();
+      apply();
+    } catch { /* the words found in the browser stay */ }
+  }, now ? 0 : 380);
+}
+$("#q").addEventListener("input", (e) => setQuery(e.target.value.trim()));
+$("#q").addEventListener("keydown", (e) => { if (e.key === "Enter") setQuery(e.target.value.trim(), true); });
 
 document.addEventListener("keydown", (e) => {
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;

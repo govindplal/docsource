@@ -1,7 +1,8 @@
-# Sorts every post still waiting for AI on a Modal GPU (Gemma 4 reads captions first, then looks
+# job "sort": sorts every post still waiting for AI on a Modal GPU (Gemma 4 reads captions first, then looks
 # and listens with Whisper only when it needs to), and gives every post a category, hiding the
 # ones kept only for fun. Uses Modal's monthly free credits. Results land in R2 next to the sort
 # page's and the next sync merges them. Choices already made are never overwritten.
+# job "transcribe": Whisper with timestamps for every library video, for search (search/segments/).
 #
 # Needs two secrets from modal.com → Settings → API tokens: MODAL_TOKEN_ID and MODAL_TOKEN_SECRET
 name: AI backlog (Modal)
@@ -9,8 +10,13 @@ name: AI backlog (Modal)
 on:
   workflow_dispatch:
     inputs:
+      job:
+        description: "sort: sort posts waiting for AI. transcribe: what's said, with times, for search"
+        type: choice
+        options: [sort, transcribe]
+        default: sort
       limit:
-        description: "How many posts to sort (0 = all that are waiting)"
+        description: "How many posts (0 = all that are waiting)"
         default: "0"
 
 permissions:
@@ -53,4 +59,4 @@ jobs:
       - name: Deploy the job
         run: modal deploy cloud/sort_backlog.py
       - name: Start it
-        run: python cloud/start.py "${{ inputs.limit }}"
+        run: python cloud/start.py "${{ inputs.limit }}" "${{ inputs.job }}"

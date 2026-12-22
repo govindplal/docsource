@@ -1,0 +1,593 @@
+"""Search: words in D1 (full-text), meaning and pictures in Vectorize.
+
+Every saved post (hidden ones too) is searchable by its words: the caption, the AI's notes, the
+text on screen and what's said, with the second it's said at. Posts in the library (not hidden)
+also get vectors from EmbeddingGemma 2: one for what the post is about, and, for posts shown as
+media, one per picture and about 8 frames per video, picked at scene changes. Posts the AI turned
+into text get only the first: their value is in their words.
+
+The sync runs this after sorting, as an incremental step that picks up where it stopped. It
+writes to D1 and Vectorize through the site's /api/search-sync, with the same one-run R2 key the
+sorting uses, so the sync needs no Cloudflare token.
+
+R2 layout:
+  search/state.json                    what's indexed, so a run only redoes what changed
+  search/segments/<platform>_<id>.json what's said, with times, per video (Modal job or the sync)
+  search/vectors/<platform>_<id>.json  full-size (768) copies of the post's vectors, so the index
+                                       can change size later without embedding everything again
+  media/<platform>/<id>/frames/...     the frames picked for search, shown next to results
+"""
+from __future__ import annotations
+
+import base64
+import hashlib
+import json
+import math
+import re
+import shutil
+import struct
+import subprocess
+import tempfile
+import time
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+from pathlib import Path
+
+import requests
+
+from . import config, media as mediautil
+from .store import Store
+
+VERSION = 1           # bump to rebuild everything
+FRAMES_VERSION = 1    # bump to pick video frames again
+FULL_DIMS = 768       # what's kept in R2
+INDEX_DIMS = 256      # what goes into Vectorize (Matryoshka: the first 256, renormalised)
+FRAME_SIDE = 512      # pixels, longest side of a frame or picture sent for embedding
+WINDOW_SECONDS = 12   # what's said is indexed in windows about this long (so results open close to the moment)
+MAX_PASSAGE = 20000   # characters per passage
+MAX_PASSAGES = 900    # per post (rowids are seq * 1000 + n)
+EMBED_BATCH = 6       # inputs per embedding request
+WORDS_BATCH = 20      # posts per D1 request
+VECTOR_BATCH = 200    # vectors per Vectorize request
+MAX_TRANSCRIBE_PER_RUN = 60  # library posts with video and nothing transcribed yet (the Modal job does the backlog)
+
+
+def log(msg: str) -> None:
+    print(msg, flush=True)
+
+
+def safe_name(item_id: str) -> str:
+    return item_id.replace(":", "_", 1)
+
+
+def segments_key(item_id: str) -> str:
+    return f"search/segments/{safe_name(item_id)}.json"
+
+
+def vectors_key(item_id: str) -> str:
+    return f"search/vectors/{safe_name(item_id)}.json"
+
+
+def _hash(*parts) -> str:
+    return hashlib.sha1(json.dumps(parts, ensure_ascii=False, sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+# ---------- which posts get what (the same rules as the site) ----------
+
+def site_state(store: Store) -> dict:
+    return {
+        "keep": store.get_json("data/keep.json", {}) or {},
+        "overrides": store.get_json("data/overrides.json", {}) or {},
+        "not_saved": set((store.get_json("data/not_saved.json", None) or {}).get("ids") or []),
+        "deleted": set((store.get_json("data/deleted.json", None) or {}).get("ids") or []),
+    }
+
+
+def is_visible(item: dict, st: dict) -> bool:
+    """In the library or one of your groups: not hidden (site/app.js isHidden)."""
+    mine = st["keep"].get(item["id"])
+    if mine is True or mine is False:
+        return mine
+    if item["id"] in st["not_saved"]:
+        return False
+    return (item.get("ai") or {}).get("useful") is not False
+
+
+def media_list(item: dict) -> list[tuple[str, dict]]:
+    """(name, media) with the names the site uses: "0", "1"… for the post, "q0"… for a quoted post."""
+    out = [(str(i), m) for i, m in enumerate(item.get("media") or []) if m.get("key")]
+    out += [(f"q{i}", m) for i, m in enumerate((item.get("quote") or {}).get("media") or []) if m.get("key")]
+    return out
+
+
+def display_of(item: dict, st: dict) -> str:
+    if not media_list(item):
+        return "text"
+    return st["overrides"].get(item["id"]) or (item.get("ai") or {}).get("display") or "media"
+
+
+# ---------- words ----------
+
+def _clip(text: str, n: int = MAX_PASSAGE) -> str:
+    text = re.sub(r"[ \t]+", " ", str(text or "")).strip()
+    return text[:n]
+
+
+def caption_text(item: dict) -> str:
+    quote = item.get("quote") or {}
+    article = item.get("article") or {}
+    parts = [item.get("text"), quote.get("text"), article.get("title"), article.get("text"),
+             (item.get("link") or {}).get("title")]
+    return "\n\n".join(p for p in parts if p)
+
+
+def notes_text(item: dict) -> str:
+    ai = item.get("ai") or {}
+    author = item.get("author") or {}
+    quote_author = ((item.get("quote") or {}).get("author") or {}).get("handle")
+    parts = [ai.get("title"), ai.get("summary"), ai.get("content"), ai.get("place"), ai.get("category"),
+             " ".join(ai.get("tags") or []), " ".join(ai.get("links") or []),
+             author.get("handle") and f"@{author['handle']}", author.get("name"), item.get("location"),
+             quote_author and f"@{quote_author}"]
+    return "\n".join(p for p in parts if p)
+
+
+def windows(segments: list, seconds: float = WINDOW_SECONDS) -> list[tuple[float | None, str]]:
+    """Whisper's segments [[start, end, text], ...] joined into windows of about `seconds`.
+    A start below zero means the words came without times."""
+    out: list[tuple[float | None, str]] = []
+    start, words = None, []
+    for seg in segments:
+        try:
+            s, text = float(seg[0]), str(seg[2] or "").strip()
+        except (TypeError, ValueError, IndexError):
+            continue
+        if not text:
+            continue
+        if s < 0:
+            out.append((None, text))
+            continue
+        if start is None:
+            start = s
+        elif s - start >= seconds or sum(len(w) for w in words) > 900:
+            out.append((round(start, 1), " ".join(words)))
+            start, words = s, []
+        words.append(text)
+    if words:
+        out.append((round(start or 0.0, 1), " ".join(words)))
+    return out
+
+
+def passages(item: dict, segments: dict | None) -> list[list]:
+    """[kind, media, start, text] rows for full-text search."""
+    ai = item.get("ai") or {}
+    rows: list[list] = []
+    if caption_text(item):
+        rows.append(["caption", "", None, _clip(caption_text(item))])
+    if notes_text(item):
+        rows.append(["notes", "", None, _clip(notes_text(item))])
+    if ai.get("on_screen_text"):
+        rows.append(["screen", "", None, _clip(ai["on_screen_text"])])
+    said = (segments or {}).get("media") or {}
+    timed = [(name, t, text) for name, segs in sorted(said.items()) for t, text in windows(segs)]
+    if timed:
+        rows += [["said", name, t, _clip(text)] for name, t, text in timed]
+    elif ai.get("transcript"):
+        rows.append(["said", "", None, _clip(ai["transcript"])])
+    return rows[:MAX_PASSAGES]
+
+
+def about_text(item: dict, segments: dict | None) -> str:
+    """What the post vector is made from, in EmbeddingGemma's document format."""
+    ai = item.get("ai") or {}
+    title = (ai.get("title") or "").strip() or "none"
+    said = " ".join(text for segs in ((segments or {}).get("media") or {}).values()
+                    for _, text in windows(segs)) or ai.get("transcript") or ""
+    parts = [ai.get("summary"), caption_text(item), ai.get("content"),
+             ai.get("on_screen_text") and f"On screen: {ai['on_screen_text']}",
+             said and f"Said: {said}", ai.get("place") and f"Place: {ai['place']}",
+             ai.get("category"), " ".join(ai.get("tags") or [])]
+    text = "\n".join(p for p in parts if p)
+    text = re.sub(r"\s+", " ", text).strip()[:7000]
+    return f"title: {title} | text: {text or title}"
+
+
+# ---------- frames ----------
+
+def frame_count(duration: float) -> int:
+    """About 8 for a typical reel: 2 or 3 for short clips, up to 16 for long videos."""
+    if duration < 3:
+        return 1
+    return max(2, min(16, round(duration / 6.5)))
+
+
+def scene_changes(video: Path, threshold: float = 0.3) -> list[float]:
+    r = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(video), "-an", "-vf",
+                        f"select='gt(scene,{threshold})',showinfo", "-f", "null", "-"],
+                       capture_output=True, text=True, timeout=600)
+    return [float(t) for t in re.findall(r"pts_time:([0-9.]+)", r.stderr or "")]
+
+
+def pick_times(duration: float, cuts: list[float], n: int) -> list[float]:
+    """n moments spread over the video: in each of n equal stretches, just after the first scene
+    change there, or the middle of the stretch when nothing changes."""
+    if duration <= 0:
+        return [0.0]
+    if n <= 1:
+        return [round(min(1.0, duration / 2), 1)]
+    times = []
+    width = duration / n
+    for b in range(n):
+        lo, hi = b * width, (b + 1) * width
+        inside = [c for c in cuts if lo <= c < hi - 0.4]
+        t = inside[0] + 0.3 if inside else lo + width / 2
+        times.append(round(min(max(t, 0.2), duration - 0.1), 1))
+    return sorted(set(times))
+
+
+def grab(video: Path, t: float, dest: Path, side: int = FRAME_SIDE) -> Path | None:
+    fit = f"scale='if(gt(iw,ih),min({side},iw),-2)':'if(gt(iw,ih),-2,min({side},ih))'"
+    r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{t:.2f}", "-i", str(video), "-frames:v", "1",
+                        "-vf", fit, "-q:v", "4", str(dest)], capture_output=True, timeout=120)
+    return dest if r.returncode == 0 and dest.exists() and dest.stat().st_size > 500 else None
+
+
+def tiny(path: Path) -> bytes:
+    r = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-vf", "scale=16:16,format=gray",
+                        "-f", "rawvideo", "pipe:1"], capture_output=True, timeout=60)
+    return r.stdout if len(r.stdout) == 256 else b""
+
+
+def same_picture(a: bytes, b: bytes, limit: float = 7.0) -> bool:
+    if not a or not b:
+        return False
+    return sum(abs(x - y) for x, y in zip(a, b)) / 256 < limit
+
+
+def video_frames(video: Path, workdir: Path, prefix: str) -> list[tuple[float, Path]]:
+    """Frames worth searching: spread out, at scene changes, near-duplicates dropped."""
+    duration = mediautil.probe(video).get("duration") or 0
+    cuts = scene_changes(video) if duration >= 3 else []
+    out: list[tuple[float, Path]] = []
+    last = b""
+    for t in pick_times(duration, cuts, frame_count(duration)):
+        path = grab(video, t, workdir / f"{prefix}_{t:.1f}.jpg")
+        if not path:
+            continue
+        look = tiny(path)
+        if out and same_picture(look, last):
+            continue  # nothing new on screen (a talking head, say)
+        out.append((t, path))
+        last = look
+    return out
+
+
+# ---------- vectors ----------
+
+def decode(b64: str) -> list[float]:
+    raw = base64.b64decode(b64)
+    return list(struct.unpack(f"<{len(raw) // 4}f", raw))
+
+
+def shorten(full: list[float], dims: int = INDEX_DIMS) -> list[float]:
+    head = full[:dims]
+    norm = math.sqrt(sum(v * v for v in head)) or 1.0
+    return [round(v / norm, 6) for v in head]
+
+
+def vector_id(item_id: str, tag: str) -> str:
+    return f"{item_id}#{tag}"
+
+
+# ---------- talking to the site ----------
+
+class Site:
+    """The site's /api/search-sync, with this run's R2 key."""
+
+    def __init__(self, proof):
+        self.proof = proof
+        self.url = f"{config.SITE_URL}/api/search-sync"
+        self.used_up = False
+
+    def call(self, op: str, **body):
+        delay = 5
+        for attempt in range(5):
+            try:
+                r = requests.post(self.url, json={"op": op, **body}, timeout=180,
+                                  headers={"x-docsource-key": self.proof()})
+            except requests.RequestException as e:
+                if attempt == 4:
+                    raise RuntimeError(f"search-sync {op}: {e}") from None
+                time.sleep(delay)
+                delay *= 2
+                continue
+            try:
+                data = r.json()
+            except ValueError:
+                data = {"error": r.text[:200]}
+            if r.ok and data.get("success"):
+                return data
+            message = str(data.get("error") or data.get("errors") or r.status_code)[:300]
+            if r.status_code == 429 and re.search(r"4006|neuron|allocation|daily", message, re.I):
+                self.used_up = True
+                raise UsedUp(message)
+            if r.status_code in (429, 500, 502, 503, 504) and attempt < 4:
+                time.sleep(delay)
+                delay *= 2
+                continue
+            raise RuntimeError(f"search-sync {op} answered {r.status_code}: {message}")
+        raise RuntimeError(f"search-sync {op} kept failing")
+
+    def embed(self, inputs: list[dict]) -> list[str]:
+        out: list[str] = []
+        for i in range(0, len(inputs), EMBED_BATCH):
+            out += self.call("embed", inputs=inputs[i:i + EMBED_BATCH])["data"]
+        return out
+
+
+class UsedUp(Exception):
+    """Workers AI's free daily allowance is used up."""
+
+
+# ---------- the index step ----------
+
+def plan_vectors(item: dict, st: dict) -> list[tuple[str, str, str]]:
+    """(tag, kind, source) for a library post: its meaning, then pictures and videos if it's shown
+    as media. Frames are found later, from the video itself."""
+    plan = [("p", "text", "")]
+    if display_of(item, st) == "media":
+        for name, m in media_list(item):
+            if m.get("type") == "video":
+                plan.append((f"v{name}", "video", m["key"]))
+            else:
+                plan.append((f"i{name}", "image", m.get("thumb") or m["key"]))
+    return plan
+
+
+def index(store: Store, items: dict[str, dict], deadline: float, proof, transcribe=None,
+          workers: int = 4, site: Site | None = None) -> dict:
+    """Bring the search index up to date, library first, until `deadline`.
+    `transcribe(video_path, workdir)` gives a video's segments (the site's Whisper), or None to skip."""
+    site = site or Site(proof)
+    st = site_state(store)
+    state = store.get_json("search/state.json", None) or {}
+    if state.get("version") != VERSION:
+        state = {"version": VERSION, "posts": {}}
+    known: dict = state["posts"]
+    counts = {"words": 0, "vectors": 0, "embedded": 0, "removed": 0, "transcribed": 0, "failed": 0}
+    started = time.time()
+    ready = site.call("status")
+    if not ready.get("db"):
+        log("search: the site has no search database yet (D1 binding), skipped")
+        return counts
+    vectors_ready = bool(ready.get("vectors") and ready.get("ai"))
+    if not vectors_ready:
+        log("search: no vector index on the site yet, so words only for now")
+
+    def save_state() -> None:
+        state["updated_at"] = int(time.time())
+        summary = {"posts": sum(1 for p in known.values() if p.get("w")),
+                   "with_vectors": sum(1 for p in known.values() if p.get("vids")),
+                   "vectors": sum(len(p.get("vids") or []) for p in known.values()),
+                   "library": library_size, "total": len(wanted), "updated_at": state["updated_at"]}
+        state["counts"] = summary
+        store.put_json("search/state.json", state)
+        store.put_json("search/status.json", summary)  # small, for the site's status line
+
+    # 1. Posts that are gone: their words and vectors go too
+    wanted = {i: it for i, it in items.items() if it.get("status") == "ok" and i not in st["deleted"]}
+    library_size = sum(1 for it in wanted.values() if is_visible(it, st))
+    gone = [i for i in known if i not in wanted]
+    for start in range(0, len(gone), 100):
+        batch = gone[start:start + 100]
+        vids = [v for i in batch for v in known[i].get("vids") or []]
+        site.call("forget", ids=batch, vectors=vids)
+        for i in batch:
+            known.pop(i, None)
+            for key in (segments_key(i), vectors_key(i)):
+                try:
+                    store.delete(key)
+                except Exception:
+                    pass
+        counts["removed"] += len(batch)
+    if gone:
+        log(f"search: forgot {len(gone)} deleted posts")
+        save_state()
+
+    # 2. What each post should have now
+    seg_keys = set(store.list("search/segments/"))
+
+    def segments_of(i: str) -> dict | None:
+        key = segments_key(i)
+        return store.get_json(key, None) if key in seg_keys else None
+
+    todo = []
+    for i, it in wanted.items():
+        visible = is_visible(it, st)
+        plan = plan_vectors(it, st) if visible else []
+        has_segs = segments_key(i) in seg_keys
+        words_sig = _hash(VERSION, caption_text(it), notes_text(it), (it.get("ai") or {}).get("on_screen_text"),
+                          (it.get("ai") or {}).get("transcript"), has_segs)
+        vec_sig = _hash(VERSION, FRAMES_VERSION, plan, words_sig if visible else "") if visible else ""
+        entry = known.get(i) or {}
+        if not vectors_ready:
+            vec_sig = entry.get("v", "")  # vectors wait until the index exists
+        if entry.get("w") != words_sig or entry.get("v", "") != vec_sig:
+            todo.append((it.get("saved_at") or 0, i, visible, plan, words_sig, vec_sig))
+    # Library posts first, newest first, so search is useful early on a first run
+    todo.sort(key=lambda t: (not t[2], -t[0]))
+    log(f"search: {len(todo)} posts to index ({sum(1 for t in todo if t[2])} in the library)")
+
+    words_queue: list[tuple[str, str, dict]] = []                       # (id, words sig, payload)
+    vector_queue: list[tuple[str, str, list, list, list]] = []         # (id, sig, vids, upsert, delete)
+
+    def flush(force: bool = False) -> None:
+        if words_queue and (force or len(words_queue) >= WORDS_BATCH):
+            site.call("words", posts=[payload for _, _, payload in words_queue])
+            for i, sig, _ in words_queue:
+                known.setdefault(i, {})["w"] = sig
+            counts["words"] += len(words_queue)
+            words_queue.clear()
+        size = sum(len(q[3]) for q in vector_queue)
+        if vector_queue and (force or size >= VECTOR_BATCH):
+            upsert = [v for q in vector_queue for v in q[3]]
+            delete = [v for q in vector_queue for v in q[4]]
+            for k in range(0, max(len(upsert), 1), VECTOR_BATCH):
+                site.call("vectors", upsert=upsert[k:k + VECTOR_BATCH], delete=delete if k == 0 else [])
+            for i, sig, vids, _, _ in vector_queue:
+                known.setdefault(i, {}).update(v=sig, vids=vids)
+            counts["vectors"] += len(upsert)
+            vector_queue.clear()
+
+    transcribe_left = [MAX_TRANSCRIBE_PER_RUN]
+
+    def work(job) -> dict:
+        _, i, visible, plan, words_sig, vec_sig = job
+        it = wanted[i]
+        entry = known.get(i) or {}
+        out: dict = {"id": i, "w": words_sig}
+        workdir = Path(tempfile.mkdtemp(prefix="ds-search-"))
+        try:
+            segs = segments_of(i)
+            # What's said, for library videos nobody has transcribed yet
+            if visible and segs is None and transcribe and not site.used_up and transcribe_left[0] > 0 and any(
+                    m.get("type") == "video" for _, m in media_list(it)):
+                transcribe_left[0] -= 1
+                said: dict = {}
+                try:
+                    for name, m in media_list(it):
+                        if m.get("type") != "video":
+                            continue
+                        local = workdir / f"{name}.mp4"
+                        local.write_bytes(store.get_bytes(m["key"]) or b"")
+                        said[name] = transcribe(local, workdir)
+                    segs = {"id": i, "model": config.CF_SPEECH_MODEL.split("/")[-1], "media": said,
+                            "at": int(time.time())}
+                    store.put_json(segments_key(i), segs)
+                    seg_keys.add(segments_key(i))
+                    out["transcribed"] = True
+                    out["w"] = words_sig = _hash(VERSION, caption_text(it), notes_text(it),
+                                                 (it.get("ai") or {}).get("on_screen_text"),
+                                                 (it.get("ai") or {}).get("transcript"), True)
+                    vec_sig = _hash(VERSION, FRAMES_VERSION, plan, words_sig)
+                except Exception as e:
+                    if "allowance" in str(e).lower() or isinstance(e, UsedUp):
+                        site.used_up = True
+                    segs = None
+            if entry.get("w") != out["w"]:
+                out["words"] = {"id": i, "platform": it.get("platform"), "passages": passages(it, segs)}
+            if not vectors_ready:
+                return out
+            if not visible:
+                if entry.get("v") or entry.get("vids"):
+                    out.update(v="", vids=[], delete=entry.get("vids") or [])
+                return out
+            if entry.get("v") == vec_sig or site.used_up:
+                return out
+            # Vectors: reuse full-size copies whose source hasn't changed, embed the rest
+            saved = store.get_json(vectors_key(i), None) or {}
+            have = saved.get("v") or {}
+            fresh: dict[str, dict] = {}
+            needed: list[tuple[str, str, dict]] = []  # (vector tag, source hash, embedding input)
+            for tag, kind, source in plan:
+                if kind == "text":
+                    text = about_text(it, segs)
+                    h = _hash(text)
+                    if have.get(tag, {}).get("h") == h:
+                        fresh[tag] = have[tag]
+                    else:
+                        needed.append((tag, h, {"text": text}))
+                elif kind == "image":
+                    h = _hash(source, FRAME_SIDE)
+                    if have.get(tag, {}).get("h") == h:
+                        fresh[tag] = have[tag]
+                        continue
+                    raw = store.get_bytes(source)
+                    if not raw:
+                        continue
+                    src = workdir / f"{tag}.src"
+                    src.write_bytes(raw)
+                    small = mediautil.small_image(src, workdir / f"{tag}.jpg", FRAME_SIDE)
+                    if small:
+                        needed.append((tag, h, {"image": base64.b64encode(small.read_bytes()).decode()}))
+                else:  # a video: frames, found once and kept in R2 next to the video
+                    name = tag[1:]
+                    reuse = {k: v for k, v in have.items() if k.startswith(f"f{name}@") and v.get("src") == source
+                             and v.get("fv") == FRAMES_VERSION}
+                    if reuse:
+                        fresh.update(reuse)
+                        continue
+                    local = workdir / f"{name}.mp4"
+                    local.write_bytes(store.get_bytes(source) or b"")
+                    platform, post = i.split(":", 1)
+                    for t, path in video_frames(local, workdir, f"f{name}"):
+                        ftag = f"f{name}@{t:g}"
+                        store.put_file(f"media/{platform}/{post}/frames/{name}_{t:g}.jpg", path, "image/jpeg")
+                        needed.append((ftag, _hash(source, t), {"image": base64.b64encode(path.read_bytes()).decode(),
+                                                               "src": source}))
+            if needed:
+                vecs = site.embed([{k: v for k, v in inp.items() if k in ("text", "image")} for _, _, inp in needed])
+                for (tag, h, inp), b64 in zip(needed, vecs):
+                    fresh[tag] = {"h": h, "b": b64, **({"src": inp["src"], "fv": FRAMES_VERSION} if "src" in inp else {})}
+                out["embedded"] = len(needed)
+                store.put_json(vectors_key(i), {"id": i, "model": "embeddinggemma-2", "dims": FULL_DIMS, "v": fresh})
+            vids = [vector_id(i, tag) for tag in fresh]
+            out["upsert"] = [{"id": vector_id(i, tag), "values": shorten(decode(v["b"]))} for tag, v in fresh.items()]
+            out["delete"] = [v for v in entry.get("vids") or [] if v not in vids]
+            out.update(v=vec_sig, vids=vids)
+            return out
+        finally:
+            shutil.rmtree(workdir, ignore_errors=True)
+
+    last_save = time.time()
+    with ThreadPoolExecutor(workers) as pool:
+        jobs = iter(todo)
+        running: dict = {}
+
+        def submit() -> None:
+            if time.time() < deadline:
+                job = next(jobs, None)
+                if job is not None:
+                    running[pool.submit(work, job)] = job
+
+        for _ in range(workers * 2):
+            submit()
+        while running:
+            finished, _ = wait(list(running), return_when=FIRST_COMPLETED)
+            for fut in finished:
+                job = running.pop(fut)
+                try:
+                    out = fut.result()
+                except UsedUp:
+                    site.used_up = True
+                    out = None
+                except Exception as e:
+                    counts["failed"] += 1
+                    log(f"search: {job[1]} failed: {str(e)[:200]}")
+                    out = None
+                if out:
+                    i = out["id"]
+                    if "words" in out:
+                        words_queue.append((i, out["w"], out["words"]))
+                    else:
+                        known.setdefault(i, {})["w"] = out["w"]
+                    if "v" in out:
+                        vector_queue.append((i, out["v"], out["vids"], out.get("upsert") or [], out.get("delete") or []))
+                    counts["embedded"] += out.get("embedded", 0)
+                    counts["transcribed"] += 1 if out.get("transcribed") else 0
+                submit()
+            try:
+                flush()
+            except UsedUp:
+                site.used_up = True
+            if time.time() - last_save > 60:
+                save_state()
+                last_save = time.time()
+    flush(force=True)
+    save_state()
+    if site.used_up:
+        log("search: Workers AI's free allowance is used up for today; vectors continue next run")
+    counts["seconds"] = int(time.time() - started)
+    counts["left"] = sum(1 for t in todo if (known.get(t[1]) or {}).get("w") != t[4]
+                         or (known.get(t[1]) or {}).get("v", "") != t[5])
+    log(f"search: {counts}")
+    return counts

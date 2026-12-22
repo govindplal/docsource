@@ -2,19 +2,16 @@
 // The sync sends a model input; this runs it. Only the sync can call it: it proves itself with a
 // key it wrote to R2 (auth/sort-ai/<key>.json), which needs the R2 credentials only it has.
 
+import { refuseUnlessSync, usedUp } from "../../lib/sync-key.js";
+
 const MODELS = {
   speech: "@cf/openai/whisper-large-v3-turbo",
   vision: "@cf/google/gemma-4-26b-a4b-it",
 };
-const KEY_LIFETIME_MS = 8 * 3600 * 1000;
 
 export async function onRequestPost({ request, env }) {
-  const key = request.headers.get("x-docsource-key") || "";
-  if (!/^[a-f0-9]{64}$/.test(key)) return Response.json({ error: "forbidden" }, { status: 403 });
-  const proof = await env.MEDIA.head(`auth/sort-ai/${key}.json`);
-  if (!proof || Date.now() - proof.uploaded.getTime() > KEY_LIFETIME_MS) {
-    return Response.json({ error: "forbidden" }, { status: 403 });
-  }
+  const refused = await refuseUnlessSync(request, env);
+  if (refused) return refused;
   if (!env.AI) return Response.json({ success: false, errors: [{ message: "The site has no AI binding" }] }, { status: 500 });
 
   let body;
@@ -28,7 +25,7 @@ export async function onRequestPost({ request, env }) {
     return Response.json({ success: true, result });
   } catch (e) {
     const message = String(e?.message || e).slice(0, 500);
-    const used_up = /neuron|allocation|4006/i.test(message);
+    const used_up = usedUp(message);
     return Response.json(
       { success: false, errors: [{ message, ...(used_up ? { code: 4006 } : {}) }] },
       { status: used_up || /429|rate limit/i.test(message) ? 429 : 502 },

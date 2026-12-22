@@ -17,6 +17,10 @@ on:
         description: "Only test the R2 and AI settings, add nothing"
         type: boolean
         default: false
+      search_minutes:
+        description: "Longest time to spend on the search index this run (default 40)"
+        required: false
+        default: ""
 
 concurrency:
   group: sync
@@ -42,6 +46,7 @@ jobs:
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.8-flash' }}
       USE_GEMINI: ${{ vars.USE_GEMINI }}
+      SEARCH_MINUTES: ${{ inputs.search_minutes || vars.SEARCH_MINUTES || '40' }}
     steps:
       - name: Check setup
         id: setup

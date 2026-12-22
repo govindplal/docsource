@@ -343,3 +343,13 @@ dialog::backdrop { background: rgb(10 12 14 / .72); }
   background: var(--paper); color: var(--ink); font: inherit; font-size: 14px; width: 12rem;
 }
 .linkish.danger { color: var(--pencil); }
+
+/* Search: why a post matched */
+.hit {
+  margin: 6px 0 0; font-size: 13.5px; line-height: 1.4; color: var(--muted);
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+}
+.clip p.hit { margin-top: 10px; font-family: var(--ui); font-size: 13.5px; line-height: 1.4; -webkit-line-clamp: 3; }
+.hit-k { color: var(--pencil); font-weight: 600; }
+.hit mark { background: none; color: var(--ink); font-weight: 600; text-decoration: underline; text-decoration-color: var(--pencil); text-underline-offset: 2px; }
+.count .linkish { font-size: inherit; }

@@ -16,3 +16,9 @@ bucket_name = "docsource"
 # Workers AI, used by functions/api/sort-ai.js to sort new posts within the free daily allowance
 [ai]
 binding = "AI"
+
+# Search: words (full-text) in D1. Schema in schema/search.sql
+[[d1_databases]]
+binding = "DB"
+database_name = "docsource"
+database_id = "eed826bd-1c1f-48f9-b85a-555144a19813"

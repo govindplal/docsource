@@ -71,7 +71,17 @@ def _store_media(store: Store, item: dict, workdir: Path) -> list[tuple[Path, st
     return for_ai
 
 
-def _run_ai(item: dict, files: list[tuple[Path, str]], workdir: Path) -> None:
+def _keep_segments(store: Store | None, item: dict) -> None:
+    """Whisper's timed segments ride along in the AI result; they're filed for search, not kept in the post."""
+    segments = (item.get("ai") or {}).pop("_segments", None)
+    if store is not None and segments:
+        from . import search
+
+        store.put_json(search.segments_key(item["id"]), {
+            "id": item["id"], "model": config.CF_SPEECH_MODEL.split("/")[-1], "media": segments, "at": int(time.time())})
+
+
+def _run_ai(item: dict, files: list[tuple[Path, str]], workdir: Path, store: Store | None = None) -> None:
     if not files:
         # Text-only posts show as they are; the AI only gives them a category, when it can
         item["ai"], item["needs_ai"] = None, False
@@ -88,6 +98,10 @@ def _run_ai(item: dict, files: list[tuple[Path, str]], workdir: Path) -> None:
         item["ai"] = analyze.analyze(item, files, workdir)
         item["needs_ai"] = False
         item.pop("ai_error", None)
+        try:
+            _keep_segments(store, item)
+        except Exception:
+            (item.get("ai") or {}).pop("_segments", None)
     except analyze.RateLimited:
         item["needs_ai"] = not item.get("ai")  # analysed in the catch-up pass or a later run
     except Exception as e:  # keep the post even if the AI fails on it
@@ -106,7 +120,7 @@ def process_link(store: Store, link: Link, workdir: Path) -> dict:
     except mediautil.MediaError as e:
         raise FetchError(f"media download failed: {e}") from None
     item["ai"] = None
-    _run_ai(item, files, workdir)
+    _run_ai(item, files, workdir, store)
     return item
 
 
@@ -120,7 +134,7 @@ def _reanalyze(store: Store, item: dict, workdir: Path) -> None:
             path = workdir / Path(m["key"]).name
             path.write_bytes(data)
             files.append((path, "video" if m["type"] == "video" else "image"))
-    _run_ai(item, files, workdir)
+    _run_ai(item, files, workdir, store)
 
 
 def _fetch_one(store: Store, link: Link) -> dict:
@@ -185,7 +199,9 @@ def purge_deleted(store: Store, items: dict[str, dict], queue: list) -> set[str]
 
         def remove(item_id: str) -> None:
             platform, post = item_id.split(":", 1)
-            keys = store.list(f"media/{platform}/{post}/") + [f"ai-done/{platform}_{post}.json"]
+            keys = store.list(f"media/{platform}/{post}/") + [f"ai-done/{platform}_{post}.json",
+                                                               f"search/segments/{platform}_{post}.json",
+                                                               f"search/vectors/{platform}_{post}.json"]
             for key in keys:
                 try:
                     store.delete(key)
@@ -408,6 +424,21 @@ def sync() -> dict:
                     save()
                     last_save = time.time()
 
+    # 4. The search index: words for every post, meaning and pictures for the library
+    search_counts = None
+    if config.SEARCH and time.time() < deadline:
+        try:
+            from . import search
+
+            def transcribe(video: Path, workdir: Path) -> list:
+                return analyze._transcribe(video, workdir, 0)[2]
+
+            can_listen = analyze.backend() in ("workers", "site") and not analyze.exhausted()
+            search_counts = search.index(store, items, min(deadline, time.time() + config.SEARCH_MINUTES * 60),
+                                         analyze._site_proof, transcribe=transcribe if can_listen else None)
+        except Exception as e:
+            log(f"search: skipped this run ({type(e).__name__}: {str(e)[:200]})")
+
     summary = {
         "finished_at": int(time.time()),
         "seconds": int(time.time() - started),
@@ -420,6 +451,7 @@ def sync() -> dict:
         "waiting_for_ai": sum(1 for it in items.values() if it.get("needs_ai")),
         "total": len(items),
         "instagram_blocked": ig_blocked,
+        "search": search_counts,
     }
     state["last_run"] = summary
     save(running=False)

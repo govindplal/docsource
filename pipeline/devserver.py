@@ -30,8 +30,41 @@ def meta(store) -> dict:
             "queue": len(store.get_json("data/queue.json", [])),
             "inbox": len([k for k in store.list("inbox/") if not k.startswith("inbox/done/")]),
             "ai_job": store.get_json("data/ai_job.json", None),
+            "search": store.get_json("search/status.json", None),
+            "search_job": store.get_json("data/search_job.json", None),
         },
     }
+
+
+def local_search(store, q: str) -> list[dict]:
+    """Words only, like /api/search's D1 half: every word must appear in one passage."""
+    from . import search
+
+    terms = [t for t in re.findall(r"\w+", q.lower()) if t]
+    if not terms:
+        return []
+    deleted = set((store.get_json("data/deleted.json", {}) or {}).get("ids") or [])
+    found = []
+    for it in (store.get_json("data/index.json", {}) or {}).get("items", []):
+        if it.get("status") != "ok" or it["id"] in deleted:
+            continue
+        segs = store.get_json(search.segments_key(it["id"]), None)
+        for kind, media, start, text in search.passages(it, segs):
+            low = text.lower()
+            if all(t in low for t in terms):
+                at = low.index(terms[0])
+                snip = text[max(0, at - 60):at + 100]
+                for t in sorted(set(terms), key=len, reverse=True):
+                    snip = re.sub(re.escape(t), lambda m: "\x01" + m.group(0) + "\x02", snip, flags=re.I)
+                why = {"k": kind, "s": ("…" if at > 60 else "") + snip}
+                if media:
+                    why["m"] = media
+                if start is not None:
+                    why["t"] = start
+                found.append((sum(low.count(t) for t in terms), it["id"], why))
+                break
+    found.sort(key=lambda f: -f[0])
+    return [{"id": i, "why": [why]} for _, i, why in found]
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -63,6 +96,11 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, data)
         if path == "/api/meta":
             return self._json(meta(self.store))
+        if path == "/api/search":
+            from urllib.parse import parse_qs, urlparse
+
+            q = (parse_qs(urlparse(self.path).query).get("q") or [""])[0]
+            return self._json({"q": q, "results": local_search(self.store, q)})
         if path == "/api/ai":
             pending = [k[3:-5].replace("_", ":", 1) for k in self.store.list("ai/") if k.endswith(".json")]
             return self._json({"pending": pending})
