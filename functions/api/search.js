@@ -8,11 +8,12 @@
 const EMBED_MODEL = "@cf/google/embeddinggemma-2";
 const INDEX_DIMS = 256;
 const RRF_K = 8; // reciprocal-rank fusion: a smaller K favours each list's top results
-const WEIGHT = { words: 1.0, meaning: 0.8, looks: 0.7 };
-// Every query is somewhat similar to everything, so a vector match counts only when it stands out
-// from the rest of its top 100: z standard deviations above their average, and close to the best
-const MEANING = { z: 1.2, spread: 0.08, max: 40 };
-const LOOKS = { z: 2.0, spread: 0.05, max: 30 };
+const WEIGHT = { words: 1.0, meaning: 0.7, looks: 0.6 };
+// Every query is somewhat similar to everything, and the scores aren't calibrated (tuned with
+// `pipeline search-eval`): a vector match counts only near the very top, standing out from the rest
+// of its top 100, so word matches lead and meaning and looks add what words can't find
+const MEANING = { z: 2.0, spread: 0.06, max: 10 };
+const LOOKS = { z: 2.0, spread: 0.04, max: 8 };
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
 
