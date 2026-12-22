@@ -99,7 +99,8 @@ export async function onRequestGet({ request, env }) {
       looks: p.looks, lz: p.lz && +p.lz.toFixed(2) } : {}),
   }));
   return json({
-    q, results, ms: Date.now() - started, ...(debug ? { timing } : {}),
+    q, results, ms: Date.now() - started,
+    ...(debug ? { timing, raw: near && !near.error ? { about: near.about.slice(0, 15), looks: near.looks.slice(0, 25) } : null } : {}),
     ...(words?.error ? { words_error: words.error } : {}),
     ...(near?.error ? { meaning_error: near.error } : {}),
   });
