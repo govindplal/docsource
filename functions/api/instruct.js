@@ -50,7 +50,7 @@ const SCHEMA = {
 
 const SYSTEM = `You help one person organise their saved Instagram and X posts in docsource. They tell you what to do with the post they're looking at, and you fill in a checklist. Go through every part of what they said: each part they asked for must be in the checklist, and nothing they didn't ask for.
 - list: to add the post to one of their lists as an entry (lists are things like "Places I want to visit", "Restaurants to try"), set add to true. list: an existing list when one fits, else a new name in their words, in sentence case. title: the entry's name (the place's name for a place, the restaurant or dish for food). place: where it is, if known. note: one short sentence worth remembering. photos: "pictures" keeps its photos and stills from its videos (the default), "all" also keeps the videos (only when they ask for the video), "none" when they say no photos.
-- tags: tags to add (short, lowercase, in their words) and tags to take off. Empty lists when they don't mention tags.
+- tags: only the tags they name, word for word in lowercase ("tag it maybe later" adds "maybe later"), and the tags they ask to take off. Never tags of your own. Empty lists when they don't mention tags.
 - keep: "hide" to hide the post from the library, "show" to keep it in the library, else "".
 - group: change true and a name to put it in one of their groups, change true and an empty name to take it out of its group, else change false.
 - show_as: "media" or "content" (text) when they ask to show it differently, else "".
