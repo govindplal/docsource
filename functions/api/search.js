@@ -48,7 +48,8 @@ export async function onRequestGet({ request, env }) {
       const why = { k: row.kind, s: row.snip, ...(row.media ? { m: row.media } : {}), ...(row.start != null ? { t: row.start } : {}) };
       if (!rank.has(row.post_id)) {
         rank.set(row.post_id, rank.size);
-        add(row.post_id, "words", rank.size - 1, why);
+        const p = add(row.post_id, "words", rank.size - 1, why);
+        if (row.partial) p.score -= 0.4 * WEIGHT.words / (RRF_K + rank.size - 1); // only some of the words
       } else {
         const p = posts.get(row.post_id);
         if (why.t != null && !p.why.some((w) => w.t != null) && p.why.length < 3) p.why.push(why);
@@ -64,10 +65,11 @@ export async function onRequestGet({ request, env }) {
       const mean = scores.reduce((a, b) => a + b, 0) / scores.length;
       const sd = Math.sqrt(scores.reduce((a, b) => a + (b - mean) ** 2, 0) / scores.length) || 1;
       const best = hits[0].score;
-      return hits.filter((h) => (h.score - mean) / sd >= rule.z && h.score >= best - rule.spread).slice(0, rule.max);
+      hits.forEach((h) => { h.z = (h.score - mean) / sd; });
+      return hits.filter((h) => h.z >= rule.z && h.score >= best - rule.spread).slice(0, rule.max);
     };
     const meaning = keep(near.about, near.about, MEANING);
-    meaning.forEach((h, i) => add(h.post, "meaning", i, null).meaning = h.score);
+    meaning.forEach((h, i) => { const p = add(h.post, "meaning", i, null); p.meaning = h.score; p.mz = h.z; });
     const looks = [];
     const seen = new Set();
     for (const h of near.looks) {
@@ -79,14 +81,20 @@ export async function onRequestGet({ request, env }) {
       const why = h.tag.startsWith("f")
         ? { k: "seen", m: h.tag.slice(1).split("@")[0], t: Number(h.tag.split("@")[1]) }
         : { k: "picture", m: h.tag.slice(1) };
-      add(h.post, "looks", i, why).looks = h.score;
+      const p = add(h.post, "looks", i, why);
+      p.looks = h.score;
+      p.lz = h.z;
     });
   }
 
-  const results = [...posts.values()].sort((a, b) => b.score - a.score).slice(0, 150).map((p) => ({
+  // Long tails of weak matches help nobody: keep what's at least a fifth as good as the best
+  const ranked = [...posts.values()].sort((a, b) => b.score - a.score);
+  const floor = (ranked[0]?.score || 0) * 0.2;
+  const results = ranked.filter((p) => p.score >= floor).slice(0, 120).map((p) => ({
     id: p.id,
     why: p.why.slice(0, 3),
-    ...(debug ? { score: +p.score.toFixed(4), from: p.from, meaning: p.meaning, looks: p.looks } : {}),
+    ...(debug ? { score: +p.score.toFixed(4), from: p.from, meaning: p.meaning, mz: p.mz && +p.mz.toFixed(2),
+      looks: p.looks, lz: p.lz && +p.lz.toFixed(2) } : {}),
   }));
   return json({
     q, results, ms: Date.now() - started, ...(debug ? { timing } : {}),
@@ -97,10 +105,17 @@ export async function onRequestGet({ request, env }) {
 
 // ---------- words (D1 full-text) ----------
 
+// Words too common to narrow a search down (kept when they're all there is)
+const STOP = new Set(("a an and are as at be but by can do for from get got has have how i if in into is it its " +
+  "make me my of on or our so some that the their them then there these this to up us was we what when where " +
+  "which who why will with you your look looks want need best good").split(" "));
+
 function terms(q) {
   const phrases = [];
   const rest = q.replace(/"([^"]+)"/g, (_, p) => { phrases.push(p); return " "; });
-  const words = (rest.toLowerCase().normalize("NFKC").match(/[\p{L}\p{N}]+/gu) || []).slice(0, 12);
+  const all = (rest.toLowerCase().normalize("NFKC").match(/[\p{L}\p{N}]+/gu) || []).slice(0, 12);
+  const meaningful = all.filter((w) => !STOP.has(w));
+  const words = meaningful.length ? meaningful : all;
   const quoted = phrases.map((p) => `"${p.replace(/"/g, " ").trim()}"`).filter((p) => p.length > 2);
   // Prefix matches only for longer words: "ai" shouldn't find "aim" and "air"
   const each = words.map((w) => (w.length >= 4 ? `"${w}"*` : `"${w}"`));
@@ -113,11 +128,11 @@ async function findWords(db, q) {
   const sql = "SELECT post_id, kind, media, start, snippet(passages, 4, char(1), char(2), '…', 14) AS snip " +
     "FROM passages WHERE passages MATCH ?1 ORDER BY rank LIMIT 200";
   const all = (await db.prepare(sql).bind([...quoted, ...each].join(" ")).all()).results || [];
-  // Few posts have every word: add the ones that have some, after them
+  // Few posts have every word: add the best of the ones that have some, after them
   const postsFound = new Set(all.map((r) => r.post_id)).size;
   if (postsFound < 12 && each.length > 1) {
-    const some = (await db.prepare(sql).bind([...quoted, `(${each.join(" OR ")})`].join(" ")).all()).results || [];
-    all.push(...some);
+    const some = (await db.prepare(sql.replace("LIMIT 200", "LIMIT 40")).bind([...quoted, `(${each.join(" OR ")})`].join(" ")).all()).results || [];
+    all.push(...some.map((r) => ({ ...r, partial: true })));
   }
   return all;
 }
