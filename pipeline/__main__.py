@@ -112,6 +112,34 @@ def cmd_check() -> None:
     elif not config.GEMINI_API_KEY:
         ok = False
         print("::error title=ai::No AI is set up: the R2 settings (for the site's Workers AI) are missing")
+    if analyze_backend() == "site" and config.SEARCH:
+        # Search: the database and vector index bindings, and one text and two picture embeddings
+        try:
+            import base64
+            import subprocess
+
+            from . import analyze, search
+
+            site = search.Site(analyze._site_proof)
+            ready = site.call("status")
+            print(f"::notice title=search::database {'ready' if ready.get('db') else 'missing'}, vector index "
+                  f"{'ready' if ready.get('vectors') else 'missing'}")
+            pictures = []
+            for colour in ("red", "blue"):
+                r = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color=c={colour}:size=256x256",
+                                    "-frames:v", "1", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"], capture_output=True)
+                pictures.append(base64.b64encode(r.stdout).decode())
+            vecs = site.embed([{"text": "task: search result | query: a red square"},
+                               {"image": pictures[0]}, {"image": pictures[1]}])
+            q, red, blue = (search.shorten(search.decode(v)) for v in vecs)
+            dot = lambda a, b: sum(x * y for x, y in zip(a, b))
+            print(f"::notice title=search::embeddings {len(search.decode(vecs[0]))} long; 'a red square' is "
+                  f"{dot(q, red):.3f} close to a red picture and {dot(q, blue):.3f} to a blue one")
+        except Exception as e:
+            ok = False
+            print(f"::error title=search::{type(e).__name__}: {str(e)[:300]}")
+        finally:
+            analyze.finish()
     if analyze_backend() != "gemini":
         pass
     else:
