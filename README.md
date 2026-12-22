@@ -57,11 +57,23 @@ It only reads pages you can already see, and only sends post links: the sync job
 
 ## Categories and hiding
 
-The AI puts every post in a category (AI and Claude, Projects to build, Video editing and motion, Jobs and career, Places to visit, Food and restaurants and so on, listed in `pipeline/sorting.py`) and marks posts kept only for fun (comedy, dance, memes) as not useful. Those are hidden from the library, not deleted: the **Hidden** button shows them, and any post can be kept or hidden by hand from its detail view. It reads the caption first and only looks at the pictures and listens to the video when the caption isn't enough
+The AI puts every post in a category (AI and Claude, Projects to build, Video editing and motion, Jobs and career, Places to visit, Food and restaurants and so on, listed in `pipeline/sorting.py`) and marks posts kept only for fun (comedy, dance, memes) as not useful. Those are hidden from the library, not deleted: the **Hidden** view shows them, and any post can be kept or hidden by hand from its detail view. It reads the caption first and only looks at the pictures and listens to the video when the caption isn't enough
 
 ## Showing as media or text
 
 The AI's choice is the default. Open a post and use **Show as Media / Text** to override it; your choice is kept in R2 and survives future syncs. Media is always kept, so switching back costs nothing
+
+## Search
+
+One box searches three ways at once and merges them into one ranking:
+
+- **Words**, for every post (hidden ones too): the caption, the AI's notes, text on screen and what's said, in a full-text index in D1 (`schema/search.sql`). A result shows the matching words and, for speech, the second it's said at; opening it starts the video there
+- **Meaning**, for posts in the library: one EmbeddingGemma 2 vector per post in Vectorize (namespace `about`)
+- **Looks**, for library posts shown as media: a vector per picture and about 8 frames per video, picked at scene changes (namespace `looks`). Text and pictures share one space, so words can find a picture or a moment in a video
+
+Posts the AI turned into text get only the meaning vector. Each hourly sync updates the index for what changed (`pipeline/search.py`), through the site's `/api/search-sync`, so the sync needs no Cloudflare token. Full-size vectors stay in R2 (`search/vectors/`), so the index can change size without embedding everything again.
+
+Setup, once: the D1 database `docsource` and the Vectorize index `docsource-search` (`npx wrangler vectorize create docsource-search --dimensions=256 --metric=cosine`), both bound in `wrangler.toml`. What's said comes with times from Whisper: for a big backlog run **Actions → AI backlog (Modal)** with job `transcribe`; new posts get times from the sync. To tune the ranking, run the sync workflow with `eval` set to a few queries: the results go to the site (`/media/_eval/latest.json`), not the Actions log
 
 ## Running it locally
 
