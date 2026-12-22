@@ -50,6 +50,7 @@ export async function onRequestGet({ request, env }) {
         rank.set(row.post_id, rank.size);
         const p = add(row.post_id, "words", rank.size - 1, why);
         if (row.partial) p.score -= 0.4 * WEIGHT.words / (RRF_K + rank.size - 1); // only some of the words
+        else p.full = true; // every word is there: always shown
       } else {
         const p = posts.get(row.post_id);
         if (why.t != null && !p.why.some((w) => w.t != null) && p.why.length < 3) p.why.push(why);
@@ -87,10 +88,11 @@ export async function onRequestGet({ request, env }) {
     });
   }
 
-  // Long tails of weak matches help nobody: keep what's at least a fifth as good as the best
+  // Posts with every word always show; long tails of weaker matches don't help: those need at
+  // least a fifth of the best score
   const ranked = [...posts.values()].sort((a, b) => b.score - a.score);
   const floor = (ranked[0]?.score || 0) * 0.2;
-  const results = ranked.filter((p) => p.score >= floor).slice(0, 120).map((p) => ({
+  const results = ranked.filter((p) => p.full || p.score >= floor).slice(0, 300).map((p) => ({
     id: p.id,
     why: p.why.slice(0, 3),
     ...(debug ? { score: +p.score.toFixed(4), from: p.from, meaning: p.meaning, mz: p.mz && +p.mz.toFixed(2),
