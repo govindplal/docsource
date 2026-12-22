@@ -22,3 +22,8 @@ binding = "AI"
 binding = "DB"
 database_name = "docsource"
 database_id = "eed826bd-1c1f-48f9-b85a-555144a19813"
+
+# Search: meaning and pictures in Vectorize (256 numbers per vector, cosine), filled by the sync
+[[vectorize]]
+binding = "VECTORS"
+index_name = "docsource-search"
