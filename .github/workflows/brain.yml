@@ -80,7 +80,9 @@ jobs:
         run: python cloud/publish.py
       - name: Try it
         if: inputs.test
-        run: modal run cloud/brain.py --test
+        run: |
+          modal run cloud/brain.py --test
+          python -c "import modal; print('rules job:', modal.Function.from_name('docsource-brain', 'rules').remote())"
       - name: Diagnose
         if: inputs.debug
         run: |
