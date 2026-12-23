@@ -1,0 +1,90 @@
+# How docsource works
+
+The technical side. To use docsource or set it up, the [README](../README.md) is all you need
+
+```
+ X, Instagram ──── extension, Add, export ─┐
+ Web pages ─────── extension, phone share ─┤     ┌────────── GitHub Actions: sync ──────────┐
+ Notion ────────── read by the sync ───────┼──▶  │ inbox in R2 → fetch → AI → search index  │
+ Google Drive ──── script in your account ─┤     └────────────────────┬─────────────────────┘
+ Files, notes ──── Add, AI agents ─────────┘                          ▼
+                                 Cloudflare Pages site (password)  ◀── R2, D1, Vectorize
+                                 and /mcp for AI agents
+```
+
+| Part | Where | What it does |
+|---|---|---|
+| The site | `site/`, `functions/`, `lib/` | Plain HTML, CSS and JS, with Cloudflare Pages Functions for the password, the API and the media |
+| The sync | `pipeline/`, `.github/workflows/sync.yml` | Runs hourly, and right after you save something. Fetches, reads, sorts and indexes |
+| Storage | R2 bucket `docsource` | Media, documents, the library file and your choices. Private: nothing personal is in this repo |
+| Search | D1 and Vectorize | Words and meaning |
+| Bigger AI jobs | `cloud/`, on Modal | Planning, rules, and clearing a large backlog |
+| The extension | `extension/` | Sends saves from your own signed-in Chrome |
+
+## Fetching
+
+X posts come through the public FxTwitter API, Instagram posts through yt-dlp's Instagram client, both logged out, so only public posts can be fetched. Four posts at a time, for up to five and a half hours a run; Instagram requests go one at a time, a few seconds apart. A post that can't be fetched after 5 tries stays as a note with its link
+
+## The AI
+
+Whisper for speech and Gemma 4 for words and pictures, on Cloudflare Workers AI through the site's own binding (`functions/api/sort-ai.js`), within the free 10,000 neurons a day. It reads the caption first, and only looks at the pictures and listens to the video when the caption isn't enough. Categories and the question it's asked are in `pipeline/sorting.py`
+
+For a large backlog there are two faster ways:
+
+- **Your laptop:** the site's "Sort on this computer" page uses Gemini Nano, built into Chrome, and Whisper. It needs Chrome 148+, 22 GB of free disk, and a GPU with more than 4 GB of memory or 16 GB of RAM
+- **A Modal GPU:** Actions → **AI backlog (Modal)** → Run workflow. It skips what's sorted already
+
+## Web pages
+
+`pipeline/web.py`. The extension sends the page as you see it; from a phone only the address arrives and the sync opens the page, with Chrome when it needs its scripts. trafilatura takes the text out from between the menus and ads. The AI then says whether it's an article or a site, writes the note and lists what's inside. The text is kept either way, so the choice can be switched on the site. `/share` (`functions/share.js`) is what a phone's share menu opens
+
+## Documents
+
+- **Notion** (`pipeline/notion.py`): each sync lists every page the token can see, and reads new and edited ones. Nothing is written to Notion
+- **Google Drive** ([`tools/drive-sync.gs`](../tools/drive-sync.gs)): runs in your own Google account, so no Google key is stored here. [`drive-sync.appsscript.json`](../tools/drive-sync.appsscript.json) keeps it to reading
+- `pipeline/extract.py` reads PDF, Word, PowerPoint, Excel, EPUB, HTML, CSV, Markdown and text. Scanned PDFs have no text in them, and pictures inside documents aren't read
+
+## AI agents (MCP)
+
+`functions/mcp.js`, at `/mcp`. It speaks the 2026-07-28 protocol and the earlier ones. Sign-in is OAuth with PKCE (`lib/oauth.js`); tokens are stored only as hashes (`lib/agents.js`)
+
+- **Reading:** `search`, `get`, `recent`, `lists`, `overview`, `picture`
+- **Changing:** `save_note`, `update_note`, `tag`, `add_to_list`, `move_to_bin`, `restore`, `save_link`
+
+Agents read from D1, where the sync keeps a short card for each thing: the whole library file is too big to open on every call
+
+## Your changes, and rules
+
+Everything done to a post, by you, a rule or an agent, goes through `lib/actions.js`, one change at a time, and is logged in `data/activity.json`
+
+Planning ("Tell the AI") and rules use Gemma 4 on a Modal GPU (`cloud/brain.py`). It starts when it's needed and stops 5 minutes after its last job. Each sync ends by starting the rules job (`pipeline/rules.py`); older posts get a new rule at the first sync after you've been away. Actions → **AI for planning and rules (Modal)** deploys it, by itself whenever that code changes. If Modal can't be reached, Workers AI plans instead
+
+## Search
+
+One box searches three ways at once and merges them into one ranking:
+
+- **Words**, for every post (hidden ones too): the caption, the AI's notes, text on screen and what's said, in a full-text index in D1 (`schema/search.sql`). A result shows the matching words and, for speech, the second it's said at; opening it starts the video there
+- **Meaning**, for posts in the library: one EmbeddingGemma 2 vector per post in Vectorize (namespace `about`)
+- **Looks**, for library posts shown as media: a vector per picture and about 8 frames per video, picked at scene changes (namespace `looks`). Text and pictures share one space, so words can find a picture or a moment in a video
+
+Posts the AI turned into text get only the meaning vector. Each hourly sync updates the index for what changed (`pipeline/search.py`), through the site's `/api/search-sync`, so the sync needs no Cloudflare token. Full-size vectors stay in R2 (`search/vectors/`), so the index can change size without embedding everything again.
+
+What's said comes with times from Whisper; for a big backlog run **AI backlog (Modal)** with job `transcribe`. To tune the ranking, run the sync workflow with `eval` set to a few queries: the results go to the site (`/media/_eval/latest.json`), not the public log
+
+## Running it locally
+
+```sh
+pip install -r requirements.txt      # plus ffmpeg on your PATH
+export LOCAL_STORE=./store           # a folder instead of R2
+python -m pipeline add links.txt     # or paste links as arguments
+python -m pipeline sync              # without the AI or search
+node tools/devfunc.mjs ./store       # the site, on http://localhost:8790 (Node 22+)
+```
+
+Tests: `python -m unittest discover -s tests`, and `node tests/js/test_mcp.mjs` and the others next to it. Settings can go in a `.env` file (see `pipeline/config.py`)
+
+## Limits worth knowing
+
+- GitHub pauses scheduled workflows in public repos after 60 days without commits. Re-enable it in the Actions tab
+- Instagram sometimes refuses logged-out requests from GitHub's machines. Those posts wait for the next run
+- Vectorize's free plan holds about 19,500 vectors at 256 numbers each. Documents get up to 40 each while there's room
