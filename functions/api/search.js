@@ -8,11 +8,12 @@
 const EMBED_MODEL = "@cf/google/embeddinggemma-2";
 const RERANK_MODEL = "@cf/baai/bge-reranker-base";
 // The reranker reads the query next to each of the top results and scores how well they fit;
-// results it finds unrelated drop out, unless every searched word is in them or two of the three
-// lists (words, meaning, looks) found them. It reads only text, so it misjudges picture matches
-// (a desk setup scored 0.01 for "laptop on a desk"); two lists agreeing outweighs it
+// results it finds unrelated drop out, unless every searched word is in them, or some of the words
+// are and the meaning or looks search found them too. It reads only text, so it misjudges picture
+// matches (a desk setup scored 0.01 for "laptop on a desk"); a word match backed by a vector match
+// outweighs it. Meaning and looks agreeing without any word isn't enough: both are noisy
 const RERANK = { top: 30, drop: 0.02, timeoutMs: 2500 };
-const agreed = (p) => Object.keys(p.from || {}).length >= 2;
+const agreed = (p) => !!p.from?.words && !!(p.from.meaning || p.from.looks);
 const INDEX_DIMS = 256;
 const RRF_K = 8; // reciprocal-rank fusion: a smaller K favours each list's top results
 const WEIGHT = { words: 1.0, meaning: 0.7, looks: 0.6 };
@@ -128,7 +129,7 @@ const plain = (s) => String(s || "").replace(/[\u0001\u0002]/g, "");
 const sigmoid = (x) => 1 / (1 + Math.exp(-x));
 
 // The top posts in a new order: the reranker's, blended with how they were found (so a post with
-// every searched word doesn't sink on one model's say), minus the ones it finds unrelated that only one list found
+// every searched word doesn't sink on one model's say), minus the ones it finds unrelated that nothing else backs up
 async function rerank(env, q, top, timing = {}, started = Date.now()) {
   if (!env.AI || top.length < 2) return null;
   const ids = top.map((p) => p.id);
