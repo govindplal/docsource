@@ -1,0 +1,1487 @@
+[
+ {
+  "id": "x:1363929492138254340",
+  "platform": "x",
+  "url": "https://x.com/NASAPersevere/status/1363929492138254340",
+  "author": {
+   "handle": "NASAPersevere",
+   "name": "ARCHIVED - NASA's Perseverance Mars Rover",
+   "avatar": "https://pbs.twimg.com/profile_images/1379527227436531712/QasZP9s-_200x200.jpg"
+  },
+  "created_at": 1614021106,
+  "text": "Your front-row seat to my Mars landing is here. Watch how we did it.\n\n#CountdownToMars",
+  "lang": "en",
+  "article": null,
+  "quote": null,
+  "link": null,
+  "card": "player",
+  "media": [
+   {
+    "type": "video",
+    "gif": false,
+    "width": 1280,
+    "height": 720,
+    "duration": 205.03,
+    "has_audio": true,
+    "key": "media/x/1363929492138254340/0.mp4",
+    "poster": "media/x/1363929492138254340/0.poster.jpg",
+    "thumb": "media/x/1363929492138254340/0.thumb.jpg"
+   }
+  ],
+  "saved_at": 1798047629,
+  "status": "ok",
+  "fetched_at": 1798047630,
+  "ai": {
+   "display": "media",
+   "category": "Other useful",
+   "useful": true,
+   "reason": "The visual sequence of the landing maneuvers is the core of the content.",
+   "title": "Perseverance Mars landing sequence",
+   "summary": "A detailed video sequence showing the descent and landing of the Perseverance rover on Mars, including parachute deployment, heat shield separation, and the Sky Crane maneuver.",
+   "content": "The video shows the descent of the Perseverance rover through several critical stages: parachute deployment and deceleration, heat shield separation to reveal the Martian surface, terrain-relative navigation, and the final Sky Crane maneuver that lowers the rover to the surface. The footage includes both high-speed and real-time views of the spacecraft and the Martian landscape.",
+   "transcript": "We are starting the straighten-up and fly-right maneuver where the spacecraft will jettison the entry balance masses in preparation for parachute deploy and to roll over to give the radar a better look at the ground. Applicant indicates chute deployed. The navigation has confirmed that the parachute has deployed, and we are seeing significant deceleration in the velocity. Our current velocity is 440 meters per second at an altitude of about 12 kilometers from the surface of Mars. Heat shield set. Perseverance has now slowed to subsonic speeds, and the heat shield has been separated. This allows both the radar and the cameras to get their first look at the surface. Current velocity is 145 meters per second at an altitude of about 9.5 kilometers above the surface. Nav filter converge. Velocity solution, 3.3 meters per second. Altitude, 7.4 kilometers. Now has radar lock on the ground. Current velocity is about 100 meters per second. Perseverance, 6.6 kilometers above the surface. Perseverance is continuing to descend on the parachute. We are coming upon the initialization of terrain relative navigation and, subsequently, the priming of the landing engines. Our current velocity is about 90 meters per second at an altitude of 4.2 kilometers. LVF valid. We have confirmation that the lander vision system has produced a valid solution and part of terrain relative navigation. Priming. PBA is nominal. We have priming of the landing engines. Back shell set. Current velocity is 83 meters per second at about 2.6 kilometers from the surface of Mars. We have confirmation that the back shell has separated. We are currently performing the divert maneuver. Current velocity is about 75 meters per second at an altitude of about a kilometer off the surface of Mars. We have completed our terrain relative navigation, current speed is about 30 meters per second at an altitude of about 300 meters off the surface of Mars. We have started our constant velocity accordion, which means we are conducting the Sky Crane, about to conduct the Sky Crane maneuver. Sky Crane maneuver has started about 20 meters off the surface. We're getting signals from MRO. Tango Delta. Tatum confirmed. Perseverance is safely on the surface of Mars, ready to begin seeking the sands of past life.",
+   "on_screen_text": "30% speed, real time",
+   "place": "Mars",
+   "links": [
+    "@NASAPersevere"
+   ],
+   "tags": [
+    "mars",
+    "nasa",
+    "space exploration",
+    "perseverance",
+    "landing"
+   ],
+   "kind": "other",
+   "model": "gemma-4-26b-a4b-it + whisper-large-v3-turbo",
+   "sorted_on": "sync",
+   "step": "media",
+   "prompt": "sort-2"
+  },
+  "needs_ai": false
+ },
+ {
+  "id": "x:1631778751104122881",
+  "platform": "x",
+  "url": "https://x.com/Space_Station/status/1631778751104122881",
+  "author": {
+   "handle": "Space_Station",
+   "name": "International Space Station",
+   "avatar": "https://pbs.twimg.com/profile_images/1949871812176732160/ZesOirrR_200x200.jpg"
+  },
+  "created_at": 1677881345,
+  "text": "“There is no part of the planet that isn’t absolutely beautiful...” @NASA_Astronauts @astro_josh on seeing the incredible views of the aurora with Exp 68 crewmates @AstroDuke and @Astro_Wakata.",
+  "lang": "en",
+  "article": null,
+  "quote": null,
+  "link": null,
+  "card": "player",
+  "media": [
+   {
+    "type": "video",
+    "gif": false,
+    "width": 1280,
+    "height": 720,
+    "duration": 21.67,
+    "has_audio": true,
+    "key": "media/x/1631778751104122881/0.mp4",
+    "poster": "media/x/1631778751104122881/0.poster.jpg",
+    "thumb": "media/x/1631778751104122881/0.thumb.jpg"
+   }
+  ],
+  "saved_at": 1798040629,
+  "status": "ok",
+  "fetched_at": 1798047656,
+  "ai": {
+   "display": "media",
+   "category": "Just for fun",
+   "useful": false,
+   "reason": "The post is a visual experience of the aurora from space",
+   "title": "Aurora views from the International Space Station",
+   "summary": "Astronaut Josh Cassada shares the incredible experience of seeing the aurora from space with his crewmates.",
+   "content": "A video showing the breathtaking views of the aurora borealis/australis as seen from the International Space Station by astronauts @astro_josh, @AstroDuke, and @Astro_Wakata.",
+   "transcript": "",
+   "on_screen_text": "",
+   "place": "",
+   "links": [
+    "@Space_Station",
+    "@NASA_Astronauts",
+    "@astro_josh",
+    "@AstroDuke",
+    "@Astro_Wakata"
+   ],
+   "tags": [
+    "space",
+    "aurora",
+    "nasa",
+    "astronomy"
+   ],
+   "kind": "other",
+   "model": "gemma-4-26b-a4b-it",
+   "sorted_on": "sync",
+   "step": "caption",
+   "prompt": "sort-2"
+  },
+  "needs_ai": false
+ },
+ {
+  "id": "x:1560058064908214273",
+  "platform": "x",
+  "url": "https://x.com/Astro_FarmerBob/status/1560058064908214273",
+  "author": {
+   "handle": "Astro_FarmerBob",
+   "name": "Bob “Farmer” Hines",
+   "avatar": "https://pbs.twimg.com/profile_images/1436767430261366785/0slQxsQ5_200x200.jpg"
+  },
+  "created_at": 1660781801,
+  "text": "Absolutely SPECTACULAR aurora today!!!  Thankful for the recent solar activity resulting in these wonderful sights!",
+  "lang": "en",
+  "article": null,
+  "quote": null,
+  "link": null,
+  "card": "summary_large_image",
+  "media": [
+   {
+    "type": "image",
+    "width": 4096,
+    "height": 2731,
+    "key": "media/x/1560058064908214273/0.jpg",
+    "thumb": "media/x/1560058064908214273/0.thumb.jpg"
+   },
+   {
+    "type": "image",
+    "width": 4096,
+    "height": 2731,
+    "key": "media/x/1560058064908214273/1.jpg",
+    "thumb": "media/x/1560058064908214273/1.thumb.jpg"
+   },
+   {
+    "type": "image",
+    "width": 4096,
+    "height": 2731,
+    "key": "media/x/1560058064908214273/2.jpg",
+    "thumb": "media/x/1560058064908214273/2.thumb.jpg"
+   },
+   {
+    "type": "image",
+    "width": 4096,
+    "height": 2731,
+    "key": "media/x/1560058064908214273/3.jpg",
+    "thumb": "media/x/1560058064908214273/3.thumb.jpg"
+   }
+  ],
+  "saved_at": 1798033629,
+  "status": "ok",
+  "fetched_at": 1798047663,
+  "ai": {
+   "display": "media",
+   "category": "Just for fun",
+   "useful": false,
+   "reason": "The value of the post is purely the visual beauty of the aurora borealis/australis.",
+   "title": "Spectacular aurora views from space",
+   "summary": "A series of breathtaking photographs taken from orbit showing vibrant green and red auroras dancing over the Earth's atmosphere and clouds.",
+   "content": "The images show stunning views of the aurora from space, featuring bright green curtains of light near the horizon and a reddish glow higher in the atmosphere. Below the aurora, Earth's clouds and city lights are visible under the darkness of space.",
+   "transcript": "",
+   "on_screen_text": "",
+   "place": "",
+   "links": [],
+   "tags": [
+    "aurora",
+    "space",
+    "nature",
+    "photography"
+   ],
+   "kind": "other",
+   "model": "gemma-4-26b-a4b-it",
+   "sorted_on": "sync",
+   "step": "media",
+   "prompt": "sort-2"
+  },
+  "needs_ai": false
+ },
+ {
+  "id": "x:1397934111696822273",
+  "platform": "x",
+  "url": "https://x.com/NatlParkService/status/1397934111696822273",
+  "author": {
+   "handle": "NatlParkService",
+   "name": "National Park Service",
+   "avatar": "https://pbs.twimg.com/profile_images/1487073875229917184/B6lRrumY_200x200.jpg"
+  },
+  "created_at": 1622128439,
+  "text": "Summer is here and a little trip planning can ensure that your only surprises when visiting a park are happy ones. To help everyone have a great experience, @NatlParkService rangers have shared their top 10 insider tips so you can #PlanLikeAParkRanger!\n\nAre you ready?",
+  "lang": "en",
+  "article": null,
+  "quote": null,
+  "link": null,
+  "card": "summary_large_image",
+  "media": [
+   {
+    "type": "image",
+    "width": 1340,
+    "height": 902,
+    "key": "media/x/1397934111696822273/0.jpg",
+    "thumb": "media/x/1397934111696822273/0.thumb.jpg"
+   }
+  ],
+  "saved_at": 1798026629,
+  "status": "ok",
+  "fetched_at": 1798047676,
+  "ai": {
+   "display": "media",
+   "category": "Places to visit",
+   "useful": true,
+   "reason": "The post is a teaser for a series of tips, and the visual of a family in a forest sets the travel mood.",
+   "title": "National Park Service top 10 insider tips",
+   "summary": "The National Park Service shares expert advice from rangers to help visitors plan successful trips to national parks.",
+   "content": "A family of four is walking along a sunlit dirt path through a lush forest filled with massive redwood trees and ferns.",
+   "transcript": "",
+   "on_screen_text": "",
+   "place": "",
+   "links": [
+    "@NatlParkService"
+   ],
+   "tags": [
+    "travel",
+    "national parks",
+    "planning",
+    "outdoors"
+   ],
+   "kind": "travel",
+   "model": "gemma-4-26b-a4b-it",
+   "sorted_on": "sync",
+   "step": "media",
+   "prompt": "sort-2"
+  },
+  "needs_ai": false
+ },
+ {
+  "id": "x:1397934126418874368",
+  "platform": "x",
+  "url": "https://x.com/NatlParkService/status/1397934126418874368",
+  "author": {
+   "handle": "NatlParkService",
+   "name": "National Park Service",
+   "avatar": "https://pbs.twimg.com/profile_images/1487073875229917184/B6lRrumY_200x200.jpg"
+  },
+  "created_at": 1622128442,
+  "text": "8: Don’t pet the fluffy cows\n\nBison can weigh up to 2,000 lbs and run up to 35 mph. Can you? We can’t run that fast. Keep your distance from wild animals, never feed the wildlife, and when taking pictures, use your zoom and give them room. \n\nhttps://www.nps.gov/subjects/watchingwildlife",
+  "lang": "en",
+  "article": null,
+  "quote": null,
+  "link": null,
+  "card": "player",
+  "media": [
+   {
+    "type": "video",
+    "gif": true,
+    "width": 480,
+    "height": 270,
+    "duration": 4.0,
+    "has_audio": false,
+    "key": "media/x/1397934126418874368/0.mp4",
+    "poster": "media/x/1397934126418874368/0.poster.jpg",
+    "thumb": "media/x/1397934126418874368/0.thumb.jpg"
+   }
+  ],
+  "saved_at": 1798019629,
+  "status": "ok",
+  "fetched_at": 1798047688,
+  "ai": {
+   "display": "content",
+   "category": "Places to visit",
+   "useful": true,
+   "reason": "The post provides specific safety rules and facts that are useful for travelers.",
+   "title": "Safety tips for watching wild bison",
+   "summary": "A reminder to keep your distance from bison due to their massive weight and high running speeds.",
+   "content": "- Bison can weigh up to 2,000 lbs\n- Bison can run up to 35 mph\n- Keep your distance from wild animals\n- Never feed the wildlife\n- Use zoom when taking pictures to give animals room",
+   "transcript": "",
+   "on_screen_text": "",
+   "place": "",
+   "links": [
+    "https://www.nps.gov/subjects/watchingwildlife",
+    "@NatlParkService"
+   ],
+   "tags": [
+    "wildlife safety",
+    "national parks",
+    "bison",
+    "travel tips"
+   ],
+   "kind": "travel",
+   "model": "gemma-4-26b-a4b-it",
+   "sorted_on": "sync",
+   "step": "media",
+   "prompt": "sort-2"
+  },
+  "needs_ai": false
+ },
+ {
+  "id": "x:1397934153774112771",
+  "platform": "x",
+  "url": "https://x.com/NatlParkService/status/1397934153774112771",
+  "author": {
+   "handle": "NatlParkService",
+   "name": "National Park Service",
+   "avatar": "https://pbs.twimg.com/profile_images/1487073875229917184/B6lRrumY_200x200.jpg"
+  },
+  "created_at": 1622128449,
+  "text": "3: Travel off the beaten path\n\nThere are more than 400 parks across the country. We love exploring the lesser-known ones. They can be a great option for travelers looking for all the beauty of nature, rich history, and fewer crowds and lines.\n\nhttps://www.nps.gov/findapark",
+  "lang": "en",
+  "article": null,
+  "quote": null,
+  "link": null,
+  "card": "summary_large_image",
+  "media": [
+   {
+    "type": "image",
+    "width": 960,
+    "height": 640,
+    "key": "media/x/1397934153774112771/0.jpg",
+    "thumb": "media/x/1397934153774112771/0.thumb.jpg"
+   }
+  ],
+  "saved_at": 1798012629,
+  "status": "ok",
+  "fetched_at": 1798047701,
+  "ai": {
+   "display": "media",
+   "category": "Places to visit",
+   "useful": true,
+   "reason": "The post is a scenic landscape photo meant to inspire travel.",
+   "title": "Exploring lesser-known National Parks",
+   "summary": "The National Park Service suggests traveling to less crowded parks to experience nature and history without the long lines.",
+   "content": "A wide landscape shot of rugged, desert-like rock formations and hills under a vibrant sunset sky with pink and orange clouds.",
+   "transcript": "",
+   "on_screen_text": "",
+   "place": "",
+   "links": [
+    "https://www.nps.gov/findapark",
+    "@NatlParkService"
+   ],
+   "tags": [
+    "national parks",
+    "travel tips",
+    "nature",
+    "usa"
+   ],
+   "kind": "travel",
+   "model": "gemma-4-26b-a4b-it",
+   "sorted_on": "sync",
+   "step": "media",
+   "prompt": "sort-2"
+  },
+  "needs_ai": false
+ },
+ {
+  "id": "x:1397934131787407360",
+  "platform": "x",
+  "url": "https://x.com/NatlParkService/status/1397934131787407360",
+  "author": {
+   "handle": "NatlParkService",
+   "name": "National Park Service",
+   "avatar": "https://pbs.twimg.com/profile_images/1487073875229917184/B6lRrumY_200x200.jpg"
+  },
+  "created_at": 1622128444,
+  "text": "7: Keep safety in the picture\n\nWe love to take photos. (Have you seen our Instagram?) But we like surviving the process, too—so we’re careful to take them where it is safe. \n\nhttps://www.nps.gov/articles/safepicture.htm",
+  "lang": "en",
+  "article": null,
+  "quote": null,
+  "link": null,
+  "card": "summary_large_image",
+  "media": [
+   {
+    "type": "image",
+    "width": 4096,
+    "height": 2730,
+    "key": "media/x/1397934131787407360/0.jpg",
+    "thumb": "media/x/1397934131787407360/0.thumb.jpg"
+   }
+  ],
+  "saved_at": 1798005629,
+  "status": "ok",
+  "fetched_at": 1798047716,
+  "ai": {
+   "display": "content",
+   "category": "Learning and productivity",
+   "useful": true,
+   "reason": "The core value is the safety advice and the link to the full guide",
+   "title": "National Park Service safety tips for photography",
+   "summary": "Advice from the National Park Service on how to take photos safely while visiting parks.",
+   "content": "Tips for taking safe photos in national parks:\n- Prioritize survival and safety over the perfect shot\n- Be mindful of your surroundings while photographing\n- Full guide: https://www.nps.gov/articles/safepicture.htm",
+   "transcript": "",
+   "on_screen_text": "",
+   "place": "",
+   "links": [
+    "https://www.nps.gov/articles/safepicture.htm",
+    "@NatlParkService"
+   ],
+   "tags": [
+    "safety",
+    "photography",
+    "national parks",
+    "travel tips"
+   ],
+   "kind": "tips",
+   "model": "gemma-4-26b-a4b-it",
+   "sorted_on": "sync",
+   "step": "caption",
+   "prompt": "sort-2"
+  },
+  "needs_ai": false
+ },
+ {
+  "id": "x:1397934119263346693",
+  "platform": "x",
+  "url": "https://x.com/NatlParkService/status/1397934119263346693",
+  "author": {
+   "handle": "NatlParkService",
+   "name": "National Park Service",
+   "avatar": "https://pbs.twimg.com/profile_images/1487073875229917184/B6lRrumY_200x200.jpg"
+  },
+  "created_at": 1622128441,
+  "text": "9: Leave only footprints\n\nWe know that each of us—rangers, volunteers, visitors, everyone—plays a vital role in protecting YOUR national parks. Whether it’s carrying out what we brought in, or staying on the trail, we’re careful to respect these incredible places.",
+  "lang": "en",
+  "article": null,
+  "quote": null,
+  "link": null,
+  "card": "summary_large_image",
+  "media": [
+   {
+    "type": "image",
+    "width": 960,
+    "height": 639,
+    "key": "media/x/1397934119263346693/0.jpg",
+    "thumb": "media/x/1397934119263346693/0.thumb.jpg"
+   }
+  ],
+  "saved_at": 1797998629,
+  "status": "ok",
+  "fetched_at": 1798047720,
+  "ai": {
+   "display": "media",
+   "category": "Other useful",
+   "useful": true,
+   "reason": "The post is a visual reminder about nature conservation and likely features a scenic park image",
+   "title": "National Park Service Leave No Trace principles",
+   "summary": "A reminder from the National Park Service about the importance of protecting national parks by leaving no trace.",
+   "content": "A scenic view of a national park emphasizing the importance of protecting natural spaces by staying on trails and carrying out all trash.",
+   "transcript": "",
+   "on_screen_text": "",
+   "place": "",
+   "links": [
+    "@NatlParkService"
+   ],
+   "tags": [
+    "nature",
+    "conservation",
+    "national parks",
+    "environment"
+   ],
+   "kind": "other",
+   "model": "gemma-4-26b-a4b-it",
+   "sorted_on": "sync",
+   "step": "caption",
+   "prompt": "sort-2"
+  },
+  "needs_ai": false
+ },
+ {
+  "id": "x:1397934157548994567",
+  "platform": "x",
+  "url": "https://x.com/NatlParkService/status/1397934157548994567",
+  "author": {
+   "handle": "NatlParkService",
+   "name": "National Park Service",
+   "avatar": "https://pbs.twimg.com/profile_images/1487073875229917184/B6lRrumY_200x200.jpg"
+  },
+  "created_at": 1622128450,
+  "text": "2: Pack Your Patience\n\nAllow extra time to get from one place to another and enjoy the experience. This season, parks are already bustling. Like lots of places, we may not yet be able to offer the past level of service as we emerge from the ongoing pandemic.",
+  "lang": "en",
+  "article": null,
+  "quote": null,
+  "link": null,
+  "card": "summary_large_image",
+  "media": [
+   {
+    "type": "image",
+    "width": 2012,
+    "height": 1342,
+    "key": "media/x/1397934157548994567/0.jpg",
+    "thumb": "media/x/1397934157548994567/0.thumb.jpg"
+   }
+  ],
+  "saved_at": 1797991629,
+  "status": "ok",
+  "fetched_at": 1798047727,
+  "ai": {
+   "display": "media",
+   "category": "Places to visit",
+   "useful": true,
+   "reason": "The image shows a scenic mountain landscape which is the primary visual appeal of the post.",
+   "title": "National Park Service travel tip: pack your patience",
+   "summary": "The National Park Service advises visitors to allow extra time for travel between locations due to high seasonal crowds and potential service limitations.",
+   "content": "A photo of a small brown service booth with an 'OPEN' sign in the foreground, set against a backdrop of snow-capped mountains under a blue sky. A silver vehicle is partially visible on the right side of the frame.",
+   "transcript": "",
+   "on_screen_text": "OPEN",
+   "place": "",
+   "links": [
+    "@NatlParkService"
+   ],
+   "tags": [
+    "travel tips",
+    "national parks",
+    "tourism"
+   ],
+   "kind": "travel",
+   "model": "gemma-4-26b-a4b-it",
+   "sorted_on": "sync",
+   "step": "media",
+   "prompt": "sort-2"
+  },
+  "needs_ai": false
+ },
+ {
+  "id": "x:1397934160740864003",
+  "platform": "x",
+  "url": "https://x.com/NatlParkService/status/1397934160740864003",
+  "author": {
+   "handle": "NatlParkService",
+   "name": "National Park Service",
+   "avatar": "https://pbs.twimg.com/profile_images/1487073875229917184/B6lRrumY_200x200.jpg"
+  },
+  "created_at": 1622128450,
+  "text": "1: Have a plan...and a backup plan\n\nFor us, a park visit begins at home with a trip to http://NPS.gov. Park websites have ideas about where to go and what to do, and most important, what we need to include in our planning. Flexibility and a backup plan are key, too.",
+  "lang": "en",
+  "article": null,
+  "quote": null,
+  "link": null,
+  "card": "summary_large_image",
+  "media": [
+   {
+    "type": "image",
+    "width": 838,
+    "height": 632,
+    "key": "media/x/1397934160740864003/0.jpg",
+    "thumb": "media/x/1397934160740864003/0.thumb.jpg"
+   }
+  ],
+  "saved_at": 1797984629,
+  "status": "ok",
+  "fetched_at": 1798047739,
+  "ai": {
+   "display": "media",
+   "category": "Places to visit",
+   "useful": true,
+   "reason": "The image shows the specific location being promoted.",
+   "title": "Planning your visit to Fort Larned National Historic Site",
+   "summary": "The National Park Service recommends using NPS.gov to plan park visits and emphasizes the importance of having backup plans.",
+   "content": "A photo of a computer monitor displaying the website for Fort Larned National Historic Site, which is described as the 'Home to the Guardians of the Santa Fe Trail'. The screen shows a landscape photo of the park with people standing in a field.",
+   "transcript": "",
+   "on_screen_text": "Home to the Guardians of the Santa Fe Trail. Discover a complete and authentic army post for 1860s life. Welcome to Fort Larned National Historic Site",
+   "place": "Fort Larned National Historic Site",
+   "links": [
+    "http://NPS.gov"
+   ],
+   "tags": [
+    "national parks",
+    "travel planning",
+    "history"
+   ],
+   "kind": "travel",
+   "model": "gemma-4-26b-a4b-it",
+   "sorted_on": "sync",
+   "step": "media",
+   "prompt": "sort-2"
+  },
+  "needs_ai": false
+ },
+ {
+  "id": "x:1630653490279096323",
+  "platform": "x",
+  "url": "https://x.com/NatlParkService/status/1630653490279096323",
+  "author": {
+   "handle": "NatlParkService",
+   "name": "National Park Service",
+   "avatar": "https://pbs.twimg.com/profile_images/1487073875229917184/B6lRrumY_200x200.jpg"
+  },
+  "created_at": 1677613062,
+  "text": "If not friend, why friend shaped? \n\nWhat about your other friend? Seeing a bear in the wild is a special treat for any visitor to a national park. While it is an exciting moment, it is important to remember that bears in national parks are wild and can be dangerous.",
+  "lang": "en",
+  "article": null,
+  "quote": null,
+  "link": null,
+  "card": "tweet",
+  "media": [],
+  "saved_at": 1797977629,
+  "status": "ok",
+  "fetched_at": 1798047751,
+  "ai": {
+   "title": "Safety reminder about seeing bears in national parks",
+   "summary": "A reminder that while seeing bears in national parks is exciting, they are wild animals and can be dangerous.",
+   "category": "Other useful",
+   "useful": true,
+   "place": "",
+   "links": [
+    "@NatlParkService"
+   ],
+   "tags": [
+    "national parks",
+    "wildlife safety",
+    "nature"
+   ],
+   "kind": "other",
+   "model": "gemma-4-26b-a4b-it",
+   "prompt": "sort-2"
+  },
+  "needs_ai": false
+ },
+ {
+  "id": "x:1970856953640530375",
+  "platform": "x",
+  "url": "https://x.com/NASA/status/1970856953640530375",
+  "author": {
+   "handle": "NASA",
+   "name": "NASA",
+   "avatar": "https://pbs.twimg.com/profile_images/1321163587679784960/0ZxKlEKB_200x200.jpg"
+  },
+  "created_at": 1758723889,
+  "text": "Integrity.\n\nThat's what the Artemis II astronauts have decided to name their Orion spacecraft, which will take them from @NASAKennedy on their journey around the Moon and return them safely back to Earth.",
+  "lang": "en",
+  "article": null,
+  "quote": null,
+  "link": null,
+  "card": "player",
+  "media": [
+   {
+    "type": "video",
+    "gif": false,
+    "width": 1280,
+    "height": 720,
+    "duration": 76.93,
+    "has_audio": true,
+    "key": "media/x/1970856953640530375/0.mp4",
+    "poster": "media/x/1970856953640530375/0.poster.jpg",
+    "thumb": "media/x/1970856953640530375/0.thumb.jpg"
+   }
+  ],
+  "saved_at": 1797970629,
+  "status": "ok",
+  "fetched_at": 1798047757,
+  "ai": {
+   "display": "media",
+   "category": "Other useful",
+   "useful": true,
+   "reason": "The post is a news announcement accompanied by a video of the spacecraft",
+   "title": "Artemis II Orion spacecraft named Integrity",
+   "summary": "The astronauts for the Artemis II mission have chosen the name 'Integrity' for their Orion spacecraft.",
+   "content": "A video showing the Orion spacecraft, which will carry the Artemis II astronauts on a journey around the Moon and back to Earth, launched from NASA Kennedy Space Center.",
+   "transcript": "",
+   "on_screen_text": "",
+   "place": "NASA Kennedy Space Center",
+   "links": [
+    "@NASA",
+    "@NASAKennedy"
+   ],
+   "tags": [
+    "nasa",
+    "space",
+    "artemis",
+    "moon",
+    "exploration"
+   ],
+   "kind": "news",
+   "model": "gemma-4-26b-a4b-it",
+   "sorted_on": "sync",
+   "step": "caption",
+   "prompt": "sort-2"
+  },
+  "needs_ai": false
+ },
+ {
+  "id": "x:2041030763387166863",
+  "platform": "x",
+  "url": "https://x.com/NASA/status/2041030763387166863",
+  "author": {
+   "handle": "NASA",
+   "name": "NASA",
+   "avatar": "https://pbs.twimg.com/profile_images/1321163587679784960/0ZxKlEKB_200x200.jpg"
+  },
+  "created_at": 1775454629,
+  "text": "“On the Moon is a photo of my family. I pray it reminds you that we and America and all of the world are cheering you on.”\n\nApollo 16 astronaut Charlie Duke recorded a message for the Artemis II crew. Fitting that they hear his words as they close in on their lunar destination.",
+  "lang": "en",
+  "article": null,
+  "quote": null,
+  "link": null,
+  "card": "player",
+  "media": [
+   {
+    "type": "video",
+    "gif": false,
+    "width": 1280,
+    "height": 720,
+    "duration": 81.64,
+    "has_audio": true,
+    "key": "media/x/2041030763387166863/0.mp4",
+    "poster": "media/x/2041030763387166863/0.poster.jpg",
+    "thumb": "media/x/2041030763387166863/0.thumb.jpg"
+   }
+  ],
+  "saved_at": 1797963629,
+  "status": "ok",
+  "fetched_at": 1798047767,
+  "ai": {
+   "display": "media",
+   "category": "Other useful",
+   "useful": true,
+   "reason": "The post is centered around a specific video message and a historical photo mentioned in the text",
+   "title": "Apollo 16 astronaut message to Artemis II crew",
+   "summary": "Astronaut Charlie Duke recorded a heartfelt message for the upcoming Artemis II crew to hear as they approach the Moon.",
+   "content": "A video featuring Apollo 16 astronaut Charlie Duke recording a message for the Artemis II crew, accompanied by a photo of his family left on the Moon.",
+   "transcript": "",
+   "on_screen_text": "",
+   "place": "",
+   "links": [
+    "@NASA"
+   ],
+   "tags": [
+    "nasa",
+    "apollo 16",
+    "artemis ii",
+    "space exploration",
+    "moon"
+   ],
+   "kind": "other",
+   "model": "gemma-4-26b-a4b-it",
+   "sorted_on": "sync",
+   "step": "caption",
+   "prompt": "sort-2"
+  },
+  "needs_ai": false
+ },
+ {
+  "id": "x:1489319970324496386",
+  "platform": "x",
+  "url": "https://x.com/NASAWebb/status/1489319970324496386",
+  "author": {
+   "handle": "NASAWebb",
+   "name": "NASA Webb Telescope",
+   "avatar": "https://pbs.twimg.com/profile_images/1767989888916299776/hFYvpxZM_200x200.jpg"
+  },
+  "created_at": 1643916525,
+  "text": "✨ Our NIRCam instrument's detectors saw their 1st photons of starlight! While #NASAWebb is not yet ready for science, this is the first of many steps to capture images that are at first unfocused, used to slowly fine-tune the optics: https://go.nasa.gov/3J168SB #UnfoldTheUniverse",
+  "lang": "en",
+  "article": null,
+  "quote": null,
+  "link": null,
+  "card": "player",
+  "media": [
+   {
+    "type": "video",
+    "gif": false,
+    "width": 1280,
+    "height": 720,
+    "duration": 72.75,
+    "has_audio": true,
+    "key": "media/x/1489319970324496386/0.mp4",
+    "poster": "media/x/1489319970324496386/0.poster.jpg",
+    "thumb": "media/x/1489319970324496386/0.thumb.jpg"
+   }
+  ],
+  "saved_at": 1797956629,
+  "status": "ok",
+  "fetched_at": 1798047774,
+  "ai": {
+   "display": "media",
+   "category": "Other useful",
+   "useful": true,
+   "reason": "The post describes a visual milestone in telescope calibration that is best experienced through the video/images.",
+   "title": "First photons captured by Webb's NIRCam instrument",
+   "summary": "NASA's James Webb Space Telescope NIRCam instrument has successfully detected its first photons of starlight, marking a key step in fine-tuning the telescope's optics.",
+   "content": "A video showing the initial detection of starlight by the NIRCam instrument on the James Webb Space Telescope, illustrating the process of capturing unfocused images to fine-tune optics.",
+   "transcript": "",
+   "on_screen_text": "",
+   "place": "",
+   "links": [
+    "https://go.nasa.gov/3J168SB",
+    "@NASAWebb"
+   ],
+   "tags": [
+    "space",
+    "nasa",
+    "astronomy",
+    "technology"
+   ],
+   "kind": "science",
+   "model": "gemma-4-26b-a4b-it",
+   "sorted_on": "sync",
+   "step": "caption",
+   "prompt": "sort-2"
+  },
+  "needs_ai": false
+ },
+ {
+  "id": "ig:B4A3Fsup8q0",
+  "platform": "ig",
+  "url": "https://www.instagram.com/p/B4A3Fsup8q0/",
+  "author": {
+   "handle": "nasa",
+   "name": "NASA",
+   "avatar": "https://scontent-ord5-2.cdninstagram.com/v/t51.2885-19/29090066_159271188110124_1152068159029641216_n.jpg?stp=dst-jpg_s150x150_tt6&_nc_cat=1&ig_cache_key=GBLhuwEsG5c225AAAAAAAADj9-wPbkULAAAB1501500j-ccb7-5&ccb=7-5&_nc_sid=669407&efg=eyJ2ZW5jb2RlX3RhZyI6InByb2ZpbGVfcGljLnd3dy4xMDgwLkMyIn0%3D&_nc_ohc=F2j6DKPus28Q7kNvwHmehdG&_nc_oc=AdodxmVpgUnuAJQctl4wpPRiX1BsHZ9RUlPELv_nm8EXlftReyGo3NcoHiBmKvbR-6k&_nc_zt=24&_nc_ht=scontent-ord5-2.cdninstagram.com&_nc_ss=79389&_nc_ct=FQQlChUILDwVAhUCAAAA&oh=00_AQX4LMgMVTjnacVSs_DNUS4efg3c_lTc-uYTG8FLxp1Sng&oe=6B31DEA9"
+  },
+  "created_at": 1571946942,
+  "text": "“That's here. That's home. That's us.” – Carl Sagan\n\nSeeing Earth from space can alter an astronauts’ cosmic perspective, a mental shift known as the “Overview Effect.” First coined by space writer Frank White in 1987, the Overview Effect is described as a feeling of awe for our home planet and a sense of responsibility for taking care of it.\n\nSee Earth from the vantage point of our astronauts in these perspective-changing views.\n\nCredit: NASA\n\n#NASA #space #science #earth",
+  "location": null,
+  "media": [
+   {
+    "type": "image",
+    "width": 1440,
+    "height": 1440,
+    "alt": "Photo by NASA on October 24, 2019.",
+    "key": "media/ig/B4A3Fsup8q0/0.jpg",
+    "thumb": "media/ig/B4A3Fsup8q0/0.thumb.jpg"
+   },
+   {
+    "type": "image",
+    "width": 1440,
+    "height": 1440,
+    "alt": "Photo by NASA on October 24, 2019.",
+    "key": "media/ig/B4A3Fsup8q0/1.jpg",
+    "thumb": "media/ig/B4A3Fsup8q0/1.thumb.jpg"
+   },
+   {
+    "type": "image",
+    "width": 1041,
+    "height": 1041,
+    "alt": "Photo by NASA on October 24, 2019.",
+    "key": "media/ig/B4A3Fsup8q0/2.jpg",
+    "thumb": "media/ig/B4A3Fsup8q0/2.thumb.jpg"
+   },
+   {
+    "type": "image",
+    "width": 1041,
+    "height": 1041,
+    "alt": "Photo by NASA on October 24, 2019.",
+    "key": "media/ig/B4A3Fsup8q0/3.jpg",
+    "thumb": "media/ig/B4A3Fsup8q0/3.thumb.jpg"
+   },
+   {
+    "type": "image",
+    "width": 1042,
+    "height": 1042,
+    "alt": "Photo by NASA on October 24, 2019.",
+    "key": "media/ig/B4A3Fsup8q0/4.jpg",
+    "thumb": "media/ig/B4A3Fsup8q0/4.thumb.jpg"
+   }
+  ],
+  "saved_at": 1797949629,
+  "status": "ok",
+  "fetched_at": 1798047783,
+  "ai": {
+   "display": "media",
+   "category": "Other useful",
+   "useful": true,
+   "reason": "The core value of the post is the visual experience of seeing Earth from space.",
+   "title": "The Overview Effect and Earth from space",
+   "summary": "An explanation of the 'Overview Effect', a cognitive shift experienced by astronauts seeing Earth from space, accompanied by NASA imagery.",
+   "content": "A series of perspective-changing views of Earth from space as seen by astronauts, illustrating the 'Overview Effect'—a sense of awe and responsibility for the planet.",
+   "transcript": "",
+   "on_screen_text": "",
+   "place": "",
+   "links": [
+    "@nasa"
+   ],
+   "tags": [
+    "space",
+    "science",
+    "earth",
+    "perspective"
+   ],
+   "kind": "science",
+   "model": "gemma-4-26b-a4b-it",
+   "sorted_on": "sync",
+   "step": "caption",
+   "prompt": "sort-2"
+  },
+  "needs_ai": false
+ },
+ {
+  "id": "ig:BXVhvIYB84n",
+  "platform": "ig",
+  "url": "https://www.instagram.com/p/BXVhvIYB84n/",
+  "author": {
+   "handle": "nasa",
+   "name": "NASA",
+   "avatar": "https://scontent-ord5-2.cdninstagram.com/v/t51.2885-19/29090066_159271188110124_1152068159029641216_n.jpg?stp=dst-jpg_s150x150_tt6&_nc_cat=1&ig_cache_key=GBLhuwEsG5c225AAAAAAAADj9-wPbkULAAAB1501500j-ccb7-5&ccb=7-5&_nc_sid=669407&efg=eyJ2ZW5jb2RlX3RhZyI6InByb2ZpbGVfcGljLnd3dy4xMDgwLkMyIn0%3D&_nc_ohc=F2j6DKPus28Q7kNvwHmehdG&_nc_oc=AdodxmVpgUnuAJQctl4wpPRiX1BsHZ9RUlPELv_nm8EXlftReyGo3NcoHiBmKvbR-6k&_nc_zt=24&_nc_ht=scontent-ord5-2.cdninstagram.com&_nc_ss=79789&_nc_ct=FQQlChUILDwVAhUCAAAA&oh=00_AQXaYuViA6e2cR_AsVjidvODS-i5GTZjyMyLOQmXuqQRMw&oe=6B31DEA9"
+  },
+  "created_at": 1501773429,
+  "text": "Our pale blue dot, planet Earth, is seen in this video captured by NASA astronaut Jack Fischer (@astro2fish) from his unique vantage point on the International Space Station (@iss). From 250 miles above our home planet, this time-lapse imagery takes us over the Pacific Ocean’s moon glint and above the night lights of San Francisco, CA. The thin hue of our atmosphere is visible surrounding our planet with a majestic white layer of clouds sporadically seen underneath.\n\nThe International Space Station is currently home to 6 people who are living and working in microgravity. As it orbits our planet at 17,500 miles per hour, the crew onboard is conducting important research that benefits life here on Earth.\n\nCredit: NASA\n\n#nasa #space #earth #orbit #spacestation #internationalspacestation #clouds #atmosphere #sanfrancisco #pacificocean #ocean #water #palebluedot #home #timelapse",
+  "location": null,
+  "media": [
+   {
+    "type": "video",
+    "width": 960,
+    "height": 540,
+    "duration": 16.8,
+    "has_audio": true,
+    "key": "media/ig/BXVhvIYB84n/0.mp4",
+    "poster": "media/ig/BXVhvIYB84n/0.poster.jpg",
+    "thumb": "media/ig/BXVhvIYB84n/0.thumb.jpg"
+   }
+  ],
+  "saved_at": 1797942629,
+  "status": "ok",
+  "fetched_at": 1798047789,
+  "ai": {
+   "display": "media",
+   "category": "Other useful",
+   "useful": true,
+   "reason": "The post is a visual time-lapse of Earth that is meant to be watched",
+   "title": "Earth timelapse from the International Space Station",
+   "summary": "A time-lapse video captured by astronaut Jack Fischer showing the Pacific Ocean's moon glint and the night lights of San Francisco from the ISS.",
+   "content": "A time-lapse video of Earth from 250 miles above, showing the moon glint over the Pacific Ocean and the night lights of San Francisco, CA. The video captures the thin atmosphere and white cloud layers from the perspective of the International Space Station.",
+   "transcript": "",
+   "on_screen_text": "",
+   "place": "San Francisco, CA",
+   "links": [
+    "@astro2fish",
+    "@iss",
+    "NASA"
+   ],
+   "tags": [
+    "space",
+    "earth",
+    "nasa",
+    "timelapse",
+    "iss"
+   ],
+   "kind": "other",
+   "model": "gemma-4-26b-a4b-it",
+   "sorted_on": "sync",
+   "step": "caption",
+   "prompt": "sort-2"
+  },
+  "needs_ai": false
+ },
+ {
+  "id": "ig:CtB1qoCuFup",
+  "platform": "ig",
+  "url": "https://www.instagram.com/p/CtB1qoCuFup/",
+  "author": {
+   "handle": "nasa",
+   "name": "NASA",
+   "avatar": "https://scontent-ord5-2.cdninstagram.com/v/t51.2885-19/29090066_159271188110124_1152068159029641216_n.jpg?stp=dst-jpg_s150x150_tt6&_nc_cat=1&ig_cache_key=GBLhuwEsG5c225AAAAAAAADj9-wPbkULAAAB1501500j-ccb7-5&ccb=7-5&_nc_sid=669407&efg=eyJ2ZW5jb2RlX3RhZyI6InByb2ZpbGVfcGljLnd3dy4xMDgwLkMyIn0%3D&_nc_ohc=F2j6DKPus28Q7kNvwHmehdG&_nc_oc=AdodxmVpgUnuAJQctl4wpPRiX1BsHZ9RUlPELv_nm8EXlftReyGo3NcoHiBmKvbR-6k&_nc_zt=24&_nc_ht=scontent-ord5-2.cdninstagram.com&_nc_ss=79789&_nc_ct=FQQlChUILDwVAhUCAAAA&oh=00_AQXaYuViA6e2cR_AsVjidvODS-i5GTZjyMyLOQmXuqQRMw&oe=6B31DEA9"
+  },
+  "created_at": 1685796383,
+  "text": "We’re all aboat June’s full moon. \n⁣\nLook up to the night sky to see the full moon, which will reach peak fullness on June 3 at 11:42 p.m. EDT (0342 UTC). June’s Moon is sometimes called the Strawberry Moon, as it coincides with the short window to harvest strawberries, also known as Honey Moon, Rose Moon, Flower Moon, or Hot Moon.⁣\n⁣\nThe Moon, Sun, and Earth are in a cosmic dance twirling through our solar system, creating phases as the Moon spins around our home planet illuminated by the Sun. ⁣\n⁣\nImage description: A white riverboat is illuminated by soft yellow lights on its three decks, under the yellow glow of a hazy full moon.⁣\n⁣\nCredit: NASA/Michael DeMocker⁣\n⁣\n#NASA #Moon #Space #Artemis #FullMoon #Sun #SolarSystem",
+  "location": null,
+  "media": [
+   {
+    "type": "image",
+    "width": 1440,
+    "height": 960,
+    "alt": "Photo by NASA on June 03, 2023.",
+    "key": "media/ig/CtB1qoCuFup/0.jpg",
+    "thumb": "media/ig/CtB1qoCuFup/0.thumb.jpg"
+   }
+  ],
+  "saved_at": 1797935629,
+  "status": "ok",
+  "fetched_at": 1798047799,
+  "ai": {
+   "display": "content",
+   "category": "Other useful",
+   "useful": true,
+   "reason": "The useful information is the specific date and time provided in the text",
+   "title": "June Strawberry Full Moon details",
+   "summary": "Information about the upcoming full moon in June, including its peak time and various names.",
+   "content": "- Peak fullness: June 3 at 11:42 p.m. EDT (0342 UTC)\n- Names for June's Moon: Strawberry Moon, Honey Moon, Rose Moon, Flower Moon, or Hot Moon",
+   "transcript": "",
+   "on_screen_text": "",
+   "place": "",
+   "links": [
+    "@nasa"
+   ],
+   "tags": [
+    "space",
+    "astronomy",
+    "moon",
+    "nature"
+   ],
+   "kind": "other",
+   "model": "gemma-4-26b-a4b-it",
+   "sorted_on": "sync",
+   "step": "caption",
+   "prompt": "sort-2"
+  },
+  "needs_ai": false
+ },
+ {
+  "id": "gd:budget",
+  "platform": "gd",
+  "url": "https://docs.google.com/",
+  "author": {
+   "handle": "",
+   "name": ""
+  },
+  "created_at": null,
+  "saved_at": 1798026629,
+  "fetched_at": 1798047805,
+  "status": "ok",
+  "text": "Item, Cost Homestay, 1 night, 3,200 Jeep to Kolukkumalai, 2,500 Fuel, 2,400 Food, 1,800 Tea museum, 250",
+  "media": [],
+  "doc": {
+   "title": "Munnar trip budget",
+   "type": "Google Sheet",
+   "path": "Trips",
+   "words": 36,
+   "sha": "ed80d1d673583fc4",
+   "text": "media/gd/budget/doc.md",
+   "parts": 1
+  },
+  "ai": {
+   "title": "Munnar trip budget",
+   "summary": "A breakdown of estimated costs for a trip to Munnar, including accommodation, transport, and activities.",
+   "category": "Money and investing",
+   "useful": true,
+   "place": "Munnar",
+   "links": [],
+   "tags": [
+    "travel",
+    "budget",
+    "munnar",
+    "trip planning"
+   ],
+   "kind": "travel",
+   "model": "gemma-4-26b-a4b-it",
+   "prompt": "sort-2"
+  },
+  "needs_ai": false
+ },
+ {
+  "id": "nt:agents",
+  "platform": "nt",
+  "url": "https://www.notion.so/",
+  "author": {
+   "handle": "",
+   "name": ""
+  },
+  "created_at": null,
+  "saved_at": 1798035629,
+  "fetched_at": 1798047805,
+  "status": "ok",
+  "text": "What I want to remember An agent is a model in a loop with tools. Most failures come from the tools, not the model Give each tool one job and a name that says it Return errors the model can act on Keep a log of every step, it's the only way to debug Evals first Write ten real tasks before building anything. Run them after every change, and read the transcripts instead of only the score",
+  "media": [],
+  "doc": {
+   "title": "Notes on building agents",
+   "type": "Notion page",
+   "path": "Learning",
+   "words": 82,
+   "sha": "2e9425958924dc53",
+   "text": "media/nt/agents/doc.md",
+   "parts": 1
+  },
+  "ai": {
+   "title": "Notes on building agents",
+   "summary": "A concise guide on the fundamental principles of building AI agents, focusing on tool design and evaluation.",
+   "category": "AI and Claude",
+   "useful": true,
+   "place": "",
+   "links": [],
+   "tags": [
+    "ai",
+    "agents",
+    "llms",
+    "software engineering",
+    "productivity"
+   ],
+   "kind": "tips",
+   "model": "gemma-4-26b-a4b-it",
+   "prompt": "sort-2"
+  },
+  "needs_ai": false
+ },
+ {
+  "id": "nt:munnar",
+  "platform": "nt",
+  "url": "https://www.notion.so/",
+  "author": {
+   "handle": "",
+   "name": ""
+  },
+  "created_at": null,
+  "saved_at": 1798044629,
+  "fetched_at": 1798047805,
+  "status": "ok",
+  "text": "Saturday Leave Kochi at 5 am, breakfast at Adimali Tea museum before noon, it gets busy after lunch Sunset at Pothamedu viewpoint Sunday Jeep to Kolukkumalai for sunrise, book the night before Top Station on the way back if the fog clears Pack Rain jacket, cash for the jeep, a warm layer. It drops to 10 degrees at night",
+  "media": [],
+  "doc": {
+   "title": "Munnar weekend plan",
+   "type": "Notion page",
+   "path": "Trips",
+   "words": 67,
+   "sha": "70a9c270ee53a916",
+   "text": "media/nt/munnar/doc.md",
+   "parts": 1
+  },
+  "ai": {
+   "title": "Munnar weekend plan",
+   "summary": "A two-day itinerary for a trip to Munnar starting from Kochi, including key sightseeing spots and packing essentials.",
+   "category": "Places to visit",
+   "useful": true,
+   "place": "Munnar",
+   "links": [],
+   "tags": [
+    "travel",
+    "itinerary",
+    "munnar",
+    "kerala"
+   ],
+   "kind": "travel",
+   "model": "gemma-4-26b-a4b-it",
+   "prompt": "sort-2"
+  },
+  "needs_ai": false
+ },
+ {
+  "id": "up:factsheet",
+  "platform": "up",
+  "url": "",
+  "author": {
+   "handle": "",
+   "name": ""
+  },
+  "created_at": null,
+  "saved_at": 1798007629,
+  "fetched_at": 1798047806,
+  "status": "ok",
+  "text": "Mars 2020/Perseverance National Aeronautics and Space Administration Over the past two decades, missions flown by NASA’s Mars Exploration Program have shown us that Mars was once very different from the cold, dry planet it is today. Evidence discovered by landed and orbital missions point to wet conditions billions of years ago. These environments lasted long enough to potentially support the development of microbial life. The Mars 2020/Perseverance rover is designed to better understand the…",
+  "media": [],
+  "doc": {
+   "title": "Mars 2020 fact sheet",
+   "type": "PDF",
+   "path": "",
+   "words": 890,
+   "sha": "49ea036d7b48df0e",
+   "text": "media/up/factsheet/doc.md",
+   "parts": 5,
+   "file": "media/up/factsheet/original.pdf"
+  },
+  "ai": {
+   "title": "Mars 2020 fact sheet",
+   "summary": "A comprehensive overview of the Mars 2020 Perseverance rover mission, including its objectives, timeline, hardware, and key technology.",
+   "category": "Other useful",
+   "useful": true,
+   "place": "",
+   "links": [
+    "www.nasa.gov",
+    "mars.nasa.gov/mars2020"
+   ],
+   "tags": [
+    "nasa",
+    "mars",
+    "space exploration",
+    "perseverance",
+    "science"
+   ],
+   "kind": "other",
+   "model": "gemma-4-26b-a4b-it",
+   "prompt": "sort-2"
+  },
+  "needs_ai": false
+ },
+ {
+  "id": "wb:6338c2466b6042858e774860",
+  "platform": "wb",
+  "url": "https://roadmap.sh/ai-engineer",
+  "author": {
+   "handle": "",
+   "name": "Kamran Ahmed"
+  },
+  "created_at": 1747180800,
+  "saved_at": 1798047806,
+  "fetched_at": 1798047806,
+  "status": "ok",
+  "text": "AI Engineer Step by step guide to becoming an AI Engineer in 2026 What is an AI Engineer? Frequently Asked Questions Yes, becoming an AI engineer is a great career choice. AI is transforming nearly every industry, from healthcare and finance to transportation and entertainment. As companies increasingly adopt AI-driven solutions, the demand for skilled AI engineers continues to grow. This role offers opportunities to work on cutting-edge technologies like machine learning, natural language…",
+  "media": [],
+  "doc": {
+   "title": "AI Engineer Roadmap",
+   "type": "Website",
+   "path": "roadmap.sh",
+   "words": 87,
+   "sha": "744d6f7a2fa0cc0f",
+   "text": "media/wb/6338c2466b6042858e774860/doc.md",
+   "parts": 1,
+   "web": "site",
+   "about": "Step by step guide to becoming an AI Engineer in 2026",
+   "cover": "media/wb/6338c2466b6042858e774860/cover.jpg",
+   "inside": [
+    "Roadmaps",
+    "AI Tutor",
+    "Courses",
+    "Videos",
+    "Projects",
+    "Guides",
+    "Newsletters"
+   ]
+  },
+  "ai": {
+   "title": "AI Engineer Roadmap",
+   "summary": "A structured learning path designed to guide individuals through the skills needed to become an AI Engineer. It covers the evolving requirements of the role and the technologies involved in the field.",
+   "category": "AI and Claude",
+   "useful": true,
+   "tags": [
+    "roadmap",
+    "ai engineer",
+    "career path",
+    "learning guide",
+    "machine learning"
+   ],
+   "kind": "other",
+   "prompt": "sort-2"
+  },
+  "needs_ai": false
+ },
+ {
+  "id": "wb:839222d0921b96e44f2bf841",
+  "platform": "wb",
+  "url": "https://science.nasa.gov/mission/mars-2020-perseverance/",
+  "author": {
+   "handle": "",
+   "name": "Alicia Cermak; NASA Science Editorial Team"
+  },
+  "created_at": 1512432000,
+  "saved_at": 1798047807,
+  "fetched_at": 1798047807,
+  "status": "ok",
+  "text": "Mars 2020: Perseverance Rover Five years ago, the most advanced robotic explorer ever sent to the Red Planet landed “safely on the surface of Mars, ready to begin seeking the signs of past life.” See how far it’s gotten — scientifically and literally — as it rolls into the rest of the decade. NASA’s Perseverance Returns to Normal Radio Operations NASA’s Perseverance Mars rover resumed normal use of its primary UHF radio Wednesday, Dec. 9, and is beginning new science operations, after the Mars…",
+  "media": [],
+  "doc": {
+   "title": "Mars 2020: Perseverance Rover - NASA Science",
+   "type": "Article",
+   "path": "science.nasa.gov",
+   "words": 1080,
+   "sha": "63d6789d5223e559",
+   "text": "media/wb/839222d0921b96e44f2bf841/doc.md",
+   "parts": 5,
+   "web": "article",
+   "about": "NASA’s Mars Perseverance rover seeks signs of ancient life and collects samples of rock and regolith for possible Earth return.",
+   "cover": "media/wb/839222d0921b96e44f2bf841/cover.jpg",
+   "inside": []
+  },
+  "ai": {
+   "title": "Mars 2020: Perseverance Rover - NASA Science",
+   "summary": "NASA’s Perseverance rover seeks signs of ancient life and collects rock and regolith samples in Jezero Crater for possible return to Earth.",
+   "category": "Other useful",
+   "useful": true,
+   "tags": [
+    "nasa",
+    "mars",
+    "perseverance",
+    "space exploration",
+    "science"
+   ],
+   "kind": "other",
+   "prompt": "sort-2"
+  },
+  "needs_ai": false
+ },
+ {
+  "id": "wb:8723b752be6898ac29571fba",
+  "platform": "wb",
+  "url": "https://cs50.harvard.edu/x/",
+  "author": {
+   "handle": "",
+   "name": ""
+  },
+  "created_at": 1767225600,
+  "saved_at": 1798047807,
+  "fetched_at": 1798047807,
+  "status": "ok",
+  "text": "Welcome This is CS50, Harvard University’s introduction to the intellectual enterprises of computer science and the art of programming, for concentrators and non-concentrators alike, with or without prior programming experience. (Two thirds of CS50 students have never taken CS before.) This course teaches you how to solve problems, both with and without code, with an emphasis on correctness, design, and style. Topics include computational thinking, abstraction, algorithms, data structures, and…",
+  "media": [],
+  "doc": {
+   "title": "CS50x 2026",
+   "type": "Website",
+   "path": "cs50.harvard.edu",
+   "words": 461,
+   "sha": "7aa0946b1973210f",
+   "text": "media/wb/8723b752be6898ac29571fba/doc.md",
+   "parts": 3,
+   "web": "site",
+   "about": "This is CS50, Harvard University’s introduction to the intellectual enterprises of computer science and the art of programming, for concentrators and...",
+   "cover": "media/wb/8723b752be6898ac29571fba/cover.jpg",
+   "inside": [
+    "Week 0",
+    "Week 1",
+    "Week 2",
+    "Week 3",
+    "Week 4",
+    "Week 5",
+    "Week 6",
+    "Week 7",
+    "Artificial Intelligence",
+    "Week 8",
+    "Week 9",
+    "Week 10"
+   ]
+  },
+  "ai": {
+   "title": "CS50x 2026",
+   "summary": "Harvard University’s introduction to computer science and the art of programming. It is designed for anyone interested in learning computational thinking, algorithms, and various programming languages. You can work through weekly lessons, complete problem sets, and build a final project.",
+   "category": "Learning and productivity",
+   "useful": true,
+   "tags": [
+    "computer science",
+    "programming",
+    "harvard",
+    "coding course",
+    "algorithms"
+   ],
+   "kind": "other",
+   "prompt": "sort-2"
+  },
+  "needs_ai": false
+ },
+ {
+  "id": "wb:8b8bb9838068841cb3bf0213",
+  "platform": "wb",
+  "url": "https://developer.mozilla.org/en-US/docs/Web/CSS/Guides/Grid_layout",
+  "author": {
+   "handle": "",
+   "name": ""
+  },
+  "created_at": 1791158400,
+  "saved_at": 1798047808,
+  "fetched_at": 1798047808,
+  "status": "ok",
+  "text": "CSS grid layout The CSS grid layout module excels at dividing a page into major regions or defining the relationship in terms of size, position, and layering between parts of a control built from HTML primitives. Like tables, grid layout enables an author to align elements into columns and rows. However, many more layouts are either possible or easier with CSS grid than they were with tables. For example, a grid container's child elements could position themselves so they actually overlap and…",
+  "media": [],
+  "doc": {
+   "title": "CSS grid layout - CSS | MDN",
+   "type": "Article",
+   "path": "developer.mozilla.org",
+   "words": 647,
+   "sha": "b8c1ef2f4f8c29a5",
+   "text": "media/wb/8b8bb9838068841cb3bf0213/doc.md",
+   "parts": 8,
+   "web": "article",
+   "about": "The CSS grid layout module excels at dividing a page into major regions or defining the relationship in terms of size, position, and layering between parts of a control built from HTML primitives.",
+   "cover": "media/wb/8b8bb9838068841cb3bf0213/cover.jpg",
+   "inside": []
+  },
+  "ai": {
+   "title": "CSS grid layout - CSS | MDN",
+   "summary": "An overview of the CSS grid layout module for dividing pages into major regions and defining relationships between HTML elements.",
+   "category": "Coding and dev tools",
+   "useful": true,
+   "tags": [
+    "css",
+    "grid",
+    "web development",
+    "layout",
+    "frontend"
+   ],
+   "kind": "other",
+   "prompt": "sort-2"
+  },
+  "needs_ai": false
+ },
+ {
+  "id": "wb:bda83dbc10c8d771fd6af04d",
+  "platform": "wb",
+  "url": "https://huggingface.co/learn/agents-course",
+  "author": {
+   "handle": "",
+   "name": ""
+  },
+  "created_at": null,
+  "saved_at": 1798047809,
+  "fetched_at": 1798047809,
+  "status": "ok",
+  "text": "Agents Course documentation Welcome to the 🤗 AI Agents Course Welcome to the 🤗 AI Agents Course Welcome to the most exciting topic in AI today: Agents! This free course will take you on a journey, from beginner to expert, in understanding, using and building AI agents. This first unit will help you onboard: Discover the course’s syllabus. Choose the path you’re going to take (either self-audit or certification process). Get more information about the certification process. Get to know the team…",
+  "media": [],
+  "doc": {
+   "title": "Welcome to the 🤗 AI Agents Course · Hugging Face",
+   "type": "Website",
+   "path": "huggingface.co",
+   "words": 1229,
+   "sha": "b80c465562324d8e",
+   "text": "media/wb/bda83dbc10c8d771fd6af04d/doc.md",
+   "parts": 6,
+   "web": "site",
+   "about": "We’re on a journey to advance and democratize artificial intelligence through open source and open science.",
+   "cover": "media/wb/bda83dbc10c8d771fd6af04d/cover.jpg",
+   "inside": [
+    "Onboarding",
+    "Agent Fundamentals",
+    "Frameworks",
+    "Use Cases",
+    "Final Assignment",
+    "Fine-tuning an LLM for Function-calling",
+    "Agent Observability and Evaluation",
+    "Agents in Games with Pokemon"
+   ]
+  },
+  "ai": {
+   "title": "Welcome to the 🤗 AI Agents Course · Hugging Face",
+   "summary": "A free course designed to teach users how to understand, use, and build AI agents. It covers theory, hands-on practice with libraries like smolagents and LangGraph, and real-world use case assignments.",
+   "category": "AI and Claude",
+   "useful": true,
+   "tags": [
+    "ai agents",
+    "hugging face",
+    "machine learning",
+    "python",
+    "llm",
+    "course"
+   ],
+   "kind": "other",
+   "prompt": "sort-2"
+  },
+  "needs_ai": false
+ },
+ {
+  "id": "wb:f07fdc5b149e1d313286c837",
+  "platform": "wb",
+  "url": "https://en.wikipedia.org/wiki/Spaced_repetition",
+  "author": {
+   "handle": "",
+   "name": ""
+  },
+  "created_at": 997315200,
+  "saved_at": 1798047809,
+  "fetched_at": 1798047809,
+  "status": "ok",
+  "text": "Spaced repetition Spaced repetition is an [evidence-based learning](https://en.wikipedia.org/wiki/Evidence-based_learning) technique that is usually performed with [flashcards](https://en.wikipedia.org/wiki/Flashcard). Newly introduced and more difficult flashcards are shown more frequently, while older and less difficult flashcards are shown less frequently in order to exploit the psychological [spacing effect](https://en.wikipedia.org/wiki/Spacing_effect). The use of spaced repetition has…",
+  "media": [],
+  "doc": {
+   "title": "Spaced repetition - Wikipedia",
+   "type": "Article",
+   "path": "en.wikipedia.org",
+   "words": 3861,
+   "sha": "d9458b990f84ee31",
+   "text": "media/wb/f07fdc5b149e1d313286c837/doc.md",
+   "parts": 31,
+   "web": "article",
+   "cover": "media/wb/f07fdc5b149e1d313286c837/cover.jpg",
+   "inside": []
+  },
+  "ai": {
+   "title": "Spaced repetition - Wikipedia",
+   "summary": "Spaced repetition is an evidence-based learning technique that uses increasing time intervals between reviews to improve long-term memory retention.",
+   "category": "Learning and productivity",
+   "useful": true,
+   "tags": [
+    "learning",
+    "memory",
+    "study techniques",
+    "spaced repetition",
+    "psychology"
+   ],
+   "kind": "other",
+   "prompt": "sort-2"
+  },
+  "needs_ai": false
+ }
+]
