@@ -60,7 +60,7 @@ It only reads pages you can already see, and only sends post links: the sync job
 
 Notion pages, Google Drive files, uploads and notes sit in the library next to posts (the **Documents** filter), with their full text to read and search. The site's ⋯ menu → **Agents and sources** shows how each one is doing
 
-- **Notion** (`pipeline/notion.py`): make an [internal connection](https://www.notion.so/profile/integrations) that can only read content, choose the pages it may see, and add its token as the repository secret `NOTION_TOKEN`. Every sync lists the shared pages and reads new and edited ones
+- **Notion** (`pipeline/notion.py`): make a [personal access token](https://www.notion.so/developers/tokens) that can read content, and add it as the repository secret `NOTION_TOKEN`. It sees every page you can open in that workspace, and lasts a year at most. To share only some pages, use an internal connection's token instead. Every sync lists the pages and reads new and edited ones; nothing is written to Notion
 - **Google Drive** ([`tools/drive-sync.gs`](tools/drive-sync.gs)): a script that runs every hour in your own Google account, so no Google key is stored here. It sends every Doc, Sheet and Slides file you own, and PDFs, Word files and the like only from a Drive folder named `docsource`. Set-up steps are at the top of the script; [`drive-sync.appsscript.json`](tools/drive-sync.appsscript.json) keeps it to reading
 - **Uploads**: Add → documents or pictures. The original is kept next to its text
 - **Notes**: saved by agents (below)

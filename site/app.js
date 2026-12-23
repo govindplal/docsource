@@ -1439,12 +1439,14 @@ function agentsHTML() {
           <button class="btn" type="submit">Make the token</button></form></details>
     </section>
     <section><h3>Notion</h3>
-      ${nt ? `<p>${nt.docs.toLocaleString()} ${nt.docs === 1 ? "page" : "pages"} read${seen(nt)}${nt.error ? `. The last check stopped: ${esc(nt.error)}` : ""}</p>` : "<p>Not connected</p>"}
-      <details${nt ? "" : " open"}><summary>${nt ? "Bring in more pages" : "Set it up"}</summary><ol class="steps">
-        ${nt ? "" : `<li>In <a href="https://www.notion.so/profile/integrations" target="_blank" rel="noopener">Notion's connections</a>, make an internal one that can only read content</li>`}
-        <li>In its access settings, choose the pages it may read. Pages inside them come along</li>
-        ${nt ? "" : `<li>Copy its token and <a href="https://github.com/govindplal/docsource/settings/secrets/actions/new" target="_blank" rel="noopener">save it as a secret on GitHub</a> named <code>NOTION_TOKEN</code></li>`}
-        <li>The next sync brings them in, and edits follow every hour</li></ol></details>
+      ${nt ? `<p>${nt.docs.toLocaleString()} ${nt.docs === 1 ? "page" : "pages"} read${seen(nt)}${nt.error ? `. The last check stopped: ${/^401/.test(nt.error) ? "Notion turned the token down, so it has expired or was removed. Make a new one" : esc(nt.error)}` : ""}</p>` : "<p>Not connected</p>"}
+      <details${nt && !nt.error ? "" : " open"}><summary>${nt ? "Change the token" : "Set it up"}</summary>
+        <p>With a personal access token, docsource reads every page you can open in that workspace, new ones included. It only reads, and never changes anything in Notion</p>
+        <ol class="steps"><li>In <a href="https://www.notion.so/developers/tokens" target="_blank" rel="noopener">Notion's personal access tokens</a>, make a new token. Reading content is the only thing it has to be able to do</li>
+        <li>Choose the longest expiry, and note the date: after it, no more edits come in until you make a new one</li>
+        <li>Copy it and <a href="https://github.com/govindplal/docsource/settings/secrets/actions" target="_blank" rel="noopener">save it as a secret on GitHub</a> named <code>NOTION_TOKEN</code></li>
+        <li>The next sync starts bringing your pages in, and edits follow every hour</li></ol>
+        <p>To share only some pages, use the token of an internal connection instead, and choose its pages in Notion</p></details>
     </section>
     <section><h3>Google Drive</h3>
       ${gd ? `<p>${gd.docs.toLocaleString()} ${gd.docs === 1 ? "file" : "files"} read${seen(gd)}</p>` : "<p>Not connected</p>"}

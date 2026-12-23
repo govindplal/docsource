@@ -1,6 +1,7 @@
-"""Notion pages, for a sync with NOTION_TOKEN set (an internal connection's token).
+"""Notion pages, for a sync with NOTION_TOKEN set.
 
-Only pages you've shared with that connection are visible to it. Every run lists them all (100 a
+A personal access token sees every page you can open in its workspace; an internal connection's token
+sees only the pages you've shared with it. Every run lists them all (100 a
 request) and reads those that are new or edited since last time, so a page you share later comes in
 however old it is. What's been read is in data/sources/nt.json. Nothing is written to Notion.
 """
