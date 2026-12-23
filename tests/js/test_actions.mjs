@@ -53,6 +53,7 @@ assert.equal(cleanRule({ make: true, categories: [], condition: "" }, acts, "x",
 const rule = cleanRule({ make: true, name: "Places", categories: ["Places to visit"], condition: "travel spots", check: "category" }, acts, "add to my places", post);
 assert.equal(rule.actions[0].title, ""); // the entry's title comes from each new post
 assert.equal(rule.check, "category");
+assert.equal(rule.example.title, "Athirappilly falls"); // the post it came from, to compare others with
 
 // act.js: restore, empty, rule toggles, unlist
 const call = async (body) => (await act({ request: new Request("https://x/api/act", { method: "POST", body: JSON.stringify(body) }), env })).json();
@@ -74,6 +75,12 @@ const keys = l.entries[0].photos?.map((p) => p.key) || [];
 res = await call({ op: "unlist", list: lid, entry: l.entries[0].id });
 assert.equal(Object.values(B.json("data/lists.json").lists)[0].entries.length, 0);
 for (const k of keys) assert.ok(!B.files.has(k));
+res = await call({ op: "here" });
+assert.ok(B.json("data/presence.json").at > 0);
+res = await call({ op: "settings", away_minutes: 60 });
+assert.equal(B.json("data/settings.json").away_minutes, 60);
+res = await call({ op: "settings", away_minutes: -5 });
+assert.equal(B.json("data/settings.json").away_minutes, 60);
 res = await call({ op: "rule", rule: B.json("data/rules.json").rules[0].id, remove: true });
 assert.equal(B.json("data/rules.json").rules.length, 0);
 console.log("all actions tests passed");

@@ -1,8 +1,14 @@
 // Turns what you tell the AI about a post ("add this to my places to visit, keep the photos and
 // remove the post") into a plan of actions, and says whether to do the same to similar posts
 // from now on. Nothing changes here: you see the plan and confirm it (act.js does it).
+//
+// The AI runs on Modal (cloud/brain.py), on its credits: POST answers at once with { pending: call },
+// and the page asks GET ?call=… until the plan is ready (the GPU may take a minute or two to start).
+// POST { warm: true } starts the GPU while you type. If Modal can't be reached, Workers AI plans instead.
 
 import { cleanActions, describe, readJSON } from "../../lib/actions.js";
+
+const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 const MODEL = "@cf/google/gemma-4-26b-a4b-it";
 const CATEGORIES = [
@@ -112,14 +118,78 @@ function closeCutOff(t) {
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
 
+// Modal's address (written by .github/workflows/brain.yml), and a one-time key it checks in R2
+async function modal(env) {
+  const config = await readJSON(env.MEDIA, "config/modal.json", null);
+  if (!config?.url) return null;
+  return async (path, body) => {
+    const key = hex(crypto.getRandomValues(new Uint8Array(32)));
+    await env.MEDIA.put(`auth/modal-call/${key}.json`, "{}");
+    const r = await fetch(`${config.url}${path}`, {
+      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key, ...body }),
+    });
+    if (!r.ok) throw new Error(`Modal answered ${r.status}`);
+    return r.json();
+  };
+}
+
+function messagesFor(about, instruction) {
+  return [
+    { role: "system", content: SYSTEM },
+    { role: "user", content: `${about}\n\nWhat they said: ${instruction}` },
+  ];
+}
+
+// The plan, checked and tidied, as the page wants it
+function answer(plan, how) {
+  const actions = cleanActions(Array.isArray(plan.actions) ? plan.actions : actionsFrom(plan));
+  const rule = plan.rule?.make && actions.length ? {
+    name: String(plan.rule.name || "").slice(0, 80),
+    categories: (plan.rule.categories || []).filter((c) => CATEGORIES.includes(c)),
+    condition: String(plan.rule.condition || "").slice(0, 300),
+    check: plan.rule.check === "category" && plan.rule.categories?.length ? "category" : "ai",
+  } : null;
+  return json({ understood: actions.length > 0, reply: String(plan.reply || "").slice(0, 400), actions, summary: describe(actions), rule, how });
+}
+
+const failed = (message) => json({
+  error: /neuron|4006|allocation/i.test(message) ? "The AI's free allowance for today is used up, try again tomorrow" : `The AI couldn't plan that (${message.slice(0, 160)})`,
+}, 502);
+
+// Is the plan ready on Modal?
+export async function onRequestGet({ request, env }) {
+  const call = new URL(request.url).searchParams.get("call") || "";
+  if (!/^fc-[A-Za-z0-9]{10,40}$/.test(call)) return json({ error: "Unknown call" }, 400);
+  const config = await readJSON(env.MEDIA, "config/modal.json", null);
+  if (!config?.url) return json({ error: "Modal isn't set up" }, 500);
+  try {
+    const r = await fetch(`${config.url}/result?call=${encodeURIComponent(call)}`);
+    if (!r.ok) throw new Error(`Modal answered ${r.status}`);
+    const res = await r.json();
+    if (!res.done) return json({ pending: call });
+    if (res.error) return failed(res.error);
+    return answer(parsePlan(res.text), "modal");
+  } catch (e) {
+    return failed(String(e?.message || e));
+  }
+}
+
 export async function onRequestPost({ request, env }) {
   let body;
   try { body = await request.json(); } catch { return json({ error: "Send JSON" }, 400); }
+  if (body.warm) {
+    try {
+      const call = await modal(env);
+      if (call) await call("/warm", {});
+      return json({ ok: !!call });
+    } catch (e) {
+      return json({ ok: false, error: String(e?.message || e).slice(0, 160) });
+    }
+  }
   const instruction = String(body.instruction || "").trim().slice(0, 800);
   const post = body.post || {};
   if (!instruction) return json({ error: "Say what to do" }, 400);
   if (!/^(x|ig):[\w-]{1,40}$/.test(String(post.id || ""))) return json({ error: "Unknown post id" }, 400);
-  if (!env.AI) return json({ error: "The site has no AI binding" }, 500);
 
   const [lists, groups, tags] = await Promise.all([
     readJSON(env.MEDIA, "data/lists.json", { lists: {} }),
@@ -143,12 +213,21 @@ export async function onRequestPost({ request, env }) {
     `Their groups: ${groupNames.join(", ") || "none yet"}`,
     `Tags they use: ${myTags.join(", ") || "none yet"}`,
   ].filter(Boolean).join("\n");
+  const messages = messagesFor(about, instruction);
 
+  // On Modal: answer with the call, the page asks again until it's ready
+  let modalError = null;
+  try {
+    const call = await modal(env);
+    if (call) return json({ pending: (await call("/plan", { messages, schema: SCHEMA })).call });
+  } catch (e) {
+    modalError = String(e?.message || e);
+  }
+
+  // Workers AI, when Modal isn't set up or can't be reached
+  if (!env.AI) return json({ error: modalError ? `Modal couldn't be reached (${modalError})` : "No AI is set up" }, 502);
   const input = {
-    messages: [
-      { role: "system", content: SYSTEM },
-      { role: "user", content: `${about}\n\nWhat they said: ${instruction}` },
-    ],
+    messages,
     response_format: { type: "json_schema", json_schema: { name: "plan", schema: SCHEMA, strict: true } },
     max_completion_tokens: 600, temperature: 0.1,
     chat_template_kwargs: { enable_thinking: false },
@@ -161,11 +240,8 @@ export async function onRequestPost({ request, env }) {
       if (!/response_format|json_schema/i.test(String(e?.message || e))) throw e;
       res = await env.AI.run(MODEL, { ...payload, response_format: { type: "json_object" } });
     }
-    const text = res?.choices?.[0]?.message?.content ?? res?.response ?? "";
-    lastRaw = typeof text === "string" ? text : JSON.stringify(text);
-    return parsePlan(text);
+    return parsePlan(res?.choices?.[0]?.message?.content ?? res?.response ?? "");
   };
-  let lastRaw = "";
   let plan;
   try {
     try {
@@ -179,25 +255,7 @@ export async function onRequestPost({ request, env }) {
       plan = await ask({ ...input, temperature: 0 }); // once more, when the answer wasn't readable
     }
   } catch (e) {
-    const message = String(e?.message || e);
-    return json({
-      error: /neuron|4006|allocation/i.test(message) ? "The AI's free allowance for today is used up, try again tomorrow" : `The AI couldn't plan that (${message.slice(0, 160)})`,
-      ...(new URL(request.url).searchParams.has("debug") ? { raw: lastRaw.slice(0, 600) + " … " + lastRaw.slice(-600), length: lastRaw.length } : {}),
-    }, 502);
+    return failed(String(e?.message || e));
   }
-
-  const actions = cleanActions(Array.isArray(plan.actions) ? plan.actions : actionsFrom(plan));
-  const rule = plan.rule?.make && actions.length ? {
-    name: String(plan.rule.name || "").slice(0, 80),
-    categories: (plan.rule.categories || []).filter((c) => CATEGORIES.includes(c)),
-    condition: String(plan.rule.condition || "").slice(0, 300),
-    check: plan.rule.check === "category" && plan.rule.categories?.length ? "category" : "ai",
-  } : null;
-  return json({
-    understood: actions.length > 0,
-    reply: String(plan.reply || "").slice(0, 400),
-    actions,
-    summary: describe(actions),
-    rule,
-  });
+  return answer(plan, modalError ? "workers-ai (Modal couldn't be reached)" : "workers-ai");
 }

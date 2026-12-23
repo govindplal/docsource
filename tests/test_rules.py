@@ -1,10 +1,13 @@
-"""Rules the AI learned, done by the sync to new posts (pipeline/rules.py)."""
-import json
+"""Rules the AI learned, done on Modal to posts that fit (pipeline/rules.py)."""
 import tempfile
+import time
 import unittest
 
 from pipeline import rules
 from pipeline.store import LocalStore
+
+NOW = 2_000_000_000.0
+CREATED = (NOW - 3 * 3600) * 1000  # the rule was made 3 hours ago (ms, as the site writes it)
 
 
 class Site:
@@ -16,7 +19,7 @@ class Site:
         return {"success": True}
 
 
-def post(i, category, fetched=2000, **ai):
+def post(i, category, fetched, **ai):
     return {"id": f"ig:{i}", "platform": "ig", "status": "ok", "fetched_at": fetched, "text": f"caption {i}",
             "media": [{"type": "image", "key": f"media/ig/{i}/0.jpg"}],
             "ai": {"category": category, "title": f"Post {i}", **ai}}
@@ -26,70 +29,123 @@ class RulesTests(unittest.TestCase):
     def setUp(self):
         self.store = LocalStore(tempfile.mkdtemp())
         self.site = Site()
-        self.places = {"id": "r1", "name": "Places to visit", "categories": ["Places to visit"], "check": "category",
-                       "condition": "", "enabled": True, "created_at": 1_000_000, "from": "ig:0",
-                       "actions": [{"type": "list", "list": "Places I want to visit", "photos": "pictures"}, {"type": "bin"}]}
+        self.asked = []
+        self.rule = {"id": "r1", "name": "Places", "categories": ["Places to visit"], "condition": "a place to travel to",
+                     "check": "category", "enabled": True, "created_at": CREATED, "from": "ig:0",
+                     "instruction": "add to places I want to visit and remove it",
+                     "example": {"title": "Athirappilly falls", "category": "Places to visit"},
+                     "actions": [{"type": "list", "list": "Places I want to visit", "photos": "pictures"}, {"type": "bin"}]}
+        self.store.put_json("data/rules.json", {"rules": [self.rule]})
+        old, new = NOW - 30 * 86400, NOW - 1800
+        self.items = {p["id"]: p for p in [
+            post(0, "Places to visit", old),                                   # the rule came from this one
+            post(1, "Places to visit", new, title="Munnar tea hills"),         # new, fits
+            post(2, "Places to visit", new, title="15 places to see (unsure)"),  # new, the AI isn't sure
+            post(3, "Food and restaurants", new),                              # new, another category
+            post(4, "Places to visit", old, title="Vagamon pines"),           # older, fits
+            post(5, "Places to visit", old, title="Gym routine (no)"),         # older, doesn't fit
+            {**post(6, "Places to visit", new), "needs_ai": True},             # not sorted yet
+        ]}
 
-    def save_rules(self, *rs):
-        self.store.put_json("data/rules.json", {"rules": list(rs)})
+    def check(self, conversations):
+        self.asked += conversations
+        out = []
+        for c in conversations:
+            text = c[-1]["content"].split("The post to decide on:")[1].split("Is it the same kind")[0]
+            out.append("unsure" if "unsure" in text else "no" if "(no)" in text else "yes")
+        return out
 
-    def test_category_rule_runs_once_on_new_matching_posts(self):
-        self.save_rules(self.places)
-        items = {p["id"]: p for p in [post(1, "Places to visit"), post(2, "Food and restaurants"),
-                                      post(3, "Places to visit", fetched=500), post(0, "Places to visit")]}
-        counts = rules.apply(self.store, items, self.site)
-        self.assertEqual(counts["done"], 1)
-        op, body = self.site.calls[0]
-        self.assertEqual(op, "apply")
-        self.assertEqual(body["post"]["id"], "ig:1")  # not the old post, nor the one the rule came from
-        self.assertEqual(body["rule"], "r1")
-        self.assertEqual(body["post"]["media"][0]["key"], "media/ig/1/0.jpg")
-        # Next run: nothing again
+    def run_at(self, now, **kw):
+        return rules.run(self.store, self.items, self.site, self.check, now=now, **kw)
+
+    def present(self, minutes_ago):
+        self.store.put_json("data/presence.json", {"at": (NOW - minutes_ago * 60) * 1000})
+
+    def applied(self):
+        return [b["post"]["id"] for op, b in self.site.calls if op == "apply"]
+
+    def test_new_posts_wait_for_a_batch_then_only_yes_is_done(self):
+        self.present(1)  # you're here: older posts wait
+        self.assertEqual(self.run_at(NOW - 3600 + 600)["checked"], 0)  # new posts only 10 min old: they wait
+        self.present(-rules.NEW_WAIT / 60 + 1)  # still here two hours on
+        counts = self.run_at(NOW + rules.NEW_WAIT)
+        self.assertEqual(self.applied(), ["ig:1"])
+        self.assertEqual((counts["checked"], counts["unsure"]), (2, 1))
+        # the AI saw the rule, what was said and the example post
+        self.assertIn("a place to travel to", self.asked[0][-1]["content"])
+        self.assertIn("Athirappilly falls", self.asked[0][-1]["content"])
+        self.assertIn("add to places I want to visit", self.asked[0][-1]["content"])
+        # each post is asked about once
         self.site.calls.clear()
-        rules.apply(self.store, items, self.site)
+        self.present(-2 * rules.NEW_WAIT / 60 + 1)
+        self.run_at(NOW + 2 * rules.NEW_WAIT)
         self.assertEqual(self.site.calls, [])
 
-    def test_disabled_and_binned_posts_are_left(self):
-        self.save_rules({**self.places, "enabled": False})
-        items = {"ig:1": post(1, "Places to visit")}
-        self.assertEqual(rules.apply(self.store, items, self.site)["done"], 0)
-        self.save_rules(self.places)
-        self.store.put_json("data/bin.json", {"ids": {"ig:1": {"at": 1}}})
-        self.assertEqual(rules.apply(self.store, items, self.site)["done"], 0)
+    def test_older_posts_once_you_have_been_away(self):
+        self.present(10)
+        self.run_at(NOW)  # away 10 min of 30: older posts wait (new ones aren't due yet either)
+        self.assertEqual(self.applied(), [])
+        self.present(45)
+        counts = self.run_at(NOW)
+        self.assertEqual(sorted(self.applied()), ["ig:1", "ig:4"])  # new and older that fit; not 0, 2, 3, 5, 6
+        self.assertIn("away", counts["reason"])
+        st = self.store.get_json("data/rules_state.json")["r1"]
+        self.assertEqual((st["backfill"], st["older_checked"], st["older_matched"], st["older_unsure"]), ("done", 4, 2, 1))
+        self.assertNotIn("ig:6", st["seen"])  # waits until it's sorted
+        # done once: nothing more until new posts come
+        self.site.calls.clear()
+        self.run_at(NOW + 600)
+        self.assertEqual(self.site.calls, [])
 
-    def test_ai_rule_asks_and_waits_when_it_cannot(self):
-        rule = {**self.places, "id": "r2", "check": "ai", "categories": [], "condition": "a waterfall trek"}
-        self.save_rules(rule)
-        items = {"ig:1": post(1, "Places to visit", summary="Waterfall trek in Wayanad"), "ig:2": post(2, "Places to visit")}
-        # No AI this run: nothing done, nothing marked seen
-        self.assertEqual(rules.apply(self.store, items, self.site, run_ai=None)["checked"], 0)
-        asked = []
+    def test_away_setting_and_never(self):
+        self.store.put_json("data/settings.json", {"away_minutes": 0})
+        self.present(600)
+        self.run_at(NOW)
+        self.assertNotIn("ig:4", self.applied())
+        self.store.put_json("data/settings.json", {"away_minutes": 120})
+        self.run_at(NOW)
+        self.assertIn("ig:4", self.applied())
 
-        def run_ai(model, payload):
-            text = payload["messages"][1]["content"]
-            asked.append(text)
-            return {"choices": [{"message": {"content": json.dumps({"match": "Waterfall" in text})}}]}
+    def test_something_you_did_counts_as_being_here(self):
+        self.present(600)
+        self.store.put_json("data/activity.json", {"events": [{"by": "you", "at": (NOW - 300) * 1000}]})
+        self.run_at(NOW)
+        self.assertNotIn("ig:4", self.applied())
 
-        counts = rules.apply(self.store, items, self.site, run_ai=run_ai)
-        self.assertEqual((counts["checked"], counts["done"]), (2, 1))
-        self.assertIn("a waterfall trek", asked[0])
-        self.assertEqual([b["post"]["id"] for _, b in self.site.calls], ["ig:1"])
-
-    def test_failed_apply_is_tried_again(self):
-        self.save_rules(self.places)
+    def test_binned_disabled_and_failed(self):
+        self.present(600)
+        self.store.put_json("data/bin.json", {"ids": {"ig:4": {"at": 1}}})
 
         class Broken(Site):
             def call(self, op, **body):
-                raise RuntimeError("site down")
+                if body["post"]["id"] == "ig:1":
+                    raise RuntimeError("site down")
+                return super().call(op, **body)
 
-        items = {"ig:1": post(1, "Places to visit")}
-        self.assertEqual(rules.apply(self.store, items, Broken())["failed"], 1)
-        self.assertEqual(rules.apply(self.store, items, self.site)["done"], 1)
+        broken = Broken()
+        counts = rules.run(self.store, self.items, broken, self.check, now=NOW)
+        self.assertEqual(counts["failed"], 1)
+        self.assertEqual([b["post"]["id"] for _, b in broken.calls], [])
+        # tried again next time, though older posts are done
+        rules.run(self.store, self.items, self.site, self.check, now=NOW + rules.NEW_WAIT + 10)
+        self.assertEqual(self.applied(), ["ig:1"])
+        self.store.put_json("data/rules.json", {"rules": [{**self.rule, "enabled": False}]})
+        self.assertEqual(rules.work(self.store, self.items, NOW)["pairs"], [])
 
-    def test_unsorted_posts_wait(self):
-        self.save_rules(self.places)
-        items = {"ig:1": {**post(1, "Places to visit"), "needs_ai": True}}
-        self.assertEqual(rules.apply(self.store, items, self.site)["checked"], 0)
+    def test_a_post_binned_by_one_rule_is_left_by_the_next(self):
+        second = {**self.rule, "id": "r2", "created_at": CREATED + 1, "actions": [{"type": "tag", "add": ["trip"], "remove": []}]}
+        self.store.put_json("data/rules.json", {"rules": [self.rule, second]})
+        self.present(600)
+        self.run_at(NOW)
+        rules_per_post = [(b["post"]["id"], b["rule"]) for _, b in self.site.calls]
+        self.assertIn(("ig:1", "r1"), rules_per_post)
+        self.assertNotIn(("ig:1", "r2"), rules_per_post)
+
+    def test_unfinished_older_posts_continue(self):
+        self.present(600)
+        counts = self.run_at(NOW, deadline=time.time() - 1)
+        self.assertEqual(counts["checked"], 0)
+        self.assertNotEqual((self.store.get_json("data/rules_state.json") or {}).get("r1", {}).get("backfill"), "done")
 
 
 if __name__ == "__main__":

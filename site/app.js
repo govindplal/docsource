@@ -9,6 +9,8 @@ const state = {
   lists: {}, // your lists: id → { name, entries: [{ id, from, title, place, note, photos }] }
   rules: [], // what the AI learned from your instructions
   activity: [], // what you and the rules did, newest last
+  ruleState: {}, // per rule: whether older posts are done, how many were checked
+  settings: {}, // away_minutes: how long you're away before rules do older posts
   plan: null, askDone: null, // the AI's plan for the open post, and what was just done
   list: [], rendered: 0, cols: [], openId: null, openEntry: null, dirty: false, places: new Map(),
   build: null, hashOf: null, panel: null,
@@ -199,7 +201,8 @@ function absorbMeta(meta) {
   state.deleted = new Set(meta.deleted || []);
   state.notSaved = new Set(meta.not_saved || []);
   absorb({ tags: meta.tags || {}, bin: { ids: meta.bin || {} }, lists: { lists: meta.lists || {} },
-    rules: { rules: meta.rules || [] }, activity: { events: meta.activity || [] } });
+    rules: { rules: meta.rules || [] }, activity: { events: meta.activity || [] }, settings: meta.settings || {} });
+  state.ruleState = meta.rule_state || {};
 }
 
 // What a change sent back: the files it rewrote
@@ -215,6 +218,7 @@ function absorb(changed = {}) {
   if (changed.keep) state.keep = changed.keep;
   if (changed.groups) state.groups = changed.groups;
   if (changed.overrides) state.overrides = changed.overrides;
+  if (changed.settings) state.settings = changed.settings;
 }
 
 async function act(body) {
@@ -883,7 +887,7 @@ function askHTML(it) {
   return `<form id="ask-form"><label for="ask-text">Tell the AI what to do with this post</label>
       <textarea id="ask-text" rows="2" maxlength="800" placeholder="Add this to my places to visit with its photos, then remove the post">${esc(p?.instruction || "")}</textarea>
       <div class="row"><button class="btn" type="submit" id="ask-go"${p?.busy ? " disabled" : ""}>${p?.busy ? "Planning…" : "Plan it"}</button>
-      <p class="why" id="ask-msg" role="status">${esc(p?.error || (p && !p.busy && !p.understood ? p.reply || "The AI couldn't turn that into something it can do" : ""))}</p></div></form>
+      <p class="why" id="ask-msg" role="status">${esc(p?.busy ? waitText(p) : p?.error || (p && !p.understood ? p.reply || "The AI couldn't turn that into something it can do" : ""))}</p></div></form>
     <div id="ask-out">${planHTML(it)}</div>`;
 }
 
@@ -895,7 +899,7 @@ function planHTML(it) {
   const rule = p.rule || (it.ai?.category ? { name: it.ai.category, categories: [it.ai.category], condition: "", check: "category", suggested: false } : null);
   return `<div class="plan"><p>${esc(p.reply || "Here's the plan")}</p>
     <ul>${p.actions.map((a) => `<li>${esc(capital(describeAct(a)))}</li>`).join("")}</ul>
-    ${rule ? `<label class="check"><input type="checkbox" id="plan-rule"${rule.suggested === false ? "" : " checked"}><span>Do the same to new posts like it from now on<small>${esc(capital(ruleWhen(rule, true)))}</small></span></label>` : ""}
+    ${rule ? `<label class="check"><input type="checkbox" id="plan-rule"${rule.suggested === false ? "" : " checked"}><span>Do the same to posts like it from now on<small>${esc(ruleScope(rule))}</small></span></label>` : ""}
     <div class="row"><button class="btn primary" type="button" data-plan-do>Do it</button><button class="linkish" type="button" data-plan-cancel>Cancel</button></div></div>`;
 }
 
@@ -1080,10 +1084,20 @@ function describeAct(a) {
 }
 const describeActs = (acts) => joinWords(acts.map(describeAct).filter(Boolean));
 
-function ruleWhen(r, forNew = false) {
-  const who = forNew ? "for new posts" : "a new post";
-  if (r.check === "category" && r.categories?.length) return forNew ? `for new posts sorted into ${joinWords(r.categories, "or")}` : `a new post is sorted into ${joinWords(r.categories, "or")}`;
-  return `${who} the AI finds fit “${r.condition}”`;
+// Rules run on Modal: the AI checks each post in the rule's categories against the post it came from
+function ruleWhen(r) {
+  const cats = r.categories?.length ? ` in ${joinWords(r.categories, "or")}` : "";
+  return r.condition ? `the AI finds a post${cats} fits “${r.condition}”` : `the AI finds a post${cats} is like the one it came from`;
+}
+function awayMinutes() {
+  const m = Number(state.settings?.away_minutes);
+  return Number.isFinite(m) && m >= 0 ? m : 30;
+}
+const awayWords = (m) => (m >= 60 ? `${m / 60} ${m === 60 ? "hour" : "hours"}` : `${m} minutes`);
+function ruleScope(rule) {
+  const away = awayMinutes();
+  const which = rule.categories?.length ? `posts in ${joinWords(rule.categories, "or")} that are like this one` : `posts that fit “${rule.condition}”`;
+  return `The AI checks ${which}: new ones as they come in${away ? `, older ones once you've been away ${awayWords(away)}` : ""}. Ones it isn't sure about are left as they are`;
 }
 
 const ruleName = (by) => state.rules.find((r) => `rule:${r.id}` === by)?.name;
@@ -1123,15 +1137,36 @@ async function changeTags(it, add, remove) {
   }
 }
 
+// While the plan is coming: the GPU on Modal can take a minute or two to start
+function waitText(p) {
+  const s = Math.round((Date.now() - (p.started || Date.now())) / 1000);
+  return s < 8 ? "" : `Starting the AI on Modal, up to a couple of minutes the first time (${s}s)`;
+}
+
 async function askAI(it, instruction) {
   state.askDone = null;
-  state.plan = { id: it.id, instruction, busy: true };
+  const mine = { id: it.id, instruction, busy: true, started: Date.now() };
+  state.plan = mine;
   renderAsk(it);
+  const still = () => state.plan === mine && state.openId === it.id;
+  const tick = setInterval(() => {
+    const msg = $("#ask-msg");
+    if (still() && msg) msg.textContent = waitText(mine); else clearInterval(tick);
+  }, 1000);
   try {
-    const r = await postJSON("/api/instruct", { instruction, post: snapshotOf(it) });
+    let r = await postJSON("/api/instruct", { instruction, post: snapshotOf(it) });
+    while (r.pending && still()) {
+      if (Date.now() - mine.started > 5 * 60e3) throw new Error("The AI on Modal didn't answer in 5 minutes. Try again");
+      await new Promise((ok) => setTimeout(ok, 1500));
+      r = await getJSON(`/api/instruct?call=${encodeURIComponent(r.pending)}`);
+    }
+    if (!still()) return;
     state.plan = { id: it.id, instruction, ...r };
   } catch (e) {
+    if (!still()) return;
     state.plan = { id: it.id, instruction, error: e.message };
+  } finally {
+    clearInterval(tick);
   }
   renderAsk(it);
   $("#ask-out .plan [data-plan-do]")?.focus({ preventScroll: false });
@@ -1308,13 +1343,20 @@ function renderPanel() {
     for (const e of state.activity) uses.set(e.by, (uses.get(e.by) || 0) + 1);
     const rules = [...state.rules].reverse();
     body.innerHTML = !rules.length
-      ? `<p>No rules yet. Open a post, tell the AI what to do with it, and keep “Do the same to new posts like it” ticked: each sync then does it to new posts that fit</p>`
-      : `<p>Each sync does these to new posts that fit them. Posts saved before a rule was made are left as they are</p><ol class="rules">${rules.map((r) => {
+      ? `<p>No rules yet. Open a post, tell the AI what to do with it, and keep “Do the same to posts like it” ticked: the AI then does it to posts of the same kind, new ones as they come in and older ones once you've been away</p>`
+      : `<p>The AI on Modal checks each post against the post a rule came from: when it's the same kind, the rule is done to it; when it's not, or the AI isn't sure, it's left as it is. New posts are checked a few times a day, older posts once you've been away</p>
+        <div class="row"><span id="away-label">Do rules to older posts once I've been away</span><button class="pick boxed" id="away-pick" type="button" aria-haspopup="menu" aria-expanded="false" aria-labelledby="away-label away-pick"><span>${esc(awayMinutes() ? awayWords(awayMinutes()) : "never")}</span>${CHEVRON}</button></div>
+        <ol class="rules">${rules.map((r) => {
         const n = uses.get(`rule:${r.id}`) || 0;
+        const st = state.ruleState[r.id] || {};
+        const older = st.backfill === "done"
+          ? `Older posts: checked ${(st.older_checked || 0).toLocaleString()} on ${day(st.backfill_at)}, done to ${(st.older_matched || 0).toLocaleString()}${st.older_unsure ? `, ${st.older_unsure.toLocaleString()} left as the AI wasn't sure` : ""}`
+          : awayMinutes() ? `Older posts: once you've been away ${awayWords(awayMinutes())}` : "Older posts: left as they are";
         return `<li><div class="rule-top"><p class="t">${esc(r.name)}</p>
           <label class="switch"><input type="checkbox" data-rule-toggle="${esc(r.id)}"${r.enabled ? " checked" : ""}><span>${r.enabled ? "On" : "Off"}</span></label></div>
           <p class="d">When <b>${esc(ruleWhen(r))}</b>, it will <b>${esc(describeActs(r.actions))}</b></p>
-          <p class="d">Learned ${day(r.created_at / 1000)}${r.instruction ? ` from “${esc(r.instruction)}”` : ""}. ${n ? `Used ${n} ${n === 1 ? "time" : "times"} lately` : "Not used yet"}</p>
+          <p class="d">${esc(older)}. ${n ? `Done ${n} ${n === 1 ? "time" : "times"} lately` : "Not used yet"}</p>
+          <p class="d">Learned ${day(r.created_at / 1000)}${r.instruction ? ` from “${esc(r.instruction)}”` : ""}</p>
           <button class="linkish danger" type="button" data-rule-delete="${esc(r.id)}">Delete this rule</button></li>`;
       }).join("")}</ol>`;
   }
@@ -1497,6 +1539,16 @@ $("#add-form").addEventListener("submit", submitAdd);
 $("#close").addEventListener("click", () => $("#detail").close());
 $("#panel-close").addEventListener("click", () => $("#panel").close());
 $("#panel").addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
+$("#panel").addEventListener("click", (e) => {
+  const b = e.target.closest("#away-pick");
+  if (!b) return;
+  const now = awayMinutes();
+  openMenu(b, [15, 30, 60, 180].map((m) => ({ label: awayWords(m), value: m, on: now === m }))
+    .concat([{ sep: true }, { label: "Never: leave older posts as they are", value: 0, on: now === 0 }]), async (m) => {
+    try { await act({ op: "settings", away_minutes: m }); } catch (err) { alert(`Couldn't change it (${err.message})`); }
+    renderPanel();
+  });
+});
 $("#panel").addEventListener("change", (e) => {
   const t = e.target.closest("[data-rule-toggle]");
   if (t) setRule(t.dataset.ruleToggle, { enabled: t.checked });
@@ -1569,7 +1621,7 @@ new IntersectionObserver((entries) => {
 if (window.innerWidth < 720) $("#q").placeholder = "Search";
 lastCols = columnCount();
 paintThemeColor();
-load();
+load().then(here);
 setInterval(refreshMeta, 30_000);
 
 // The post's tags and the AI panel
@@ -1589,6 +1641,24 @@ $("#reader").addEventListener("submit", (e) => {
     if (text) askAI(it, text);
   }
 });
+// Start the GPU on Modal while you type, so the plan is quick (once every few minutes at most)
+let warmedAt = 0;
+$("#reader").addEventListener("focusin", (e) => {
+  if (e.target.id !== "ask-text" || Date.now() - warmedAt < 4 * 60e3) return;
+  warmedAt = Date.now();
+  postJSON("/api/instruct", { warm: true }).catch(() => {});
+});
+
+// You're here: the rules job waits until you've been away to do older posts
+let touchedAt = Date.now(), hereAt = 0;
+for (const ev of ["pointerdown", "keydown", "scroll", "touchstart"]) addEventListener(ev, () => { touchedAt = Date.now(); }, { passive: true });
+function here() {
+  if (Date.now() - touchedAt > 5 * 60e3 || Date.now() - hereAt < 4 * 60e3) return;
+  hereAt = Date.now();
+  postJSON("/api/act", { op: "here" }).catch(() => {});
+}
+setInterval(here, 60e3);
+
 $("#reader").addEventListener("keydown", (e) => {
   // Enter plans it; Shift+Enter starts a new line
   if (e.target.id === "ask-text" && e.key === "Enter" && !e.shiftKey && !e.isComposing) {

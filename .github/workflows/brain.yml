@@ -1,0 +1,63 @@
+# Deploys the AI for planning and rules on Modal (cloud/brain.py), on Modal's monthly credits:
+# Gemma 4 on a GPU that starts when needed and stops 5 minutes after its last job, the endpoint the
+# site plans through, and the job that does your rules to posts every 10 minutes.
+# Runs by itself when that code changes. "Try it" also plans once and checks two posts (a few
+# minutes of GPU). Needs the same secrets as "AI backlog (Modal)".
+name: AI for planning and rules (Modal)
+
+on:
+  push:
+    branches: [main]
+    paths: ["cloud/brain.py", "cloud/publish.py", "pipeline/rules.py", ".github/workflows/brain.yml"]
+  workflow_dispatch:
+    inputs:
+      test:
+        description: "Try it: plan once and check two posts"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: brain
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ vars.R2_BUCKET || 'docsource' }}
+      SITE_URL: ${{ vars.SITE_URL || 'https://docsource.pages.dev' }}
+      PYTHONPATH: ${{ github.workspace }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check settings
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then
+            echo "::error::Add MODAL_TOKEN_ID and MODAL_TOKEN_SECRET (modal.com → Settings → API tokens) as repository secrets."
+            exit 1
+          fi
+      - name: Install Modal
+        run: pip install modal==1.7.1 boto3
+      - name: Give Modal the R2 settings
+        # Stored as a Modal secret named docsource-r2; nothing is printed
+        run: |
+          modal secret create docsource-r2 --force \
+            R2_ACCOUNT_ID="$R2_ACCOUNT_ID" R2_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" \
+            R2_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY" R2_BUCKET="$R2_BUCKET" > /dev/null
+      - name: Deploy
+        run: modal deploy cloud/brain.py
+      - name: Tell the site
+        run: python cloud/publish.py
+      - name: Try it
+        if: inputs.test
+        run: modal run cloud/brain.py --test

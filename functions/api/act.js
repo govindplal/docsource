@@ -6,6 +6,8 @@
 //   op "unlist"     remove an entry from a list (its photos go too): { list, entry }
 //   op "drop-list"  delete a whole list and its photos: { list }
 //   op "rule"       turn a rule on or off: { rule, enabled }; or delete it: { rule, remove: true }
+//   op "here"       you're on the site (the rules job waits until you've been away to do older posts)
+//   op "settings"   { away_minutes }: how long you're away before rules do older posts (0: never)
 
 import { cleanRule, readJSON, run, writeJSON } from "../../lib/actions.js";
 
@@ -75,6 +77,18 @@ export async function onRequestPost({ request, env }) {
         for (let i = 0; i < keys.length; i += 100) await B.delete(keys.slice(i, i + 100));
         await writeJSON(B, "data/lists.json", lists);
         return json({ ok: true, changed: { lists } });
+      }
+      case "here": {
+        // You're using the site: rules wait to do older posts until you've been away a while
+        await writeJSON(B, "data/presence.json", { at: Date.now() });
+        return json({ ok: true });
+      }
+      case "settings": {
+        const settings = await readJSON(B, "data/settings.json", {});
+        const away = Number(body.away_minutes);
+        if (Number.isFinite(away) && away >= 0 && away <= 7 * 24 * 60) settings.away_minutes = Math.round(away);
+        await writeJSON(B, "data/settings.json", settings);
+        return json({ ok: true, changed: { settings } });
       }
       case "rule": {
         const rules = await readJSON(B, "data/rules.json", { rules: [] });

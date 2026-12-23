@@ -101,6 +101,25 @@ const AI = {
 };
 
 const env = { MEDIA: new FolderBucket(), AI };
+
+// FAKE_MODAL=1: a stand-in for the Modal endpoint (cloud/brain.py), answering after a few seconds
+const calls = new Map();
+if (process.env.FAKE_MODAL) await env.MEDIA.put("config/modal.json", JSON.stringify({ url: `http://localhost:${PORT}/fake-modal` }));
+async function fakeModal(url, request) {
+  const path = url.pathname.replace("/fake-modal", "");
+  if (path === "/warm") return Response.json({ ok: true });
+  if (path === "/plan") {
+    const body = await request.json();
+    const id = `fc-${Math.random().toString(36).slice(2, 14).toUpperCase()}`;
+    calls.set(id, { at: Date.now(), text: (await AI.run("", { messages: body.messages })).choices[0].message.content });
+    return Response.json({ call: id });
+  }
+  if (path === "/result") {
+    const c = calls.get(url.searchParams.get("call"));
+    return Response.json(!c ? { done: true, error: "unknown call" } : Date.now() - c.at < 4000 ? { done: false } : { done: true, text: c.text });
+  }
+  return new Response("Not found", { status: 404 });
+}
 const routes = new Map();
 async function handler(rel) {
   if (!routes.has(rel)) routes.set(rel, import(pathToFileURL(path.join(ROOT, "functions", rel)).href));
@@ -115,7 +134,9 @@ createServer(async (req, res) => {
     const body = chunks.length ? Buffer.concat(chunks) : undefined;
     const request = new Request(url, { method: req.method, headers: req.headers, body: req.method === "GET" || req.method === "HEAD" ? undefined : body, duplex: "half" });
     let response;
-    if (url.pathname.startsWith("/api/")) {
+    if (url.pathname.startsWith("/fake-modal/")) {
+      response = await fakeModal(url, request);
+    } else if (url.pathname.startsWith("/api/")) {
       const name = url.pathname.slice(5).replace(/[^a-z-]/g, "");
       if (name === "search") response = Response.json({ results: [], note: "no search locally" });
       else {
