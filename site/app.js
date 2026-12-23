@@ -53,11 +53,12 @@ function day(ts) {
 function md(src) {
   const lines = String(src || "").replace(/\r/g, "").split("\n");
   let html = "", list = null, para = [], code = null, rows = null;
-  const inline = (t) => linkify(esc(t))
+  const inline = (t) => linkify(esc(t.replace(/\[\\\[[^\]]{1,12}\\\]\]\([^)]*\)/g, ""))) // without footnote marks, [\[1\]](…)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
     .replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<em>$2</em>")
-    .replace(/\[([^\]]+)\]\(<a href="([^"]+)"[^>]*>[^<]*<\/a>\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
+    .replace(/\[([^\]]+)\]\(<a href="([^"]+)"[^>]*>[^<]*<\/a>\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/\\([[\]()*_#~.-])/g, "$1");
   const flushPara = () => { if (para.length) { html += `<p>${inline(para.join(" "))}</p>`; para = []; } };
   const flushList = () => { if (list) { html += `</${list}>`; list = null; } };
   const flushTable = () => {
@@ -761,7 +762,8 @@ function buildTile(it) {
   }
 
   const turned = d === "content";
-  const body = turned ? (it.ai?.summary || firstLine(it.ai?.content, 400)) : (it.text || it.article?.text || "");
+  let body = turned ? (it.ai?.summary || firstLine(it.ai?.content, 400)) : (it.text || it.article?.text || "");
+  if (isDoc(it)) body = body.replace(/\[\\\[[^\]]{1,12}\\\]\]\([^)]*\)/g, "").replace(/!?\[([^\]]*)\]\([^)\s]*\)?/g, "$1"); // a link's words, not its address
   const head = turned ? it.ai?.title : (it.doc?.title || it.article?.title || "");
   a.innerHTML = `
     <div class="clip ${turned ? "turned" : ""} ${it.quote ? "quoteish" : ""}">
@@ -1602,7 +1604,9 @@ function afterChange() {
   const open = state.openId && state.byId.get(state.openId);
   if (open && $("#detail").open) {
     state.dirty = true;
+    const y = $("#reader").scrollTop; // stay where you were reading
     renderDetail(open);
+    $("#reader").scrollTop = y;
   } else {
     apply();
   }
