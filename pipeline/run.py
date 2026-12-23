@@ -83,7 +83,7 @@ def _keep_segments(store: Store | None, item: dict) -> None:
 
 def _sort_doc(item: dict, store: Store | None) -> None:
     """A document's category, summary and tags, from its first few thousand characters."""
-    if analyze.backend() not in ("workers", "site") or analyze.paused():
+    if not analyze.enabled() or analyze.paused():
         return  # still waiting: the next run asks
     if item["platform"] == "wb" and store is not None:
         try:
@@ -116,7 +116,7 @@ def _run_ai(item: dict, files: list[tuple[Path, str]], workdir: Path, store: Sto
     if not files:
         # Text-only posts show as they are; the AI only gives them a category, when it can
         item["ai"], item["needs_ai"] = None, False
-        if analyze.backend() in ("workers", "site") and not analyze.paused():
+        if analyze.enabled() and not analyze.paused():
             try:
                 item["ai"] = analyze.categorise_text(item)
             except Exception:
@@ -480,7 +480,7 @@ def sync() -> dict:
             def transcribe(video: Path, workdir: Path) -> list:
                 return analyze._transcribe(video, workdir, 0)[2]
 
-            can_listen = analyze.backend() in ("workers", "site") and not analyze.exhausted()
+            can_listen = analyze.enabled() and not analyze.exhausted()
             search_counts = search.index(store, items, min(deadline, time.time() + config.SEARCH_MINUTES * 60),
                                          analyze._site_proof, transcribe=transcribe if can_listen else None)
         except Exception as e:

@@ -32,11 +32,7 @@ CF_VISION_MODEL = env("CF_VISION_MODEL", "@cf/google/gemma-4-26b-a4b-it")
 # Speech is billed by the minute, so only the first minutes of long videos are transcribed
 MAX_AUDIO_MINUTES = float(env("MAX_AUDIO_MINUTES", "8"))
 
-GEMINI_API_KEY = env("GEMINI_API_KEY")
-GEMINI_MODEL = env("GEMINI_MODEL", "gemini-3.8-flash")
-USE_GEMINI = env("USE_GEMINI", "") == "1"  # off by default: Workers AI or the Modal job sort instead
-
-# Notion pages come in when this is set: the token of an internal connection you've shared pages with
+# Notion pages come in when this is set: a personal access token (or an internal connection's, for some pages only)
 NOTION_TOKEN = env("NOTION_TOKEN")
 NOTION_MINUTES = float(env("NOTION_MINUTES", "30"))  # at most this long a run, the rest next time
 

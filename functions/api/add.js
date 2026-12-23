@@ -3,13 +3,9 @@
 
 import { startSync } from "../../lib/github.js";
 import { saveUpload } from "../../lib/docs.js";
-import { saveLinks } from "../../lib/pages.js";
+import { saveLinks, stamp } from "../../lib/pages.js";
 
 const MAX_BYTES = 90 * 1024 * 1024;
-
-function stamp() {
-  return new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
-}
 
 export async function onRequestPost({ request, env }) {
   let form;

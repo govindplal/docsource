@@ -18,7 +18,6 @@ import time
 from . import extract
 from .store import Store
 
-PLATFORMS = ("nt", "gd", "up", "nb", "wb")
 INBOX = "docs-inbox/"
 ID = re.compile(r"^(nt|gd|up|nb|wb):[\w-]{1,80}$")
 PASSAGE = 1200     # characters per passage for word search

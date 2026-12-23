@@ -38,7 +38,6 @@ class WorkersAITests(unittest.TestCase):
         self.patches = [
             mock.patch.object(config, "CF_AI_TOKEN", "test-token"),
             mock.patch.object(config, "CF_ACCOUNT_ID", "acct"),
-            mock.patch.object(config, "GEMINI_API_KEY", None),
         ]
         for p in self.patches:
             p.start()

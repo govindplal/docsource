@@ -1,11 +1,7 @@
 // Your choices (show as, keep or hide, groups, tags, the bin, lists, rules), what was done lately, and
 // the sync status line.
 
-async function readJSON(bucket, key, fallback) {
-  const obj = await bucket.get(key);
-  if (!obj) return fallback;
-  try { return await obj.json(); } catch { return fallback; }
-}
+import { readJSON } from "../../lib/actions.js";
 
 export async function onRequestGet({ env }) {
   const [overrides, keep, groups, deleted, notSaved, state, queue, inbox, aiJob, search, searchJob,

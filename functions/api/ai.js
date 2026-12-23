@@ -1,7 +1,8 @@
 // Results from the "Sort on this computer" page. Each one waits in R2 at ai/<id>.json
 // until the next sync merges it into the library and moves it to ai-done/.
 
-const ID = /^(x|ig):[\w-]{1,40}$/;
+import { ID } from "../../lib/ids.js";
+
 const MAX_BYTES = 300_000;
 
 const keyFor = (id) => `ai/${id.replace(":", "_")}.json`;
@@ -13,7 +14,7 @@ export async function onRequestGet({ env }) {
   do {
     const page = await env.MEDIA.list({ prefix: "ai/", delimiter: "/", cursor, limit: 1000 });
     for (const obj of page.objects) {
-      const m = obj.key.match(/^ai\/(x|ig)_(.+)\.json$/);
+      const m = obj.key.match(/^ai\/([a-z]+)_(.+)\.json$/);
       if (m) pending.push(`${m[1]}:${m[2]}`);
     }
     cursor = page.truncated ? page.cursor : undefined;

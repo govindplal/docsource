@@ -1,7 +1,7 @@
 name: sync
 
 # Reads new links from the R2 inbox, fetches the posts, stores media in R2 and asks the AI
-# (Cloudflare Workers AI, or Gemini) how to show each one. Merges results from the
+# (Cloudflare Workers AI) how to show each one. Merges results from the
 # "Sort on this computer" page too. Runs hourly, when you press "Run workflow", and (if the site has a
 # GITHUB_TOKEN) right after you add links on the site and when your laptop comes on (the extension
 # asks). Each run ends by starting your rules on Modal.
@@ -48,9 +48,6 @@ jobs:
       CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || secrets.R2_ACCOUNT_ID }}
       CF_VISION_MODEL: ${{ vars.CF_VISION_MODEL || '@cf/google/gemma-4-26b-a4b-it' }}
       CF_SPEECH_MODEL: ${{ vars.CF_SPEECH_MODEL || '@cf/openai/whisper-large-v3-turbo' }}
-      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-3.8-flash' }}
-      USE_GEMINI: ${{ vars.USE_GEMINI }}
       NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}   # optional: brings in the Notion pages you share with it
       NOTION_MINUTES: ${{ vars.NOTION_MINUTES || '30' }}
       SEARCH_MINUTES: ${{ inputs.search_minutes || vars.SEARCH_MINUTES || '40' }}

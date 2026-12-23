@@ -1,10 +1,9 @@
 """python -m pipeline <command>
 
-  sync              read the inbox, fetch new posts, run Gemini, update the index
+  sync              read the inbox, fetch new posts, run the AI, update the index
   add FILE|LINK...  put an export file or links into the inbox (use - for stdin)
   smoke             fetch one X post and one Instagram reel into a temp folder (no AI, no R2)
   check             test the R2 and AI settings without adding anything to the library
-  serve [PORT]      preview the site against LOCAL_STORE (default port 8787)
 """
 import sys
 import tempfile
@@ -36,10 +35,9 @@ def cmd_smoke() -> None:
     import os
 
     os.environ["LOCAL_STORE"] = tempfile.mkdtemp(prefix="ds-smoke-")
-    os.environ.pop("GEMINI_API_KEY", None)
     from . import config
 
-    config.LOCAL_STORE, config.GEMINI_API_KEY = os.environ["LOCAL_STORE"], None
+    config.LOCAL_STORE = os.environ["LOCAL_STORE"]
     from .links import Link
     from .run import process_link
     from .store import open_store
@@ -58,17 +56,9 @@ def cmd_smoke() -> None:
     sys.exit(0 if ok else 1)
 
 
-def analyze_backend():
-    from . import analyze
-
-    return analyze.backend()
-
-
 def cmd_check() -> None:
     """Writes and reads one small file in R2 and makes one small AI request."""
-    import json
-
-    from . import config
+    from . import analyze, config
 
     ok = True
     try:
@@ -84,11 +74,9 @@ def cmd_check() -> None:
         ok = False
         print(f"::error title=storage::{type(e).__name__}: {str(e)[:300]}")
 
-    if analyze_backend() in ("workers", "site"):
+    if analyze.enabled():
         try:
             import subprocess
-
-            from . import analyze
 
             tmp = Path(tempfile.mkdtemp(prefix="ds-check-"))
             video = tmp / "check.mp4"
@@ -98,7 +86,7 @@ def cmd_check() -> None:
             item = {"id": "x:0", "platform": "x", "author": {"handle": "docsource"},
                     "text": "A settings check: a colour test pattern with a tone"}
             try:
-                result = analyze.analyze_workers(item, [(video, "video")], tmp, always_look=True)
+                result = analyze.analyze(item, [(video, "video")], tmp, always_look=True)
             finally:
                 analyze.finish()
             print(f"::notice title=workers ai::{result['model']} answered through the {analyze.backend()}: "
@@ -109,16 +97,16 @@ def cmd_check() -> None:
             else:
                 ok = False
                 print(f"::error title=workers ai::{type(e).__name__}: {str(e)[:300]}")
-    elif not config.GEMINI_API_KEY:
+    else:
         ok = False
         print("::error title=ai::No AI is set up: the R2 settings (for the site's Workers AI) are missing")
-    if analyze_backend() == "site" and config.SEARCH:
+    if analyze.backend() == "site" and config.SEARCH:
         # Search: the database and vector index bindings, and one text and two picture embeddings
         try:
             import base64
             import subprocess
 
-            from . import analyze, search
+            from . import search
 
             site = search.Site(analyze._site_proof)
             ready = site.call("status")
@@ -140,24 +128,6 @@ def cmd_check() -> None:
             print(f"::error title=search::{type(e).__name__}: {str(e)[:300]}")
         finally:
             analyze.finish()
-    if analyze_backend() != "gemini":
-        pass
-    else:
-        try:
-            from google import genai
-
-            client = genai.Client(api_key=config.GEMINI_API_KEY)
-            resp = client.models.generate_content(model=config.GEMINI_MODEL, contents="Reply with the single word: ok")
-            print(f"::notice title=gemini::{config.GEMINI_MODEL} answered {resp.text.strip()[:20]!r}")
-        except Exception as e:
-            ok = False
-            print(f"::error title=gemini::{config.GEMINI_MODEL} failed: {str(e)[:250]}")
-            try:
-                names = [m.name.split("/")[-1] for m in genai.Client(api_key=config.GEMINI_API_KEY).models.list()
-                         if "flash" in m.name and "generateContent" in (m.supported_actions or [])]
-                print(f"::notice title=gemini models::available flash models: {', '.join(names[:12])}")
-            except Exception:
-                pass
     sys.exit(0 if ok else 1)
 
 
@@ -183,9 +153,6 @@ def main() -> None:
             search.evaluate(open_store(), queries, analyze._site_proof)
         finally:
             analyze.finish()
-    elif cmd == "serve":
-        from .devserver import serve
-        serve(int(args[1]) if len(args) > 1 else 8787)
     else:
         print(__doc__)
 

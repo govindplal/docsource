@@ -228,4 +228,13 @@ assert.equal(env.MEDIA.files.get(sent.file), "<p>words</p>");
 assert.deepEqual(linksIn("see (https://a.com/b) and https://en.wikipedia.org/wiki/X_(film), ok"), ["https://a.com/b", "https://en.wikipedia.org/wiki/X_(film)"]);
 assert.equal((await send("/manifest.webmanifest")).status, 200);
 
+// Your clicks and a rule at the same moment: neither is lost
+import { onRequestPost as override } from "../../functions/api/override.js";
+import { onRequestPost as remove } from "../../functions/api/delete.js";
+const post = (fn, body) => fn({ request: new Request(O, { method: "POST", body: JSON.stringify(body) }), env });
+await Promise.all([post(override, { id: "ig:abc", keep: false }), post(override, { id: "x:9", keep: true }), post(override, { id: "x:10", group: "Later" }), post(remove, { ids: ["x:1"] }), post(remove, { ids: ["x:2"] })]);
+assert.deepEqual(env.MEDIA.json("data/keep.json"), { "ig:abc": false, "x:9": true });
+assert.deepEqual(env.MEDIA.json("data/groups.json"), { "x:10": "Later" });
+assert.deepEqual(env.MEDIA.json("data/deleted.json").ids.sort(), ["x:1", "x:2"]);
+
 console.log("mcp ok");

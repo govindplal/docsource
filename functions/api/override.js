@@ -2,16 +2,8 @@
 // show as media or text (`display`, one post), keep in the library or hide (`keep`), and put
 // posts in a group of your own (`group`, a name). null puts a choice back to the AI's.
 
+import { oneAtATime, readJSON, writeJSON } from "../../lib/actions.js";
 import { ID } from "../../lib/ids.js";
-
-async function readJSON(bucket, key) {
-  const obj = await bucket.get(key);
-  return obj ? await obj.json().catch(() => ({})) : {};
-}
-
-async function writeJSON(bucket, key, data) {
-  await bucket.put(key, JSON.stringify(data), { httpMetadata: { contentType: "application/json" } });
-}
 
 export async function onRequestPost({ request, env }) {
   let body;
@@ -20,10 +12,14 @@ export async function onRequestPost({ request, env }) {
   if (!ids.length || ids.length > 20000 || !ids.every((id) => ID.test(id))) {
     return Response.json({ error: "Unknown post id" }, { status: 400 });
   }
+  return oneAtATime(env, () => save(env, ids, body));
+}
+
+async function save(env, ids, body) {
   const out = { ok: true };
 
   if ("keep" in body) {
-    const keep = await readJSON(env.MEDIA, "data/keep.json");
+    const keep = await readJSON(env.MEDIA, "data/keep.json", {});
     for (const id of ids) {
       if (body.keep === true || body.keep === false) keep[id] = body.keep;
       else delete keep[id];
@@ -34,7 +30,7 @@ export async function onRequestPost({ request, env }) {
 
   if ("group" in body) {
     const name = typeof body.group === "string" ? body.group.trim().replace(/\s+/g, " ").slice(0, 60) : "";
-    const groups = await readJSON(env.MEDIA, "data/groups.json");
+    const groups = await readJSON(env.MEDIA, "data/groups.json", {});
     for (const id of ids) {
       if (name) groups[id] = name;
       else delete groups[id];
@@ -44,7 +40,7 @@ export async function onRequestPost({ request, env }) {
   }
 
   if ("display" in body) {
-    const overrides = await readJSON(env.MEDIA, "data/overrides.json");
+    const overrides = await readJSON(env.MEDIA, "data/overrides.json", {});
     if (body.display === "media" || body.display === "content") overrides[ids[0]] = body.display;
     else delete overrides[ids[0]];
     await writeJSON(env.MEDIA, "data/overrides.json", overrides);

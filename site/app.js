@@ -319,7 +319,7 @@ function renderStatus() {
   }
   const el = $("#status");
   el.textContent = parts.join(", ");
-  if (needAI && !jobLive) {
+  if (state.items.some((it) => it.needs_ai && allMedia(it).length) && !jobLive) {
     const a = document.createElement("a");
     a.href = "/sort";
     a.textContent = "sort them on this computer";

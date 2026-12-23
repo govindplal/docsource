@@ -2,6 +2,7 @@
 // media from R2, drops them from the library and never adds them again (even if the extension
 // sends them). It doesn't touch your saves on Instagram or X.
 
+import { oneAtATime, readJSON, writeJSON } from "../../lib/actions.js";
 import { ID } from "../../lib/ids.js";
 
 export async function onRequestPost({ request, env }) {
@@ -11,11 +12,9 @@ export async function onRequestPost({ request, env }) {
   if (!ids.length || ids.length > 20000 || !ids.every((id) => ID.test(id))) {
     return Response.json({ error: "Send the ids of the posts to delete" }, { status: 400 });
   }
-  const obj = await env.MEDIA.get("data/deleted.json");
-  const current = obj ? await obj.json().catch(() => ({})) : {};
-  const all = [...new Set([...(current.ids || []), ...ids])];
-  await env.MEDIA.put("data/deleted.json", JSON.stringify({ ids: all, updated_at: Date.now() }), {
-    httpMetadata: { contentType: "application/json" },
+  await oneAtATime(env, async () => {
+    const deleted = await readJSON(env.MEDIA, "data/deleted.json", {});
+    await writeJSON(env.MEDIA, "data/deleted.json", { ids: [...new Set([...(deleted.ids || []), ...ids])], updated_at: Date.now() });
   });
   return Response.json({ ok: true, deleted: ids.length });
 }
