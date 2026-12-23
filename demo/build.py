@@ -22,6 +22,7 @@ def call(self, op, **body):
     if op == "status": return {"success": True, "db": True, "vectors": True, "ai": True}
     kept.append({"op": op, **body}); return {"success": True, "posts": 0, "count": 0}
 search.Site.call = call
+analyze._site_proof()  # once, before the workers start
 try:
     print("index", search.index(store, items, time.time() + 1500, analyze._site_proof))
     qs = json.loads(Path("demo/queries.json").read_text())
