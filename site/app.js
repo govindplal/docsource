@@ -1155,10 +1155,16 @@ async function askAI(it, instruction) {
   }, 1000);
   try {
     let r = await postJSON("/api/instruct", { instruction, post: snapshotOf(it) });
+    let misses = 0;
     while (r.pending && still()) {
       if (Date.now() - mine.started > 5 * 60e3) throw new Error("The AI on Modal didn't answer in 5 minutes. Try again");
       await new Promise((ok) => setTimeout(ok, 1500));
-      r = await getJSON(`/api/instruct?call=${encodeURIComponent(r.pending)}`);
+      try {
+        r = await getJSON(`/api/instruct?call=${encodeURIComponent(r.pending)}`);
+        misses = 0;
+      } catch (e) {
+        if (++misses >= 4) throw e; // a passing hiccup is asked again
+      }
     }
     if (!still()) return;
     state.plan = { id: it.id, instruction, ...r };

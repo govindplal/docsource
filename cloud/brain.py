@@ -26,7 +26,7 @@ except ImportError:
     FastAPI = HTTPException = Request = None
 
 APP_NAME = "docsource-brain"
-VERSION = "3"  # bump to see a deploy has taken over (GET /version)
+VERSION = "4"  # bump to see a deploy has taken over (GET /version)
 MODEL = "google/gemma-4-26B-A4B-it"
 IDLE_SECONDS = 300  # the GPU stops 5 minutes after its last job
 SITE_URL = os.environ.get("SITE_URL", "https://docsource.pages.dev").rstrip("/")
@@ -76,25 +76,26 @@ class Brain:
 
     @modal.method()
     def plan(self, messages: list, schema: dict) -> str:
-        """One plan as JSON text. Asked once more if it comes back unreadable or names things to do
-        but does none of them."""
+        """One plan as JSON text. It lists each part of what you said first: if a part has no action in
+        the checklist (it said "tag it" but tagged nothing), it's asked again, and the most complete
+        answer wins."""
         from vllm import SamplingParams
         from vllm.sampling_params import StructuredOutputsParams
 
-        text = ""
-        for temperature in (0.1, 0.4):
+        best, best_missing = "", None
+        for temperature in (0.1, 0.5, 0.8):
             params = SamplingParams(temperature=temperature, max_tokens=700, structured_outputs=StructuredOutputsParams(
                 json=schema, disable_any_whitespace=True))
             text = self._chat([messages], params)[0]
             try:
-                plan = json.loads(text)
-            except ValueError:
+                missing = parts_missing(json.loads(text))
+            except (ValueError, AttributeError, TypeError):
                 continue
-            does = plan.get("bin") or plan.get("keep") or plan.get("show_as") or (plan.get("group") or {}).get("change") \
-                or (plan.get("list") or {}).get("add") or (plan.get("tags") or {}).get("add") or (plan.get("tags") or {}).get("remove")
-            if does or not plan.get("parts"):
-                return text
-        return text
+            if best_missing is None or missing < best_missing:
+                best, best_missing = text, missing
+            if missing == 0:
+                break
+        return best
 
     @modal.method()
     def check(self, conversations: list) -> list[str]:
@@ -107,6 +108,29 @@ class Brain:
         params = SamplingParams(temperature=0, max_tokens=4,
                                 structured_outputs=StructuredOutputsParams(choice=["yes", "no", "unsure"]))
         return [t.strip().lower() for t in self._chat(conversations, params)]
+
+
+# Which checklist field each part of an instruction needs, by its words (the first that fits)
+CUES = [
+    (("tag",), lambda p: (p.get("tags") or {}).get("add") or (p.get("tags") or {}).get("remove")),
+    (("list",), lambda p: (p.get("list") or {}).get("add")),
+    (("group",), lambda p: (p.get("group") or {}).get("change")),
+    (("show it as", "show as", "as text", "as media"), lambda p: p.get("show_as")),
+    (("hide", "unhide", "keep it in the library"), lambda p: p.get("keep")),
+    (("bin", "remove", "delete", "get rid", "trash"), lambda p: p.get("bin")),
+]
+
+
+def parts_missing(plan: dict) -> int:
+    """How many of the parts it listed have nothing in the checklist."""
+    missing = 0
+    for part in plan.get("parts") or []:
+        words = str(part).lower()
+        for cues, done in CUES:
+            if any(c in words for c in cues):
+                missing += 0 if done(plan) else 1
+                break
+    return missing
 
 
 # ---------- R2 and the site ----------
