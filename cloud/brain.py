@@ -11,7 +11,6 @@
 
 Deployed by .github/workflows/brain.yml, which also tells the site its address (config/modal.json).
 """
-from __future__ import annotations
 
 import json
 import os
