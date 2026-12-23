@@ -230,9 +230,10 @@ dialog::backdrop { background: rgb(10 12 14 / .72); }
 .slider-ctl { position: absolute; bottom: 14px; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; align-items: center; color: #fff; font-size: 13px; font-variant-numeric: tabular-nums; }
 .slider-ctl button { width: 34px; height: 34px; border-radius: 50%; border: 0; background: rgb(255 255 255 / .16); color: #fff; cursor: pointer; font-size: 18px; }
 
+.reader, .panel-body { scrollbar-width: thin; scrollbar-color: var(--rule) transparent; }
 .reader { overflow-y: auto; padding: 56px clamp(20px, 3vw, 40px) 40px; }
 .reader:focus { outline: none; } /* the dialog focuses the scrolling pane when it opens */
-.detail-inner.textonly .reader { max-width: 760px; width: 100%; margin: 0 auto; }
+.detail-inner.textonly .reader { width: 100%; padding-inline: max(clamp(20px, 3vw, 40px), calc((100% - 680px) / 2)); }
 .reader .who-line { display: flex; align-items: baseline; gap: 10px; font-size: 14px; color: var(--muted); margin-bottom: 14px; }
 .reader .who-line strong { color: var(--ink); font-weight: 620; }
 .reader h2 { font-size: 24px; line-height: 1.22; margin: 0 0 12px; text-wrap: balance; font-variation-settings: "wdth" 104; font-weight: 680; }
