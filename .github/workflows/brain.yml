@@ -15,6 +15,10 @@ on:
         description: "Try it: plan once and check two posts"
         type: boolean
         default: false
+      debug:
+        description: "Show the app's versions, containers and logs while calling the endpoint"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -77,3 +81,19 @@ jobs:
       - name: Try it
         if: inputs.test
         run: modal run cloud/brain.py --test
+      - name: Diagnose
+        if: inputs.debug
+        run: |
+          modal app list || true
+          modal app history docsource-brain || true
+          modal container list || true
+          URL=$(python -c "import modal; print(modal.Function.from_name('docsource-brain', 'web').get_web_url())")
+          (timeout 75 modal app logs docsource-brain > logs.txt 2>&1 &)
+          sleep 8
+          for i in 1 2 3; do
+            curl -s -m 40 "$URL/version"; echo
+            curl -s -m 40 -X POST "$URL/plan" -H 'content-type: application/json' -d '{"key":"00"}'; echo
+            sleep 5
+          done
+          sleep 50
+          tail -c 6000 logs.txt
