@@ -2,7 +2,7 @@
 // media from R2, drops them from the library and never adds them again (even if the extension
 // sends them). It doesn't touch your saves on Instagram or X.
 
-const ID = /^(x|ig):[\w-]{1,40}$/;
+import { ID } from "../../lib/ids.js";
 
 export async function onRequestPost({ request, env }) {
   let body;

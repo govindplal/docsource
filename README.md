@@ -1,6 +1,6 @@
 # docsource
 
-Everything I save on X and Instagram, in one private site. Videos stay videos, images stay images, text stays text. When a reel or a screenshot is only there for the information in it, the AI turns it into readable text instead, and I can flip any post back
+Everything I save on X and Instagram, next to my Notion pages, Google Drive files, uploads and notes, in one private site that AI agents can search and add to. Videos stay videos, images stay images, text stays text. When a reel or a screenshot is only there for the information in it, the AI turns it into readable text instead, and I can flip any post back
 
 ## How it works
 
@@ -55,6 +55,26 @@ A sync works on four posts at a time for up to about five and a half hours, so e
 To install: download this repo (or the zip), open `chrome://extensions`, switch on Developer mode, press **Load unpacked** and pick the `extension` folder (to update it, replace the folder and press the reload arrow on its card). Then open your docsource site in the same Chrome and sign in, since the extension sends links with that login. Put your Instagram username in the popup (or just open your Saved page once and it fills it in)
 
 It only reads pages you can already see, and only sends post links: the sync job fetches the posts themselves
+
+## Documents
+
+Notion pages, Google Drive files, uploads and notes sit in the library next to posts (the **Documents** filter), with their full text to read and search. The site's ⋯ menu → **Agents and sources** shows how each one is doing
+
+- **Notion** (`pipeline/notion.py`): make an [internal connection](https://www.notion.so/profile/integrations) that can only read content, choose the pages it may see, and add its token as the repository secret `NOTION_TOKEN`. Every sync lists the shared pages and reads new and edited ones
+- **Google Drive** ([`tools/drive-sync.gs`](tools/drive-sync.gs)): a script that runs every hour in your own Google account, so no Google key is stored here. It sends every Doc, Sheet and Slides file you own, and PDFs, Word files and the like only from a Drive folder named `docsource`. Set-up steps are at the top of the script; [`drive-sync.appsscript.json`](tools/drive-sync.appsscript.json) keeps it to reading
+- **Uploads**: Add → documents or pictures. The original is kept next to its text
+- **Notes**: saved by agents (below)
+
+`pipeline/extract.py` reads PDF, Word, PowerPoint, Excel, EPUB, HTML, CSV, Markdown and text. Not covered: scanned PDFs (they have no text in them), and pictures inside documents. A page or file deleted in Notion or Drive stays here until you bin it; one deleted here doesn't come back
+
+## Agents (MCP)
+
+`https://docsource.pages.dev/mcp` is an MCP server (`functions/mcp.js`). Add it to Claude as a custom connector, or to Claude Code with `claude mcp add --transport http docsource https://docsource.pages.dev/mcp`. The agent sends you here to sign in, and you choose whether it may only read or also make changes
+
+- **Reading**: `search`, `get`, `recent`, `lists`, `overview`, `picture`
+- **Changing**: `save_note`, `update_note`, `tag`, `add_to_list`, `move_to_bin`, `restore`, `save_post`. Agents can't delete anything for good. What they do shows under **What was done**, with their name
+
+Connections are listed, and can be removed, under **Agents and sources**. Only hashes of their tokens are stored. Agents read from D1, where the sync keeps a short card for each post and document. The server speaks the 2026-07-28 protocol and the earlier ones; sign-in is OAuth with PKCE (`lib/oauth.js`)
 
 ## Categories and hiding
 

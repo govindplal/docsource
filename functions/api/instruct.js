@@ -7,6 +7,7 @@
 // POST { warm: true } starts the GPU while you type. If Modal can't be reached, Workers AI plans instead.
 
 import { cleanActions, describe, readJSON } from "../../lib/actions.js";
+import { DOCS, ID, SOURCES } from "../../lib/ids.js";
 
 const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
 
@@ -189,7 +190,7 @@ export async function onRequestPost({ request, env }) {
   const instruction = String(body.instruction || "").trim().slice(0, 800);
   const post = body.post || {};
   if (!instruction) return json({ error: "Say what to do" }, 400);
-  if (!/^(x|ig):[\w-]{1,40}$/.test(String(post.id || ""))) return json({ error: "Unknown post id" }, 400);
+  if (!ID.test(String(post.id || ""))) return json({ error: "Unknown post id" }, 400);
 
   const [lists, groups, tags] = await Promise.all([
     readJSON(env.MEDIA, "data/lists.json", { lists: {} }),
@@ -201,7 +202,7 @@ export async function onRequestPost({ request, env }) {
   const myTags = [...new Set(Object.values(tags).flatMap((t) => t.add || []))].slice(0, 60);
   const media = post.media || [];
   const about = [
-    `Post: ${post.platform === "ig" ? "Instagram" : "X"} by ${post.author || "someone"}`,
+    DOCS.includes(post.platform) ? `Document from ${SOURCES[post.platform]}` : `Post: ${post.platform === "ig" ? "Instagram" : "X"} by ${post.author || "someone"}`,
     post.title && `Title: ${post.title}`,
     post.category && `Category: ${post.category}`,
     post.place && `Place: ${post.place}`,

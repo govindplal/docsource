@@ -30,6 +30,7 @@
         <button class="chip" data-f="src" data-v="all" aria-pressed="true">All</button>
         <button class="chip" data-f="src" data-v="x" aria-pressed="false">X</button>
         <button class="chip" data-f="src" data-v="ig" aria-pressed="false">Instagram</button>
+        <button class="chip" data-f="src" data-v="docs" aria-pressed="false">Documents</button>
       </div>
       <div class="group" role="group" aria-label="Type">
         <button class="chip" data-f="type" data-v="all" aria-pressed="true">Everything</button>
@@ -64,7 +65,7 @@
   <dialog id="detail" class="detail" aria-label="Saved post">
     <div class="detail-inner">
       <div class="stage" id="stage"></div>
-      <div class="reader" id="reader"></div>
+      <div class="reader" id="reader" tabindex="-1" autofocus></div>
       <div class="detail-nav">
         <button class="icon-btn" id="prev" type="button" aria-label="Previous post">&#8249;</button>
         <button class="icon-btn" id="next" type="button" aria-label="Next post">&#8250;</button>
@@ -90,7 +91,11 @@
         <textarea name="links" rows="5" placeholder="https://www.instagram.com/reel/…&#10;https://x.com/…/status/…"></textarea>
       </label>
       <label class="field">
-        <span>Or upload a file: your Instagram export zip, or the list a collector script saved</span>
+        <span>Documents or pictures: PDF, Word, PowerPoint, Excel, EPUB, Markdown, text, JPG or PNG, up to 25 MB each</span>
+        <input type="file" name="doc" multiple accept=".pdf,.docx,.pptx,.xlsx,.epub,.md,.txt,.csv,.html,.jpg,.jpeg,.png,.webp">
+      </label>
+      <label class="field">
+        <span>Your Instagram export zip, or the list a collector script saved</span>
         <input type="file" name="file" multiple accept=".zip,.json,.jsonl,.txt,.csv,.html">
       </label>
       <p id="add-msg" class="add-msg" role="status"></p>

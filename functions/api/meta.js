@@ -9,7 +9,7 @@ async function readJSON(bucket, key, fallback) {
 
 export async function onRequestGet({ env }) {
   const [overrides, keep, groups, deleted, notSaved, state, queue, inbox, aiJob, search, searchJob,
-    tags, bin, lists, rules, activity, rulesState, settings] = await Promise.all([
+    tags, bin, lists, rules, activity, rulesState, settings, docsInbox, docsFailed] = await Promise.all([
     readJSON(env.MEDIA, "data/overrides.json", {}),
     readJSON(env.MEDIA, "data/keep.json", {}),
     readJSON(env.MEDIA, "data/groups.json", {}),
@@ -28,6 +28,8 @@ export async function onRequestGet({ env }) {
     readJSON(env.MEDIA, "data/activity.json", { events: [] }),
     readJSON(env.MEDIA, "data/rules_state.json", {}),
     readJSON(env.MEDIA, "data/settings.json", {}),
+    env.MEDIA.list({ prefix: "docs-inbox/", limit: 1000 }),
+    readJSON(env.MEDIA, "data/docs_failed.json", {}),
   ]);
   // How far each rule has got, without the long lists of posts it has asked about
   const ruleState = Object.fromEntries(Object.entries(rulesState).map(([id, { seen, retry, ...st }]) => [id, st]));
@@ -48,6 +50,7 @@ export async function onRequestGet({ env }) {
       settings, // away_minutes: how long you're away before rules do older posts
       status: {
         last_run: state.last_run || null, running: state.running || null, queue: queue.length, inbox: waitingFiles,
+        docs: docsInbox.objects.length, docs_failed: docsFailed, // documents waiting to be read, and ones that couldn't be
         ai_job: aiJob, // the Modal backlog job, when one has run
         search, // how much of the library the search index covers
         search_job: searchJob, // the Modal transcription job, when one has run

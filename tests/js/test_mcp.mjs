@@ -1,0 +1,200 @@
+// The MCP server and signing in, through the site's real gate
+import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
+import { FakeBucket } from "./fakebucket.mjs";
+import { FakeD1 } from "./faked1.mjs";
+import { onRequest as gate } from "../../functions/_middleware.js";
+import { onRequest as mcp } from "../../functions/mcp.js";
+import { onRequest as ingest } from "../../functions/api/ingest.js";
+import { onRequestGet as authorize } from "../../functions/oauth/authorize.js";
+import { onRequestPost as token } from "../../functions/oauth/token.js";
+import { onRequestPost as register } from "../../functions/oauth/register.js";
+import * as agents from "../../functions/api/agents.js";
+import { words, about } from "../../lib/search-index.js";
+
+const O = "https://docsource.example";
+const env = { SITE_PASSWORD: "test-only", MEDIA: new FakeBucket({ "media/ig/abc/0.jpg": "JPEG", "data/state.json": { last_run: { finished_at: Date.now() / 1000 } } }), DB: new FakeD1() };
+const routes = { "/mcp": mcp, "/api/ingest": ingest, "/oauth/token": token, "/oauth/register": register, "/oauth/authorize": authorize,
+  "/api/agents": (c) => (c.request.method === "GET" ? agents.onRequestGet(c) : agents.onRequestPost(c)) };
+const waits = [];
+const send = async (path, init = {}) => {
+  const request = new Request(path.startsWith("http") ? path : O + path, { redirect: "manual", ...init });
+  const ctx = { request, env, waitUntil: (p) => waits.push(p) };
+  const res = await gate({ ...ctx, next: () => routes[new URL(request.url).pathname]?.(ctx) ?? new Response("page") });
+  await Promise.all(waits.splice(0));
+  return res;
+};
+
+await words(env, [
+  { id: "ig:abc", platform: "ig", passages: [["caption", "", null, "Best biriyani in Kochi"], ["notes", "", null, "Kayees restaurant food"], ["said", "0", 75, "you have to try the biriyani here"]] },
+  { id: "x:9", platform: "x", passages: [["caption", "", null, "A thread about databases"]] },
+  { id: "x:10", platform: "x", passages: [["caption", "", null, "biriyani meme"]] },
+]);
+await about(env, [
+  { id: "ig:abc", platform: "ig", about: "Kayees biriyani", category: "Food", saved_at: 1766000000, visible: true, card: { title: "Kayees", url: "https://www.instagram.com/p/abc/", tags: ["biriyani"], summary: "Food spot", place: "Kochi", media: [{ type: "image", key: "media/ig/abc/0.jpg" }] } },
+  { id: "x:9", platform: "x", about: "Databases", category: "Tech", saved_at: 1766100000, visible: true, card: { title: "Databases thread" } },
+  { id: "x:10", platform: "x", about: "Meme", category: "Fun", saved_at: 1766200000, visible: false, card: { title: "Meme" } },
+]);
+
+// ---------- the gate ----------
+assert.equal((await send("/")).status, 200); // the login page
+assert.match(await (await send("/")).text(), /Password/);
+assert.equal((await send("/api/agents")).status, 401);
+let res = await send("/mcp", { method: "POST", body: "{}" });
+assert.equal(res.status, 401);
+assert.match(res.headers.get("www-authenticate"), /resource_metadata="https:\/\/docsource\.example\/\.well-known\/oauth-protected-resource\/mcp"/);
+const login = async (next) => send("/login", { method: "POST", body: new URLSearchParams({ password: "test-only", next }) });
+res = await login("/oauth/authorize?a=1&b=2");
+assert.equal(res.headers.get("location"), "/oauth/authorize?a=1&b=2");
+const cookie = res.headers.get("set-cookie").split(";")[0];
+for (const bad of ["//evil.com", "/\\evil.com", "https://evil.com", "/\t/evil.com", "/a\\b"]) assert.equal((await login(bad)).headers.get("location"), "/", bad);
+assert.match(await (await send("/x?q=%22%3E<b>")).text(), /value="\/x\?q=%22%3E%3Cb%3E"/);
+
+// ---------- signing in ----------
+const meta = await (await send("/.well-known/oauth-protected-resource/mcp")).json();
+assert.equal(meta.resource, `${O}/mcp`);
+const as = await (await send("/.well-known/oauth-authorization-server")).json();
+assert.deepEqual(as.code_challenge_methods_supported, ["S256"]);
+const CB = "https://claude.ai/api/mcp/auth_callback";
+assert.equal((await send("/oauth/register", { method: "POST", body: JSON.stringify({ redirect_uris: ["http://evil.com/cb"] }) })).status, 400);
+assert.equal((await send("/oauth/register", { method: "POST", body: JSON.stringify({ redirect_uris: ["javascript:alert(1)"] }) })).status, 400);
+const client = await (await send("/oauth/register", { method: "POST", body: JSON.stringify({ client_name: "Claude <b>", redirect_uris: [CB, "http://localhost:3000/callback"] }) })).json();
+const verifier = randomBytes(32).toString("base64url"), challenge = createHash("sha256").update(verifier).digest("base64url");
+const ask = (extra = {}) => new URLSearchParams({ client_id: client.client_id, redirect_uri: CB, response_type: "code", code_challenge: challenge, code_challenge_method: "S256", state: "s1", scope: "read write", resource: `${O}/mcp`, ...extra });
+assert.match(await (await send(`/oauth/authorize?${ask()}`)).text(), /Password/); // the password comes first
+const signedIn = { cookie };
+res = await send(`/oauth/authorize?${ask()}`, { headers: signedIn });
+let html = await res.text();
+assert.match(html, /Claude &lt;b&gt;/);
+assert.equal(res.headers.get("x-frame-options"), "DENY");
+assert.equal((await send(`/oauth/authorize?${ask({ redirect_uri: "https://evil.com/cb" })}`, { headers: signedIn })).status, 400);
+assert.equal((await send(`/oauth/authorize?${ask({ client_id: client.client_id.slice(0, -2) + "xx" })}`, { headers: signedIn })).status, 400);
+assert.equal((await send(`/oauth/authorize?${ask({ redirect_uri: "http://localhost:51234/callback" })}`, { headers: signedIn })).status, 200); // any port here
+assert.match((await send(`/oauth/authorize?${ask({ code_challenge_method: "plain" })}`, { headers: signedIn })).headers.get("location"), /error=invalid_request/);
+const answer = (a, headers = { ...signedIn, origin: O }) => { const f = ask(); for (const [k, v] of Object.entries(a)) f.set(k, v); return send("/oauth/authorize", { method: "POST", headers, body: f }); };
+assert.equal((await answer({ answer: "allow" }, { ...signedIn, origin: "https://evil.com" })).status, 400);
+assert.match((await answer({ answer: "deny" })).headers.get("location"), /error=access_denied/);
+const codeOf = async (a) => { const to = new URL((await answer(a)).headers.get("location")); assert.equal(to.searchParams.get("state"), "s1"); assert.equal(to.searchParams.get("iss"), O); return to.searchParams.get("code"); };
+const trade = (f) => send("/oauth/token", { method: "POST", body: new URLSearchParams({ grant_type: "authorization_code", client_id: client.client_id, redirect_uri: CB, code_verifier: verifier, ...f }) });
+let code = await codeOf({ answer: "allow", write: "1" });
+assert.equal((await trade({ code, code_verifier: "wrong" })).status, 400);
+assert.equal((await trade({ code })).status, 400); // used up by the failed try
+code = await codeOf({ answer: "allow", write: "1" });
+const got = await (await trade({ code })).json();
+assert.equal(got.scope, "read write");
+assert.equal((await trade({ code })).status, 400);
+const readOnly = await (await trade({ code: await codeOf({ answer: "allow" }) })).json();
+assert.equal(readOnly.scope, "read");
+// Nothing usable is stored
+for (const [k, v] of env.MEDIA.files) for (const t of [got, readOnly]) assert.ok(!v.includes(t.access_token.split("_")[2]) && !v.includes(t.refresh_token.split("_")[2]), k);
+// Renewing: the old token stops, a lost answer can be asked for again
+const renew = async (t, id = client.client_id) => send("/oauth/token", { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: t, client_id: id }) });
+assert.equal((await renew(got.refresh_token, "someone-else")).status, 400);
+const fresh1 = await (await renew(got.refresh_token)).json();
+const fresh = await (await renew(got.refresh_token)).json();
+assert.equal((await renew(fresh1.refresh_token)).status, 400);
+const bearer = (t) => ({ authorization: `Bearer ${t}` });
+
+// ---------- the earlier protocol ----------
+let n = 0;
+const old = async (method, params, t = fresh.access_token, headers = {}) => send("/mcp", { method: "POST", headers: { ...bearer(t), "content-type": "application/json", "mcp-protocol-version": "2025-11-25", ...headers }, body: JSON.stringify({ jsonrpc: "2.0", id: ++n, method, params }) });
+assert.equal((await old("ping", {}, got.access_token)).status, 401);
+const hello = await (await old("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "t", version: "1" } })).json();
+assert.equal(hello.result.protocolVersion, "2025-06-18");
+assert.equal((await send("/mcp", { method: "POST", headers: bearer(fresh.access_token), body: JSON.stringify({ jsonrpc: "2.0", method: "notifications/initialized" }) })).status, 202);
+assert.equal((await send("/mcp", { headers: bearer(fresh.access_token) })).status, 405);
+assert.equal((await old("ping", {}, fresh.access_token, { origin: "https://evil.com" })).status, 403);
+const names = (await (await old("tools/list")).json()).result.tools.map((t) => t.name);
+assert.ok(names.includes("search") && names.includes("save_note") && names.length === 13, names.join());
+assert.deepEqual((await (await old("tools/list", {}, readOnly.access_token)).json()).result.tools.map((t) => t.name), ["search", "get", "recent", "lists", "overview", "picture"]);
+const call = async (name, args = {}, t) => { const r = (await (await old("tools/call", { name, arguments: args }, t)).json()); if (r.error) return r; const c = r.result.content[0]; return r.result.isError ? { failed: c.text } : c.type === "image" ? c : JSON.parse(c.text); };
+
+let r = await call("search", { query: "biriyani" });
+assert.deepEqual(r.results.map((x) => x.id), ["ig:abc"]); // the hidden meme stays out
+assert.equal(r.results[0].link, `${O}/#p/ig%3Aabc`);
+assert.equal((await call("search", { query: "biriyani", include_hidden: true })).results.length, 2);
+assert.equal((await call("search", { query: "biriyani", source: "documents" })).results.length, 0);
+assert.match((await call("search", { query: "x", limit: 500 })).failed, /whole number from 1 to 50/);
+assert.match((await call("search", {})).failed, /query is missing/);
+assert.equal((await call("nope")).error.code, -32602);
+r = await call("get", { id: "ig:abc" });
+assert.match(r.text, /## Caption\nBest biriyani in Kochi/);
+assert.match(r.text, /\[1:15\] you have to try/);
+assert.deepEqual((await call("recent")).results.map((x) => x.id), ["x:9", "ig:abc"]);
+assert.deepEqual((await call("recent", { tag: "Biriyani" })).results.map((x) => x.id), ["ig:abc"]);
+assert.equal((await call("picture", { id: "ig:abc" })).data, Buffer.from("JPEG").toString("base64"));
+
+// Writing
+assert.match((await call("tag", { ids: ["x:9"], add: ["db"] }, readOnly.access_token)).failed, /may only read/);
+await Promise.all([call("tag", { ids: ["x:9"], add: ["db"] }), call("tag", { ids: ["ig:abc"], add: ["kochi trip"] }), call("add_to_list", { ids: ["ig:abc"], list: "Places to eat" })]); // at once: none is lost
+assert.deepEqual(env.MEDIA.json("data/tags.json"), { "x:9": { add: ["db"], hide: [] }, "ig:abc": { add: ["kochi trip"], hide: [] } });
+assert.equal(env.MEDIA.json("data/activity.json").events.length, 3);
+assert.match(env.MEDIA.json("data/activity.json").events[0].by, /^agent:Claude/);
+assert.equal(env.MEDIA.files.has("data/lock.json"), false);
+assert.deepEqual((await call("recent", { tag: "db" })).results.map((x) => x.id), ["x:9"]);
+assert.equal((await call("lists", { name: "places to eat" })).entries[0].title, "Kochi");
+assert.deepEqual((await call("get", { id: "ig:abc" })).on_lists, ["Places to eat"]);
+assert.match((await call("tag", { ids: ["x:404"], add: ["a"] })).failed, /Not in the library/);
+
+const note = await call("save_note", { title: "Kochi trip", text: "Things to pack\n\n- **Umbrella** for the monsoon", tags: ["Travel"] });
+assert.match(note.id, /^nb:[\w-]+$/);
+r = await call("search", { query: "umbrella" });
+assert.equal(r.results[0].id, note.id);
+assert.equal(r.results[0].source, "Note");
+assert.deepEqual([...env.MEDIA.files.keys()].filter((k) => k.startsWith("docs-inbox/nb_")).length, 1);
+await call("update_note", { id: note.id, append: "- sunscreen" });
+r = await call("get", { id: note.id });
+assert.match(r.text, /Umbrella[\s\S]*sunscreen/);
+assert.deepEqual(r.tags, ["travel"]);
+assert.match((await call("update_note", { id: "x:9", text: "changed" })).failed, /Only notes/);
+await call("update_note", { id: note.id, text: "z".repeat(50000) });
+r = await call("get", { id: note.id });
+assert.equal(r.next_offset, 20000);
+assert.equal((await call("get", { id: note.id, offset: 40000 })).text.length, 10000);
+assert.equal((await call("search", { query: "umbrella" })).results.length, 0); // the old words are gone
+
+await call("move_to_bin", { ids: [note.id] });
+assert.ok(!(await call("recent")).results.some((x) => x.id === note.id));
+assert.deepEqual((await call("restore", { ids: [note.id, "x:9"] })).restored, [note.id]);
+assert.match((await call("save_post", { links: ["https://example.com/a"] })).failed, /None of those/);
+assert.equal((await call("save_post", { links: ["https://x.com/a/status/123", "https://www.instagram.com/reel/AbC/"] })).waiting.length, 2);
+assert.equal((await call("overview")).sources.Instagram, 1);
+
+// ---------- the 2026-07-28 protocol ----------
+const P = "io.modelcontextprotocol/";
+const now = async (method, params = {}, { headers = {}, meta = {}, name } = {}) => send("/mcp", { method: "POST",
+  headers: { ...bearer(fresh.access_token), "mcp-protocol-version": "2026-07-28", "mcp-method": method, ...(name || params.name ? { "mcp-name": name || params.name } : {}), ...headers },
+  body: JSON.stringify({ jsonrpc: "2.0", id: ++n, method, params: { ...params, _meta: { [`${P}protocolVersion`]: "2026-07-28", [`${P}clientCapabilities`]: {}, ...meta } } }) });
+r = await (await now("server/discover")).json();
+assert.ok(r.result.supportedVersions.includes("2026-07-28") && r.result._meta[`${P}serverInfo`].name === "docsource" && r.result.resultType === "complete");
+r = await (await now("tools/list")).json();
+assert.equal(r.result.cacheScope, "private");
+assert.ok(r.result.ttlMs > 0);
+r = await (await now("tools/call", { name: "search", arguments: { query: "databases" } })).json();
+assert.equal(JSON.parse(r.result.content[0].text).results[0].id, "x:9");
+assert.equal((await now("tools/call", { name: "search", arguments: { query: "databases" } }, { name: `=?base64?${btoa("search")}?=` })).status, 200);
+const wrong = async (p, status, c) => { const res = await p; assert.equal(res.status, status); assert.equal((await res.json()).error.code, c); };
+await wrong(now("tools/call", { name: "search", arguments: {} }, { name: "get" }), 400, -32020);
+await wrong(now("tools/list", {}, { headers: { "mcp-method": "ping" } }), 400, -32020);
+await wrong(now("tools/list", {}, { meta: { [`${P}protocolVersion`]: "2099-01-01" } }), 400, -32022);
+await wrong(now("tools/list", {}, { meta: { [`${P}clientCapabilities`]: undefined } }), 400, -32602);
+await wrong(now("resources/list"), 404, -32601);
+
+// ---------- tokens made on the site, and the Drive script ----------
+const make = (body) => send("/api/agents", { method: "POST", headers: { ...signedIn, origin: O }, body: JSON.stringify(body) });
+assert.equal((await send("/api/agents", { method: "POST", headers: { ...signedIn, origin: "https://evil.com" }, body: "{}" })).status, 403);
+const drive = await (await make({ name: "Drive", scopes: ["docs"] })).json();
+assert.equal((await old("ping", {}, drive.token)).status, 401); // it can't read the library
+assert.equal((await send("/api/ingest", { headers: bearer(fresh.access_token) })).status, 401); // and agents can't send documents this way
+const f = new FormData();
+f.set("meta", JSON.stringify({ id: "gd:1a2b3c4d5e6f", title: "Plan", url: "https://docs.google.com/document/d/1/edit", type: "Google Doc", name: "file.md", version: "7" }));
+f.set("file", new Blob(["# Plan"]), "file.md");
+assert.equal((await send("/api/ingest", { method: "POST", headers: bearer(drive.token), body: f })).status, 200);
+r = await (await send("/api/ingest", { headers: bearer(drive.token) })).json();
+assert.deepEqual(r.waiting, ["1a2b3c4d5e6f"]);
+r = await (await send("/api/agents", { headers: signedIn })).json();
+assert.equal(r.agents.length, 3);
+assert.ok(!JSON.stringify(r).includes("access\"") && !JSON.stringify(r).includes("refresh"));
+await make({ revoke: drive.id });
+assert.equal((await send("/api/ingest", { headers: bearer(drive.token) })).status, 401);
+console.log("mcp ok");

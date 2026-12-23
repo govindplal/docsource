@@ -3,11 +3,11 @@
 // each call here is a few small reads and writes, to stay inside the free plan's CPU time.
 
 import { refuseUnlessSync, usedUp } from "../../lib/sync-key.js";
-import { run } from "../../lib/actions.js";
+import { oneAtATime, run } from "../../lib/actions.js";
+import { about, forget, words } from "../../lib/search-index.js";
 
 const EMBED_MODEL = "@cf/google/embeddinggemma-2";
 const FULL_DIMS = 768; // the sync keeps these in R2 and puts the first 256 into Vectorize
-const MAX_PASSAGES = 900; // per post: passage rowids are seq * 1000 + n
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
 
@@ -24,12 +24,13 @@ export async function onRequestPost({ request, env }) {
         index: env.VECTORS ? await env.VECTORS.describe() : null,
       });
       case "embed": return await embed(env, body.inputs);
-      case "words": return await words(env, body.posts);
-      case "about": return await about(env, body.posts);
-      case "forget": return await forget(env, body.ids, body.vectors);
+      case "words": return json({ success: true, ...(await words(env, body.posts)) });
+      case "about": return json({ success: true, ...(await about(env, body.posts)) });
+      case "forget": return json({ success: true, ...(await forget(env, body.ids, body.vectors)) });
       case "vectors": return await vectors(env, body.upsert, body.delete);
       // A rule the AI learned, done to a new post the sync found matching it
-      case "apply": return json({ success: true, ...(await run(env, body.post, body.actions, `rule:${String(body.rule || "").slice(0, 40)}`)) });
+      case "apply": return json({ success: true, ...(await oneAtATime(env, () =>
+        run(env, body.post, body.actions, `rule:${String(body.rule || "").slice(0, 40)}`))) });
       default: return json({ error: "Unknown op" }, 400);
     }
   } catch (e) {
@@ -50,73 +51,6 @@ async function embed(env, inputs) {
   const data = (res?.data || []).map((d) => d.embedding);
   if (data.length !== inputs.length) return json({ error: `Expected ${inputs.length} embeddings, got ${data.length}` }, 502);
   return json({ success: true, data });
-}
-
-// Replace each post's passages: [[kind, media, start, text], ...]
-// Old passages are deleted one rowid at a time: D1 counts a rowid range on the full-text table as
-// reading everything from the start of the range on, which used up the free plan's daily reads.
-async function words(env, posts) {
-  if (!env.DB) return json({ error: "The site has no D1 binding" }, 500);
-  if (!Array.isArray(posts) || posts.length > 50) return json({ error: "Send up to 50 posts" }, 400);
-  if (!posts.length) return json({ success: true, posts: 0 });
-  const now = Math.floor(Date.now() / 1000);
-  const find = env.DB.prepare("SELECT passages FROM posts WHERE id = ?1");
-  const before = await env.DB.batch(posts.map((p) => find.bind(String(p.id))));
-  const upsert = env.DB.prepare(
-    "INSERT INTO posts (id, platform, passages, updated) VALUES (?1, ?2, ?3, ?4) " +
-    "ON CONFLICT(id) DO UPDATE SET platform = excluded.platform, passages = excluded.passages, updated = excluded.updated RETURNING seq");
-  const rows = await env.DB.batch(posts.map((p) =>
-    upsert.bind(String(p.id), p.platform || null, Math.min((p.passages || []).length, MAX_PASSAGES), now)));
-  const remove = env.DB.prepare("DELETE FROM passages WHERE rowid = ?1");
-  const insert = env.DB.prepare("INSERT INTO passages (rowid, post_id, kind, media, start, text) VALUES (?1, ?2, ?3, ?4, ?5, ?6)");
-  const statements = [];
-  posts.forEach((p, k) => {
-    const base = rows[k].results[0].seq * 1000;
-    // A few past the recorded count too, in case an earlier write stopped halfway (deleting a
-    // rowid that isn't there costs nothing)
-    const fresh = Math.min((p.passages || []).length, MAX_PASSAGES);
-    const old = Math.min(Math.max(before[k].results[0]?.passages || 0, fresh) + (before[k].results[0] ? 8 : 0), MAX_PASSAGES);
-    for (let n = 0; n < old; n++) statements.push(remove.bind(base + n));
-    (p.passages || []).slice(0, MAX_PASSAGES).forEach(([kind, media, start, text], n) => {
-      statements.push(insert.bind(base + n, String(p.id), String(kind), String(media || ""),
-        typeof start === "number" ? start : null, String(text || "").slice(0, 20000)));
-    });
-  });
-  for (let i = 0; i < statements.length; i += 400) await env.DB.batch(statements.slice(i, i + 400));
-  return json({ success: true, posts: posts.length });
-}
-
-// Each post's short description, which search reranks its top results with
-async function about(env, posts) {
-  if (!env.DB) return json({ error: "The site has no D1 binding" }, 500);
-  if (!Array.isArray(posts) || posts.length > 200) return json({ error: "Send up to 200 posts" }, 400);
-  if (!posts.length) return json({ success: true, posts: 0 });
-  const upsert = env.DB.prepare(
-    "INSERT INTO posts (id, about) VALUES (?1, ?2) ON CONFLICT(id) DO UPDATE SET about = excluded.about");
-  await env.DB.batch(posts.map((p) => upsert.bind(String(p.id), String(p.about || "").slice(0, 1500))));
-  return json({ success: true, posts: posts.length });
-}
-
-// Posts deleted on the site: their words and vectors go
-async function forget(env, ids, vectorIds) {
-  if (!Array.isArray(ids) || ids.length > 200) return json({ error: "Send up to 200 ids" }, 400);
-  if (env.DB && ids.length) {
-    const find = env.DB.prepare("SELECT seq, passages FROM posts WHERE id = ?1");
-    const found = await env.DB.batch(ids.map((id) => find.bind(String(id))));
-    const remove = env.DB.prepare("DELETE FROM passages WHERE rowid = ?1");
-    const statements = [];
-    found.forEach((r, k) => {
-      const row = r.results[0];
-      if (!row) return;
-      for (let n = 0; n < Math.min(row.passages || 0, MAX_PASSAGES); n++) statements.push(remove.bind(row.seq * 1000 + n));
-      statements.push(env.DB.prepare("DELETE FROM posts WHERE id = ?1").bind(String(ids[k])));
-    });
-    for (let i = 0; i < statements.length; i += 400) await env.DB.batch(statements.slice(i, i + 400));
-  }
-  if (env.VECTORS && Array.isArray(vectorIds) && vectorIds.length) {
-    for (let i = 0; i < vectorIds.length; i += 500) await env.VECTORS.deleteByIds(vectorIds.slice(i, i + 500));
-  }
-  return json({ success: true });
 }
 
 async function vectors(env, upsert, remove) {

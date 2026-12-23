@@ -1,7 +1,8 @@
-// Takes pasted links or an uploaded export, drops them in the R2 inbox, and (if a GitHub
+// Takes pasted links, an uploaded export or documents, drops them in the R2 inbox, and (if a GitHub
 // token is set) starts the sync workflow right away instead of waiting for the hourly run.
 
 import { startSync } from "../../lib/github.js";
+import { saveUpload } from "../../lib/docs.js";
 
 const MAX_BYTES = 90 * 1024 * 1024;
 
@@ -28,6 +29,12 @@ export async function onRequestPost({ request, env }) {
     const name = file.name.replace(/[^\w.-]/g, "_").slice(-80);
     await env.MEDIA.put(`inbox/${s}-${name}`, file.stream(), { httpMetadata: { contentType: file.type || "application/octet-stream" } });
     added.push(name);
+  }
+  // Documents and pictures of your own: kept as they are, and read by the next sync
+  for (const file of form.getAll("doc")) {
+    if (typeof file === "string" || !file.size) continue;
+    try { await saveUpload(env, file); } catch (e) { return Response.json({ error: String(e.message || e) }, { status: 400 }); }
+    added.push(file.name);
   }
   if (!added.length) return Response.json({ error: "Nothing to add: paste a link or choose a file" }, { status: 400 });
 

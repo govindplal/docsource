@@ -23,7 +23,14 @@ export async function onRequestGet({ request, env, params }) {
   }
   headers.set("etag", obj.httpEtag);
   headers.set("accept-ranges", "bytes");
-  headers.set("cache-control", "private, max-age=31536000, immutable");
+  // A document's text changes when the document does; everything else never does
+  headers.set("cache-control", key.endsWith("/doc.md") ? "private, no-cache" : "private, max-age=31536000, immutable");
+  // Documents come from anywhere: never let one run as a page of this site
+  headers.set("x-content-type-options", "nosniff");
+  if (!/^(image\/(?!svg)|video\/|application\/pdf)/.test(headers.get("content-type"))) {
+    headers.set("content-security-policy", "sandbox; default-src 'none'");
+    if (!key.endsWith("/doc.md")) headers.set("content-disposition", "attachment");
+  }
 
   if (!("body" in obj) || !obj.body) {
     return new Response(null, { status: 304, headers });

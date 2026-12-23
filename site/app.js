@@ -18,7 +18,9 @@ const state = {
   seek: null, // where to open the next post: { id, m (which video or picture), t (seconds) }
 };
 const PAGE = 40;
-const PLATFORM = { x: "X", ig: "Instagram" };
+const PLATFORM = { x: "X", ig: "Instagram", nt: "Notion", gd: "Google Drive", up: "Uploaded", nb: "Notes" };
+const DOCS = ["nt", "gd", "up", "nb"]; // where documents come from
+const isDoc = (it) => !!it.doc;
 
 // ---------- helpers ----------
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -48,7 +50,7 @@ function day(ts) {
 // Small, safe Markdown: headings, lists, code, bold, italics, links
 function md(src) {
   const lines = String(src || "").replace(/\r/g, "").split("\n");
-  let html = "", list = null, para = [], code = null;
+  let html = "", list = null, para = [], code = null, rows = null;
   const inline = (t) => linkify(esc(t))
     .replace(/`([^`]+)`/g, "<code>$1</code>")
     .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
@@ -56,16 +58,31 @@ function md(src) {
     .replace(/\[([^\]]+)\]\(<a href="([^"]+)"[^>]*>[^<]*<\/a>\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>');
   const flushPara = () => { if (para.length) { html += `<p>${inline(para.join(" "))}</p>`; para = []; } };
   const flushList = () => { if (list) { html += `</${list}>`; list = null; } };
+  const flushTable = () => {
+    if (rows?.length) html += `<div class="table"><table>${rows.map((r, i) => `<tr>${r.map((c) => (i ? `<td>${c}</td>` : `<th>${c}</th>`)).join("")}</tr>`).join("")}</table></div>`;
+    rows = null;
+  };
   for (const line of lines) {
     if (code !== null) {
       if (/^```/.test(line)) { html += `<pre><code>${esc(code)}</code></pre>`; code = null; } else code += (code ? "\n" : "") + line;
       continue;
     }
     if (/^```/.test(line)) { flushPara(); flushList(); code = ""; continue; }
+    // Tables, as sheets and documents have them
+    if (/^\s*\|.*\|\s*$/.test(line)) {
+      flushPara(); flushList();
+      if (!rows) rows = [];
+      if (!/^[\s|:-]+$/.test(line) || !line.includes("-")) rows.push(line.trim().slice(1, -1).split(/(?<!\\)\|/).map((c) => inline(c.trim().replace(/\\\|/g, "|"))));
+      continue;
+    }
+    flushTable();
+    if (/^\s*(-{3,}|\*{3,})\s*$/.test(line)) { flushPara(); flushList(); html += "<hr>"; continue; }
+    const quote = line.match(/^\s*>\s?(.*)/);
+    if (quote) { flushPara(); flushList(); html += `<blockquote>${inline(quote[1])}</blockquote>`; continue; }
     const h = line.match(/^(#{1,4})\s+(.*)/);
     const ul = line.match(/^\s*[-*•]\s+(.*)/);
     const ol = line.match(/^\s*\d+[.)]\s+(.*)/);
-    if (h) { flushPara(); flushList(); html += `<h3>${inline(h[2])}</h3>`; }
+    if (h) { flushPara(); flushList(); html += `<h3 class="l${h[1].length}">${inline(h[2])}</h3>`; }
     else if (ul || ol) {
       flushPara();
       const kind = ul ? "ul" : "ol";
@@ -75,7 +92,7 @@ function md(src) {
     else { flushList(); para.push(line.trim()); }
   }
   if (code !== null) html += `<pre><code>${esc(code)}</code></pre>`;
-  flushPara(); flushList();
+  flushPara(); flushList(); flushTable();
   return html;
 }
 
@@ -95,11 +112,13 @@ function firstLine(s, n = 110) {
 }
 
 function titleOf(it) {
-  return it.ai?.title || firstLine(it.text) || firstLine(it.quote?.text) || it.article?.title ||
+  return it.doc?.title || it.ai?.title || firstLine(it.text) || firstLine(it.quote?.text) || it.article?.title ||
     (it.author?.handle ? `Post by @${it.author.handle}` : "Saved post");
 }
 
 function whoOf(it) {
+  if (isDoc(it)) return it.doc.type;
+  if (it.platform === "up") return "Picture";
   return it.author?.handle ? `@${it.author.handle}` : PLATFORM[it.platform];
 }
 
@@ -115,7 +134,7 @@ function haystack(it) {
   const ai = it.ai || {};
   it._hay = [
     it.text, it.quote?.text, it.quote?.author?.handle, it.article?.title, it.article?.text,
-    it.author?.handle, it.author?.name, it.location, ai.title, ai.summary, ai.content,
+    it.author?.handle, it.author?.name, it.location, it.doc?.title, it.doc?.path, ai.title, ai.summary, ai.content,
     ai.transcript, ai.on_screen_text, ai.kind, ai.category, ai.place, ...tagsOf(it), ...(ai.links || []),
   ].filter(Boolean).join("\n").toLowerCase();
   return it._hay;
@@ -156,7 +175,7 @@ function matches(it) {
   if (placeOf(it) !== state.view) return false;
   if (state.cat !== "all" && categoryOf(it) !== (state.cat === "none" ? "" : state.cat)) return false;
   if (state.tag !== "all" && !hasTag(it, state.tag)) return false;
-  if (state.src !== "all" && it.platform !== state.src) return false;
+  if (state.src === "docs" ? !DOCS.includes(it.platform) : state.src !== "all" && it.platform !== state.src) return false;
   const d = displayOf(it);
   if (state.type === "video" && !hasVideo(it)) return false;
   if (state.type === "image" && (!hasImage(it) || hasVideo(it))) return false;
@@ -276,6 +295,7 @@ function renderStatus() {
   const waiting = (s.queue || 0) + (s.inbox ? 1 : 0);
   if (s.queue) parts.push(`${s.queue} waiting to be fetched`);
   else if (s.inbox) parts.push("new links waiting");
+  if (s.docs) parts.push(`${s.docs.toLocaleString()} ${s.docs === 1 ? "document" : "documents"} waiting to be read`);
   const needAI = state.items.filter((it) => it.needs_ai).length;
   const job = s.ai_job;
   const jobLive = job && ["starting", "loading models", "sorting"].includes(job.state) && Date.now() / 1000 - job.updated_at < 1200;
@@ -577,7 +597,7 @@ function apply() {
   }
   resetGrid();
   const total = state.places.get(state.view) || 0, n = state.list.length;
-  const noun = total === 1 ? "post" : "posts";
+  const noun = state.items.some(isDoc) ? "posts and documents" : total === 1 ? "post" : "posts";
   const what = state.view === "library" ? `saved ${noun}`
     : state.view === "hidden" ? `hidden ${noun}, kept apart from the library`
     : state.view === "bin" ? `${noun} in the bin, deleted only when you empty it`
@@ -660,7 +680,7 @@ function badge(it) {
 }
 
 function metaLine(it, extra = "") {
-  return `<div class="meta"><span class="who">${esc(whoOf(it))}</span>${extra}<span class="plat">${PLATFORM[it.platform]}</span></div>`;
+  return `<div class="meta"><span class="who">${esc(whoOf(it))}</span>${extra}<span class="plat">${esc(it.doc?.by ? `by ${it.doc.by}` : PLATFORM[it.platform])}</span></div>`;
 }
 
 // Why a post matched the search, in a line: what's said and when, what's on screen, which picture
@@ -680,7 +700,7 @@ function hitHTML(it, why) {
     seen: `Seen at ${dur(w.t)}${which}`,
     picture: `In picture ${Number(w.m) + 1}`,
     screen: "On screen",
-    notes: "In the notes",
+    notes: isDoc(it) ? "" : "In the notes",
   }[w.k] || "";
   const text = w.s ? marked(w.s) : "";
   return `<p class="hit">${label ? `<span class="hit-k">${label}</span>` : ""}${label && text ? " " : ""}${text}</p>`;
@@ -732,7 +752,7 @@ function buildTile(it) {
 
   const turned = d === "content";
   const body = turned ? (it.ai?.summary || firstLine(it.ai?.content, 400)) : (it.text || it.article?.text || "");
-  const head = turned ? it.ai?.title : (it.article?.title || "");
+  const head = turned ? it.ai?.title : (it.doc?.title || it.article?.title || "");
   a.innerHTML = `
     <div class="clip ${turned ? "turned" : ""} ${it.quote ? "quoteish" : ""}">
       ${head ? `<h3>${esc(head)}</h3>` : ""}
@@ -806,6 +826,7 @@ function renderReader(it) {
   const hasMedia = allMedia(it).length > 0;
   const turned = d === "content";
   const overridden = !!state.overrides[it.id];
+  if (isDoc(it)) return renderDoc(it);
   let html = `<div class="who-line"><strong>${esc(whoOf(it))}</strong>${it.author?.name ? `<span>${esc(it.author.name)}</span>` : ""}<span>${PLATFORM[it.platform]}${it.created_at ? `, ${day(it.created_at)}` : ""}</span></div>`;
 
   if (ai.title || it.article?.title) html += `<h2>${esc(ai.title || it.article.title)}</h2>`;
@@ -833,8 +854,18 @@ function renderReader(it) {
   if (ai.on_screen_text) html += section("Text on screen", `<div class="pre">${plain(ai.on_screen_text)}</div>`);
   if (ai.links?.length) html += section("Mentioned", `<ul class="links">${ai.links.map((l) => `<li>${plain(l)}</li>`).join("")}</ul>`, true);
   if (it.status === "ok") html += `<section class="ask" id="ask">${askHTML(it)}</section>`;
-  html += tagsHTML(it);
+  html += tagsHTML(it) + controlsHTML(it);
+  const reader = $("#reader");
+  reader.innerHTML = html;
+  reader.scrollTop = 0;
+}
 
+// Where it lives, how it's shown, its original, and deleting it
+function controlsHTML(it) {
+  const d = displayOf(it);
+  const ai = it.ai || {};
+  const hasMedia = allMedia(it).length > 0;
+  const overridden = !!state.overrides[it.id];
   let control = "";
   const place = placeOf(it);
   const mine = state.keep[it.id];
@@ -861,12 +892,53 @@ function renderReader(it) {
     if (ai.reason) control += `<p class="why">AI chose ${ai.display === "content" ? "text" : "media"}: ${esc(ai.reason)}</p>`;
     else if (it.needs_ai) control += `<p class="why">Waiting for the AI to look at this one</p>`;
   }
-  html += `<section>${control}<p class="row" style="margin-top:14px"><a class="open-src" href="${esc(it.url)}" target="_blank" rel="noopener">Open on ${PLATFORM[it.platform]}</a>${it.saved_at ? `<span class="why" style="margin:0">Saved ${day(it.saved_at)}</span>` : ""}</p>
+  return `<section>${control}<p class="row" style="margin-top:14px">${originalHTML(it)}${it.saved_at ? `<span class="why" style="margin:0">${isDoc(it) ? "Last changed" : "Saved"} ${day(it.saved_at)}</span>` : ""}</p>
     <p class="row" style="margin-top:14px"><button class="linkish danger" type="button" data-delete>Delete for good</button></p></section>`;
+}
 
+function originalHTML(it) {
+  const link = (href, label) => `<a class="open-src" href="${esc(href)}" target="_blank" rel="noopener">${label}</a>`;
+  if (it.doc?.file) return link(media(it.doc.file), "Open the original file");
+  if (!it.url) return "";
+  return link(it.url, { nt: "Open in Notion", gd: "Open in Google Drive", nb: "Open the page it's about" }[it.platform] || `Open on ${PLATFORM[it.platform]}`);
+}
+
+// A document: its text in full, fetched when it's opened
+const LONG = 150000; // characters shown before "Show the rest"
+function renderDoc(it) {
+  const d = it.doc;
+  const facts = [d.path && (it.platform === "nt" ? `in ${d.path}` : d.path), d.by && `by ${d.by}`, d.words && `${d.words.toLocaleString()} ${d.words === 1 ? "word" : "words"}`].filter(Boolean);
+  const summary = it.ai?.summary && d.words > 200 ? `<p class="doc-sum">${esc(it.ai.summary)}</p>` : "";
   const reader = $("#reader");
-  reader.innerHTML = html;
+  reader.innerHTML = `<div class="who-line"><strong>${esc(d.type)}</strong>${facts.map((f) => `<span>${esc(f)}</span>`).join("")}</div>
+    <h2>${esc(d.title)}</h2>${summary}<div class="md doc" id="doc-text"></div>
+    <section class="ask" id="ask">${askHTML(it)}</section>${tagsHTML(it)}${controlsHTML(it)}`;
   reader.scrollTop = 0;
+  showDocText(it);
+}
+
+async function showDocText(it, all = false) {
+  const key = `${it.id} ${it.doc.sha || ""}`;
+  if (state.docText?.key !== key) {
+    $("#doc-text").innerHTML = `<p class="why">Opening…</p>`;
+    try {
+      const r = await fetch(media(it.doc.text));
+      if (!r.ok) throw new Error(r.status === 404 ? "its text is missing" : r.status);
+      state.docText = { key, text: await r.text() };
+    } catch (e) {
+      const box = $("#doc-text");
+      if (state.openId === it.id && box) box.innerHTML = `<p class="why">Couldn't open the text (${esc(e.message)}). Close it and try again</p>`;
+      return;
+    }
+  }
+  const box = $("#doc-text");
+  if (state.openId !== it.id || !box) return;
+  let text = state.docText.text;
+  // The title is already above the text
+  const first = text.match(/^#\s+(.+)\n?/);
+  if (first && first[1].trim().toLowerCase() === it.doc.title.toLowerCase()) text = text.slice(first[0].length);
+  const cut = !all && text.length > LONG * 1.2 ? text.lastIndexOf("\n", LONG) : -1;
+  box.innerHTML = md(cut > 0 ? text.slice(0, cut) : text) + (cut > 0 ? `<p><button class="btn" type="button" data-doc-rest>Show the rest</button></p>` : "");
 }
 
 // Tags: the AI's and yours. Click one to see every post with it, × to take it off
@@ -884,8 +956,8 @@ function tagsHTML(it) {
 // Telling the AI what to do with the post: what you said, its plan, and what was done
 function askHTML(it) {
   const p = state.plan?.id === it.id ? state.plan : null;
-  return `<form id="ask-form"><label for="ask-text">Tell the AI what to do with this post</label>
-      <textarea id="ask-text" rows="2" maxlength="800" placeholder="Add this to my places to visit with its photos, then remove the post">${esc(p?.instruction || "")}</textarea>
+  return `<form id="ask-form"><label for="ask-text">Tell the AI what to do with this ${isDoc(it) ? "document" : "post"}</label>
+      <textarea id="ask-text" rows="2" maxlength="800" placeholder="${isDoc(it) ? "Tag this work and add it to my reading list" : "Add this to my places to visit with its photos, then remove the post"}">${esc(p?.instruction || "")}</textarea>
       <div class="row"><button class="btn" type="submit" id="ask-go"${p?.busy ? " disabled" : ""}>${p?.busy ? "Planning…" : "Plan it"}</button>
       <p class="why" id="ask-msg" role="status">${esc(p?.busy ? waitText(p) : p?.error || (p && !p.understood ? p.reply || "The AI couldn't turn that into something it can do" : ""))}</p></div></form>
     <div id="ask-out">${planHTML(it)}</div>`;
@@ -921,12 +993,12 @@ function renderEntry(listId, e) {
   const src = state.byId.get(e.from);
   const alive = src && !state.deleted.has(src.id);
   const origin = e.url ? `<a href="${esc(e.url)}" target="_blank" rel="noopener">the original</a>` : "";
-  let html = `<div class="who-line"><strong>${esc(list.name)}</strong><span>Added ${day(e.at / 1000)}${String(e.by).startsWith("rule:") ? " by a rule" : ""}</span></div>
+  let html = `<div class="who-line"><strong>${esc(list.name)}</strong><span>Added ${day(e.at / 1000)}${String(e.by).startsWith("rule:") ? " by a rule" : agentName(e.by) ? ` by ${esc(agentName(e.by))}` : ""}</span></div>
     <h2>${esc(e.title)}</h2>
     ${e.place && e.place !== e.title ? `<p class="why" style="margin:0 0 14px">${esc(e.place)}</p>` : ""}
     ${e.note ? `<div class="md">${md(e.note)}</div>` : ""}
     <section><h3>Saved from</h3>${alive
-      ? `<p class="entry-from"><a href="#p/${encodeURIComponent(src.id)}">${esc(titleOf(src))}</a>, by ${esc(whoOf(src))} on ${PLATFORM[src.platform]}${state.bin[src.id] ? " (in the bin)" : ""}</p>`
+      ? `<p class="entry-from"><a href="#p/${encodeURIComponent(src.id)}">${esc(titleOf(src))}</a>${isDoc(src) ? `, ${esc(whoOf(src))}` : src.platform === "up" ? ", a picture you added" : `, by ${esc(whoOf(src))} on ${PLATFORM[src.platform]}`}${state.bin[src.id] ? " (in the bin)" : ""}</p>`
       : `<p class="why">That post was deleted. The photos here are kept${origin ? `, and you can still open ${origin}` : ""}</p>`}
     <p class="row" style="margin-top:16px"><button class="linkish danger" type="button" data-unlist>Remove from ${esc(list.name)}</button></p></section>`;
   const reader = $("#reader");
@@ -1101,7 +1173,8 @@ function ruleScope(rule) {
 }
 
 const ruleName = (by) => state.rules.find((r) => `rule:${r.id}` === by)?.name;
-const byWhom = (by) => (by === "you" || !by ? "you" : `the rule “${ruleName(by) || "one you deleted"}”`);
+const agentName = (by) => (String(by).startsWith("agent:") ? by.slice(6) : "");
+const byWhom = (by) => (by === "you" || !by ? "you" : agentName(by) || `the rule “${ruleName(by) || "one you deleted"}”`);
 
 // What actions need of a post (pipeline/rules.py snapshot sends the same)
 function snapshotOf(it) {
@@ -1300,13 +1373,14 @@ function renderNotice() {
   const el = $("#notice");
   const seen = seenAt();
   if (!seen) { markSeen(); el.hidden = true; return; }
-  const fresh = state.activity.filter((e) => String(e.by).startsWith("rule:") && e.at > seen);
+  const fresh = state.activity.filter((e) => /^(rule|agent):/.test(e.by) && e.at > seen);
+  const agents = fresh.some((e) => agentName(e.by));
   if (!fresh.length) { el.hidden = true; return; }
   const byRule = new Map();
   for (const e of fresh) (byRule.get(e.by) || byRule.set(e.by, []).get(e.by)).push(e);
   const binned = fresh.some((e) => e.bin && state.bin[e.post]);
-  el.innerHTML = `<div><h2>Since your last visit, your rules sorted ${fresh.length.toLocaleString()} new ${fresh.length === 1 ? "post" : "posts"}</h2>
-    <ul>${[...byRule].map(([by, evs]) => `<li><strong>${esc(ruleName(by) || "A rule you deleted")}</strong>: ${esc(summarize(evs))}</li>`).join("")}</ul>
+  el.innerHTML = `<div><h2>Since your last visit, ${agents ? `${fresh.length.toLocaleString()} ${fresh.length === 1 ? "change was" : "changes were"} made for you` : `your rules sorted ${fresh.length.toLocaleString()} new ${fresh.length === 1 ? "post" : "posts"}`}</h2>
+    <ul>${[...byRule].map(([by, evs]) => `<li><strong>${esc(ruleName(by) || agentName(by) || "A rule you deleted")}</strong>: ${esc(summarize(evs))}</li>`).join("")}</ul>
     ${binned ? `<p class="why">Posts in the bin wait there until you empty it</p>` : ""}</div>
     <div class="row"><button class="btn" type="button" data-panel="activity">See each one</button>
     ${binned ? `<button class="btn" type="button" data-goto-view="bin">Open the bin</button>` : ""}
@@ -1328,18 +1402,88 @@ function openPanel(kind) {
   const dlg = $("#panel");
   if (!dlg.open) dlg.showModal();
   if (kind === "activity") { markSeen(); renderNotice(); }
+  if (kind === "agents") loadAgents();
+}
+
+// ---------- agents and sources ----------
+async function loadAgents() {
+  try { state.agents = await getJSON("/api/agents"); } catch (e) { state.agents = { error: e.message }; }
+  if (state.panel === "agents") renderPanel();
+}
+
+const MAY = { "read,write": "Reads and makes changes", read: "Only reads", docs: "Only sends documents in" };
+
+function agentsHTML() {
+  const a = state.agents;
+  if (!a) return "<p>Loading…</p>";
+  if (a.error) return `<p>Couldn't load this (${esc(a.error)})</p>`;
+  const copy = (text, label) => `<div class="copy"><code>${esc(text)}</code><button class="btn" type="button" data-copy="${esc(text)}" aria-label="Copy ${label}">Copy</button></div>`;
+  const nt = a.sources.notion, gd = a.sources.drive;
+  const failed = Object.values(state.status?.docs_failed || {});
+  const seen = (s) => (s.updated_at ? `, last checked ${ago(s.updated_at)}` : "");
+  return `<section><h3>Connect an agent</h3>
+      <p>Claude and other AI apps can search and read your library, and add to it if you allow it. Add this address as a custom connector (an MCP server) in the app: it sends you back here to sign in and choose what it may do</p>
+      ${copy(a.address, "the address")}
+      <details><summary>Claude Code</summary><p>Run this, then /mcp to sign in</p>${copy(`claude mcp add --transport http docsource ${a.address}`, "the command")}</details>
+    </section>
+    <section><h3>Connected</h3>
+      ${a.agents.length ? `<ol class="rules">${a.agents.map((c) => `<li><div class="rule-top"><p class="t">${esc(c.name)}</p><button class="linkish danger" type="button" data-revoke="${esc(c.id)}">Disconnect</button></div>
+        <p class="d">${MAY[c.scopes.join()] || esc(c.scopes.join(", "))}. ${c.used_at ? `Last used ${ago(c.used_at / 1000)}` : "Not used yet"}</p></li>`).join("")}</ol>` : "<p>Nothing yet</p>"}
+      ${state.newToken ? `<div class="token"><p><b>Copy this token now</b>, it isn't shown again. Anyone who has it can do what you allowed</p>${copy(state.newToken, "the token")}</div>` : ""}
+      <details><summary>Make a token, for the Drive script or an app that can't sign in</summary>
+        <form id="token-form"><label class="field"><span>What it's for</span><input name="name" maxlength="60" placeholder="Drive script" required></label>
+          <fieldset><legend>It may</legend>
+            <label class="check"><input type="radio" name="may" value="docs" checked><span>Only send documents in, for the Drive script</span></label>
+            <label class="check"><input type="radio" name="may" value="read"><span>Only read</span></label>
+            <label class="check"><input type="radio" name="may" value="read write"><span>Read and make changes</span></label></fieldset>
+          <button class="btn" type="submit">Make the token</button></form></details>
+    </section>
+    <section><h3>Notion</h3>
+      ${nt ? `<p>${nt.docs.toLocaleString()} ${nt.docs === 1 ? "page" : "pages"} read${seen(nt)}${nt.error ? `. The last check stopped: ${esc(nt.error)}` : ""}</p>` : "<p>Not connected</p>"}
+      <details${nt ? "" : " open"}><summary>${nt ? "Bring in more pages" : "Set it up"}</summary><ol class="steps">
+        ${nt ? "" : `<li>In <a href="https://www.notion.so/profile/integrations" target="_blank" rel="noopener">Notion's connections</a>, make an internal one that can only read content</li>`}
+        <li>In its access settings, choose the pages it may read. Pages inside them come along</li>
+        ${nt ? "" : `<li>Copy its token and <a href="https://github.com/govindplal/docsource/settings/secrets/actions/new" target="_blank" rel="noopener">save it as a secret on GitHub</a> named <code>NOTION_TOKEN</code></li>`}
+        <li>The next sync brings them in, and edits follow every hour</li></ol></details>
+    </section>
+    <section><h3>Google Drive</h3>
+      ${gd ? `<p>${gd.docs.toLocaleString()} ${gd.docs === 1 ? "file" : "files"} read${seen(gd)}</p>` : "<p>Not connected</p>"}
+      <details${gd ? "" : " open"}><summary>${gd ? "How it's set up" : "Set it up"}</summary>
+        <p>A small script in your own Google account sends every Google Doc, Sheet and Slides file you own, and PDFs, Word files and the like from a Drive folder named “docsource”. It can only read your Drive</p>
+        <ol class="steps"><li>Make a token above that may only send documents in</li>
+        <li>At <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">script.google.com</a>, paste <a href="https://github.com/govindplal/docsource/blob/main/tools/drive-sync.gs" target="_blank" rel="noopener">this script</a> in place of what's there</li>
+        <li>In its Project Settings, tick “Show appsscript.json”, and paste <a href="https://github.com/govindplal/docsource/blob/main/tools/drive-sync.appsscript.json" target="_blank" rel="noopener">this</a> into that file: it keeps the script to reading</li>
+        <li>Under Script Properties there, add <code>TOKEN</code> with the token</li>
+        <li>Choose the function <code>start</code>, run it and allow it. It then runs every hour</li></ol></details>
+    </section>
+    ${failed.length ? `<section><h3>Couldn't be read</h3><ul class="failed">${failed.slice(-20).reverse().map((f) => `<li>${esc(f.title || "A file")}: ${esc(f.why)}</li>`).join("")}</ul></section>` : ""}`;
+}
+
+async function agentsPost(body) {
+  try {
+    const r = await postJSON("/api/agents", body);
+    state.agents.agents = r.agents;
+    if (r.token) state.newToken = r.token;
+  } catch (e) {
+    alert(`That didn't work (${e.message})`);
+  }
+  renderPanel();
+  if (state.newToken && body.scopes) $(".token")?.scrollIntoView({ block: "center" });
 }
 
 function renderPanel() {
   const body = $("#panel-body");
-  if (state.panel === "activity") {
+  if (state.panel === "agents") {
+    $("#panel-title").textContent = "Agents and sources";
+    body.innerHTML = agentsHTML();
+  } else if (state.panel === "activity") {
     $("#panel-title").textContent = "What was done";
     const evs = [...state.activity].reverse();
     body.innerHTML = !evs.length ? `<p>Nothing yet. What you tell the AI to do, and what your rules do to new posts, shows up here</p>`
       : `<p>Newest first: what you told the AI to do, and what your rules did to new posts in a sync</p><ol class="feed">${evs.map((e) => {
         const it = state.byId.get(e.post);
         const title = e.entry || e.title || (it ? titleOf(it) : "A post");
-        const who = e.by === "you" ? "You" : ruleName(e.by) || "A rule you deleted";
+        const who = e.by === "you" ? "You" : ruleName(e.by) || agentName(e.by) || "A rule you deleted";
         const open = it && !state.deleted.has(it.id) && !/^\d+ posts$/.test(e.title || "") ? `<a href="#p/${encodeURIComponent(it.id)}" data-close-panel>Open</a>` : "<span></span>";
         return `<li><span class="when">${when(e.at)}</span><div><p class="t">${esc(title)}</p><p class="d">${esc(who)}: ${esc(e.did)}</p></div>${open}</li>`;
       }).join("")}</ol>`;
@@ -1398,6 +1542,7 @@ function openMoreMenu(b) {
   openMenu(b, [
     { label: "What was done", value: "activity", n: state.activity.length || null },
     { label: "Rules the AI learned", value: "rules", n: state.rules.length || null },
+    { label: "Agents and sources", value: "agents" },
     { head: "Theme" },
     { label: "System", value: "theme:system", on: t === "system" },
     { label: "Light", value: "theme:light", on: t === "light" },
@@ -1437,8 +1582,7 @@ async function submitAdd(e) {
   const data = new FormData(form);
   const msg = $("#add-msg");
   const hasLinks = String(data.get("links") || "").trim();
-  const files = form.file.files;
-  if (!hasLinks && !files.length) {
+  if (!hasLinks && !form.file.files.length && !form.doc.files.length) {
     msg.textContent = "Paste a link or choose a file first";
     msg.className = "add-msg err";
     return;
@@ -1451,8 +1595,8 @@ async function submitAdd(e) {
     const r = await getJSON("/api/add", { method: "POST", body: data });
     form.reset();
     msg.textContent = r.dispatched ?
-      "Added, and a sync has started: new posts show up here in a few minutes" :
-      "Added: they're fetched on the next sync, within the hour";
+      "Added, and a sync has started: it shows up here in a few minutes" :
+      "Added: it comes in on the next sync, within the hour";
     refreshMeta();
   } catch (err) {
     msg.textContent = `Couldn't add (${err.message})`;
@@ -1504,6 +1648,18 @@ document.addEventListener("click", (e) => {
   if (panel) return openPanel(panel.dataset.panel);
   if (e.target.closest("[data-notice-ok]")) { markSeen(); return renderNotice(); }
   if (e.target.closest("[data-close-panel]")) $("#panel").close();
+  if (e.target.closest("[data-doc-rest]") && it) return showDocText(it, true);
+  const copyBtn = e.target.closest("[data-copy]");
+  if (copyBtn) {
+    navigator.clipboard.writeText(copyBtn.dataset.copy).then(() => { copyBtn.textContent = "Copied"; }, () => { copyBtn.textContent = "Select it instead"; });
+    return;
+  }
+  const revoke = e.target.closest("[data-revoke]");
+  if (revoke) {
+    const c = state.agents?.agents.find((x) => x.id === revoke.dataset.revoke);
+    if (c && confirm(`Disconnect ${c.name}? It can't use docsource any more, until you connect it again`)) agentsPost({ revoke: c.id });
+    return;
+  }
   const dropRule = e.target.closest("[data-rule-delete]");
   if (dropRule) {
     const r = state.rules.find((x) => x.id === dropRule.dataset.ruleDelete);
@@ -1544,6 +1700,13 @@ $("#add-cancel").addEventListener("click", () => $("#add").close());
 $("#add-form").addEventListener("submit", submitAdd);
 $("#close").addEventListener("click", () => $("#detail").close());
 $("#panel-close").addEventListener("click", () => $("#panel").close());
+$("#panel").addEventListener("close", () => { state.newToken = null; state.agents = null; });
+$("#panel").addEventListener("submit", (e) => {
+  if (e.target.id !== "token-form") return;
+  e.preventDefault();
+  const f = new FormData(e.target);
+  agentsPost({ name: f.get("name"), scopes: String(f.get("may")).split(" ") });
+});
 $("#panel").addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });
 $("#panel").addEventListener("click", (e) => {
   const b = e.target.closest("#away-pick");

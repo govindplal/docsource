@@ -9,14 +9,19 @@
 //   op "here"       you're on the site (the rules job waits until you've been away to do older posts)
 //   op "settings"   { away_minutes }: how long you're away before rules do older posts (0: never)
 
-import { cleanRule, readJSON, run, writeJSON } from "../../lib/actions.js";
+import { binMany, cleanRule, oneAtATime, readJSON, restoreMany, run, writeJSON } from "../../lib/actions.js";
+import { ID } from "../../lib/ids.js";
 
-const ID = /^(x|ig):[\w-]{1,40}$/;
 const json = (data, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
 
 export async function onRequestPost({ request, env }) {
   let body;
   try { body = await request.json(); } catch { return json({ error: "Send JSON" }, 400); }
+  if (body?.op === "here") return act(env, body);
+  return oneAtATime(env, () => act(env, body));
+}
+
+async function act(env, body) {
   const B = env.MEDIA;
   try {
     switch (body?.op) {
@@ -37,22 +42,11 @@ export async function onRequestPost({ request, env }) {
       case "bin": {
         const ids = (body.ids || []).map(String).filter((id) => ID.test(id)).slice(0, 20000);
         if (!ids.length) return json({ error: "Send the ids to move" }, 400);
-        const bin = await readJSON(B, "data/bin.json", { ids: {} });
-        for (const id of ids) bin.ids[id] = { at: Date.now(), by: "you" };
-        await writeJSON(B, "data/bin.json", bin);
-        const activity = await readJSON(B, "data/activity.json", { events: [] });
-        activity.events = [...(activity.events || []), {
-          id: Date.now().toString(36), at: Date.now(), by: "you", post: ids[0], bin: true,
-          title: ids.length > 1 ? `${ids.length} posts` : "", did: "moved to the bin",
-        }].slice(-500);
-        await writeJSON(B, "data/activity.json", activity);
-        return json({ ok: true, changed: { bin, activity } });
+        return json({ ok: true, changed: await binMany(env, ids) });
       }
       case "restore": {
         const ids = (body.ids || []).map(String).filter((id) => ID.test(id));
-        const bin = await readJSON(B, "data/bin.json", { ids: {} });
-        for (const id of ids) delete bin.ids[id];
-        await writeJSON(B, "data/bin.json", bin);
+        const { bin } = await restoreMany(env, ids);
         return json({ ok: true, changed: { bin } });
       }
       case "empty": {

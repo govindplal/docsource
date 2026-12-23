@@ -1,11 +1,13 @@
 // Runs the site locally with the real Pages Functions: node tools/devfunc.mjs <store folder> [port]
 // The store folder is a LOCAL_STORE (data/index.json, media/…), standing in for the R2 bucket. The AI is a
 // stand-in that plans simple instructions, so the "Tell the AI" panel can be tried without Workers AI.
-// No password locally. Search answers with nothing (no D1 or Vectorize here).
+// No password locally. The site's search answers with nothing; agents (/mcp, with a token from Agents and
+// sources) search what was saved since it started, in a stand-in for D1.
 import { createServer } from "node:http";
 import { promises as fs, createReadStream } from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { FakeD1 } from "../tests/js/faked1.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const STORE = path.resolve(process.argv[2] || "store");
@@ -42,8 +44,9 @@ class FolderBucket {
       arrayBuffer: async () => (await read()).buffer,
     };
   }
-  async put(key, value) {
+  async put(key, value, opts = {}) {
     const p = this.file(key);
+    if (opts.onlyIf?.get?.("if-none-match") === "*" && (await this.get(key))) return null;
     await fs.mkdir(path.dirname(p), { recursive: true });
     if (value instanceof ReadableStream) value = Buffer.from(await new Response(value).arrayBuffer());
     else if (value instanceof ArrayBuffer) value = Buffer.from(value);
@@ -100,7 +103,7 @@ const AI = {
   },
 };
 
-const env = { MEDIA: new FolderBucket(), AI };
+const env = { MEDIA: new FolderBucket(), AI, DB: new FakeD1(), SITE_PASSWORD: "local" };
 
 // FAKE_MODAL=1: a stand-in for the Modal endpoint (cloud/brain.py), answering after a few seconds
 const calls = new Map();
@@ -141,9 +144,13 @@ createServer(async (req, res) => {
       if (name === "search") response = Response.json({ results: [], note: "no search locally" });
       else {
         const mod = await handler(`api/${name}.js`).catch(() => null);
-        const fn = mod && (req.method === "POST" ? mod.onRequestPost : mod.onRequestGet);
-        response = fn ? await fn({ request, env, params: {} }) : new Response("Not found", { status: 404 });
+        const fn = mod && (mod.onRequest || (req.method === "POST" ? mod.onRequestPost : mod.onRequestGet));
+        response = fn ? await fn({ request, env, params: {}, waitUntil: () => {} }) : new Response("Not found", { status: 404 });
       }
+    } else if (url.pathname === "/mcp" || url.pathname.startsWith("/oauth/")) {
+      const mod = await handler(`${url.pathname.slice(1).replace(/[^a-z/]/g, "")}.js`);
+      const fn = mod.onRequest || (req.method === "POST" ? mod.onRequestPost : mod.onRequestGet);
+      response = await fn({ request, env, params: {}, waitUntil: () => {} });
     } else if (url.pathname.startsWith("/media/")) {
       const mod = await handler("media/[[path]].js");
       response = await mod.onRequestGet({ request, env, params: { path: url.pathname.slice(7).split("/") } });

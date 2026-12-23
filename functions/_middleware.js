@@ -1,6 +1,8 @@
 // Password gate for the whole site, pages and media alike.
 // Set SITE_PASSWORD in Cloudflare Pages → Settings → Variables and secrets.
 
+import { resourceMetadata, serverMetadata } from "../lib/oauth.js";
+
 const COOKIE = "ds_session";
 const YEAR = 60 * 60 * 24 * 365;
 
@@ -50,7 +52,7 @@ p{color:var(--pencil);font-size:14px;margin:10px 0 0}
 <h1>docsource</h1>
 <label for="pw">Password</label>
 <input id="pw" name="password" type="password" autocomplete="current-password" autofocus required>
-<input type="hidden" name="next" value="${next.replace(/[^\w\-./#%:]/g, "")}">
+<input type="hidden" name="next" value="${next.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`)}">
 <button type="submit">Open library</button>
 ${failed ? "<p>That password didn't match, try again</p>" : ""}
 </form></body></html>`;
@@ -65,12 +67,18 @@ export async function onRequest({ request, env, next }) {
   if (!env.SITE_PASSWORD) {
     return new Response("Set SITE_PASSWORD in the Cloudflare Pages settings, then redeploy", { status: 500 });
   }
+
+  // How agents find out where to sign in (lib/oauth.js). Nothing private in these
+  if (url.pathname === "/.well-known/oauth-protected-resource" || url.pathname === "/.well-known/oauth-protected-resource/mcp") return resourceMetadata(url.origin);
+  if (url.pathname === "/.well-known/oauth-authorization-server") return serverMetadata(url.origin);
+  if (url.pathname.startsWith("/.well-known/")) return new Response("Not found", { status: 404 });
+
   const token = await sessionToken(env.SITE_PASSWORD);
 
   if (url.pathname === "/login" && request.method === "POST") {
     const form = await request.formData();
     const target = String(form.get("next") || "/");
-    const safe = target.startsWith("/") && !target.startsWith("//") ? target : "/";
+    const safe = /^\/(?![/\\])[^\\\s]*$/.test(target) ? target : "/";
     if (sameString(form.get("password"), env.SITE_PASSWORD)) {
       return new Response(null, {
         status: 303,
@@ -95,6 +103,10 @@ export async function onRequest({ request, env, next }) {
   // R2-backed key instead (lib/sync-key.js)
   if (url.pathname === "/api/sort-ai" || url.pathname === "/api/search-sync") return next();
 
+  // Agents and the Drive script have no password either: each of these checks its own token (lib/agents.js).
+  // /oauth/authorize isn't here: allowing an agent in takes the password
+  if (["/mcp", "/api/ingest", "/oauth/token", "/oauth/register"].includes(url.pathname)) return next();
+
   if (sameString(readCookie(request, COOKIE), token)) {
     const res = await next();
     const out = new Response(res.body, res);
@@ -112,5 +124,5 @@ export async function onRequest({ request, env, next }) {
       status: 401, headers: { "content-type": "application/json" },
     });
   }
-  return loginPage(url.pathname + url.hash, false);
+  return loginPage(url.pathname + url.search, false);
 }

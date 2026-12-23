@@ -6,10 +6,13 @@ export class FakeBucket {
     const v = this.files.get(key);
     return { body: new Blob([v]).stream(), httpMetadata: { contentType: "x" }, json: async () => JSON.parse(v), text: async () => v, arrayBuffer: async () => new TextEncoder().encode(v).buffer };
   }
-  async put(key, value) {
+  async head(key) { return this.files.has(key) ? { key, uploaded: new Date() } : null; }
+  async put(key, value, opts = {}) {
+    if (opts.onlyIf?.get?.("if-none-match") === "*" && this.files.has(key)) return null;
     if (value instanceof ReadableStream) value = await new Response(value).text();
     else if (value instanceof ArrayBuffer) value = new TextDecoder().decode(value);
     this.files.set(key, String(value));
+    return { key };
   }
   async delete(keys) { for (const k of [].concat(keys)) this.files.delete(k); }
   async list({ prefix = "", limit = 1000 } = {}) {

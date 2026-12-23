@@ -2,7 +2,7 @@
 // show as media or text (`display`, one post), keep in the library or hide (`keep`), and put
 // posts in a group of your own (`group`, a name). null puts a choice back to the AI's.
 
-const ID = /^(x|ig):[\w-]{1,40}$/;
+import { ID } from "../../lib/ids.js";
 
 async function readJSON(bucket, key) {
   const obj = await bucket.get(key);
