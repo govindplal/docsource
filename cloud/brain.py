@@ -20,7 +20,13 @@ import time
 
 import modal
 
+try:  # the web endpoint's image has FastAPI; the GPU's doesn't need it
+    from fastapi import FastAPI, HTTPException, Request
+except ImportError:
+    FastAPI = HTTPException = Request = None
+
 APP_NAME = "docsource-brain"
+VERSION = "2"  # bump to see a deploy has taken over (GET /version)
 MODEL = "google/gemma-4-26B-A4B-it"
 IDLE_SECONDS = 300  # the GPU stops 5 minutes after its last job
 SITE_URL = os.environ.get("SITE_URL", "https://docsource.pages.dev").rstrip("/")
@@ -167,11 +173,9 @@ class Site:
 
 # ---------- what the site calls ----------
 
-@app.function(image=light_image, secrets=[r2_secret], scaledown_window=600)
+@app.function(image=light_image, secrets=[r2_secret], scaledown_window=120)
 @modal.asgi_app()
 def web():
-    from fastapi import FastAPI, HTTPException, Request
-
     api = FastAPI()
     store = R2()
 
@@ -200,6 +204,10 @@ def web():
         proven(body.get("key"))
         Brain().ping.spawn()
         return {"ok": True}
+
+    @api.get("/version")
+    async def version():
+        return {"version": VERSION}
 
     @api.get("/result")
     async def result(call: str):
