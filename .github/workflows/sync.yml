@@ -75,10 +75,22 @@ jobs:
           python-version: "3.12"
           cache: pip
 
+      - uses: actions/cache@v5
+        if: steps.setup.outputs.ready == 'true'
+        with:
+          path: ~/ffmpeg-debs
+          key: ffmpeg-debs-1
+
       - name: Install
         if: steps.setup.outputs.ready == 'true'
         run: |
-          command -v ffmpeg >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+          # ffmpeg from the cache: Ubuntu's download servers sometimes take minutes, and a save shouldn't wait for them
+          if ! command -v ffmpeg >/dev/null && ! sudo dpkg -i ~/ffmpeg-debs/*.deb >/dev/null 2>&1; then
+            mkdir -p ~/ffmpeg-debs/partial
+            sudo apt-get update -qq && sudo apt-get install -y -qq --fix-broken -o Dir::Cache::archives="$HOME/ffmpeg-debs" ffmpeg
+            sudo rm -rf ~/ffmpeg-debs/partial ~/ffmpeg-debs/lock && sudo chown -R "$USER" ~/ffmpeg-debs
+          fi
+          ffmpeg -version | head -1
           pip install -U -r requirements.txt
 
       - name: Check settings
