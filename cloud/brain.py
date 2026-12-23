@@ -5,9 +5,10 @@
 - web: what the site calls (functions/api/instruct.js). POST /plan starts a plan and answers with a
   call id at once; GET /result says when it's ready; POST /warm starts the GPU while you type.
   The site proves itself with a one-time key it writes to R2 (auth/modal-call/), so no new secret.
-- rules: every 10 minutes, does your rules to posts that fit (pipeline/rules.py): new posts in
-  batches, and older posts once you've been away. It changes posts through the site's own code
-  (lib/actions.js), with a key in R2 (auth/modal-rules/) that the site checks.
+- rules: started by the sync each time it finishes (.github/workflows/sync.yml). Does your rules to
+  posts that fit (pipeline/rules.py): new posts in batches, and older posts once you've been away. It
+  changes posts through the site's own code (lib/actions.js), with a key in R2 (auth/modal-rules/)
+  that the site checks.
 
 Deployed by .github/workflows/brain.yml, which also tells the site its address (config/modal.json).
 """
@@ -26,7 +27,7 @@ except ImportError:
     FastAPI = HTTPException = Request = None
 
 APP_NAME = "docsource-brain"
-VERSION = "4"  # bump to see a deploy has taken over (GET /version)
+VERSION = "5"  # bump to see a deploy has taken over (GET /version)
 MODEL = "google/gemma-4-26B-A4B-it"
 IDLE_SECONDS = 300  # the GPU stops 5 minutes after its last job
 SITE_URL = os.environ.get("SITE_URL", "https://docsource.pages.dev").rstrip("/")
@@ -252,10 +253,9 @@ def web():
     return api
 
 
-# ---------- rules, every 10 minutes ----------
+# ---------- rules, after each sync ----------
 
-@app.function(image=light_image, secrets=[r2_secret], schedule=modal.Period(minutes=10), timeout=3600,
-              max_containers=1)
+@app.function(image=light_image, secrets=[r2_secret], timeout=3600, max_containers=1)
 def rules() -> dict:
     from pipeline import rules as logic
 

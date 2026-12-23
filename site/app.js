@@ -1097,7 +1097,7 @@ const awayWords = (m) => (m >= 60 ? `${m / 60} ${m === 60 ? "hour" : "hours"}` :
 function ruleScope(rule) {
   const away = awayMinutes();
   const which = rule.categories?.length ? `posts in ${joinWords(rule.categories, "or")} that are like this one` : `posts that fit “${rule.condition}”`;
-  return `The AI checks ${which}: new ones as they come in${away ? `, older ones once you've been away ${awayWords(away)}` : ""}. Ones it isn't sure about are left as they are`;
+  return `The AI checks ${which}: new ones as they come in${away ? `, older ones at the first sync after you've been away ${awayWords(away)}` : ""}. Ones it isn't sure about are left as they are`;
 }
 
 const ruleName = (by) => state.rules.find((r) => `rule:${r.id}` === by)?.name;
@@ -1350,14 +1350,14 @@ function renderPanel() {
     const rules = [...state.rules].reverse();
     body.innerHTML = !rules.length
       ? `<p>No rules yet. Open a post, tell the AI what to do with it, and keep “Do the same to posts like it” ticked: the AI then does it to posts of the same kind, new ones as they come in and older ones once you've been away</p>`
-      : `<p>The AI on Modal checks each post against the post a rule came from: when it's the same kind, the rule is done to it; when it's not, or the AI isn't sure, it's left as it is. New posts are checked a few times a day, older posts once you've been away</p>
+      : `<p>The AI on Modal checks each post against the post a rule came from: when it's the same kind, the rule is done to it; when it's not, or the AI isn't sure, it's left as it is. It runs after each sync: new posts are checked a few times a day, older posts at the first sync after you've been away</p>
         <div class="row"><span id="away-label">Do rules to older posts once I've been away</span><button class="pick boxed" id="away-pick" type="button" aria-haspopup="menu" aria-expanded="false" aria-labelledby="away-label away-pick"><span>${esc(awayMinutes() ? awayWords(awayMinutes()) : "never")}</span>${CHEVRON}</button></div>
         <ol class="rules">${rules.map((r) => {
         const n = uses.get(`rule:${r.id}`) || 0;
         const st = state.ruleState[r.id] || {};
         const older = st.backfill === "done"
           ? `Older posts: checked ${(st.older_checked || 0).toLocaleString()} on ${day(st.backfill_at)}, done to ${(st.older_matched || 0).toLocaleString()}${st.older_unsure ? `, ${st.older_unsure.toLocaleString()} left as the AI wasn't sure` : ""}`
-          : awayMinutes() ? `Older posts: once you've been away ${awayWords(awayMinutes())}` : "Older posts: left as they are";
+          : awayMinutes() ? `Older posts: at the first sync after you've been away ${awayWords(awayMinutes())}` : "Older posts: left as they are";
         return `<li><div class="rule-top"><p class="t">${esc(r.name)}</p>
           <label class="switch"><input type="checkbox" data-rule-toggle="${esc(r.id)}"${r.enabled ? " checked" : ""}><span>${r.enabled ? "On" : "Off"}</span></label></div>
           <p class="d">When <b>${esc(ruleWhen(r))}</b>, it will <b>${esc(describeActs(r.actions))}</b></p>

@@ -4,10 +4,12 @@ A rule (data/rules.json, made by functions/api/act.js when you confirm a plan) s
 for (a sentence, and the categories they're in) and what to do: the actions you confirmed, run by the
 site's lib/actions.js, so a rule does exactly what you saw.
 
-- New posts: checked against each rule after each sync, in batches (at most NEW_WAIT after they
-  arrive), so the GPU wakes up a few times a day at most.
-- Older posts: once you've been away for a while (data/settings.json away_minutes, 30 by default),
-  every rule that hasn't been done to older posts yet is checked against all of them.
+Runs after each sync (hourly, and when your laptop comes on).
+- New posts: checked against each rule in batches (at most NEW_WAIT after they arrive), so the GPU
+  wakes up a few times a day at most.
+- Older posts: at the first sync after you've been away for a while (data/settings.json
+  away_minutes, 30 by default), every rule that hasn't been done to older posts yet is checked
+  against all of them.
 
 Every candidate goes to the AI with the rule and the post it was learned from: "yes" gets the
 actions; "no" and "unsure" are left untouched. Posts not sorted yet wait. Each rule asks about each

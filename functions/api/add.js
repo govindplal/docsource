@@ -1,28 +1,12 @@
 // Takes pasted links or an uploaded export, drops them in the R2 inbox, and (if a GitHub
 // token is set) starts the sync workflow right away instead of waiting for the hourly run.
 
+import { startSync } from "../../lib/github.js";
+
 const MAX_BYTES = 90 * 1024 * 1024;
 
 function stamp() {
   return new Date().toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
-}
-
-async function startSync(env) {
-  if (!env.GITHUB_TOKEN || !env.GITHUB_REPO) return false;
-  const res = await fetch(
-    `https://api.github.com/repos/${env.GITHUB_REPO}/actions/workflows/sync.yml/dispatches`,
-    {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${env.GITHUB_TOKEN}`,
-        accept: "application/vnd.github+json",
-        "user-agent": "docsource",
-        "x-github-api-version": "2022-11-28",
-      },
-      body: JSON.stringify({ ref: env.GITHUB_BRANCH || "main" }),
-    },
-  );
-  return res.status === 204;
 }
 
 export async function onRequestPost({ request, env }) {

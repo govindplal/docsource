@@ -2,8 +2,9 @@ name: sync
 
 # Reads new links from the R2 inbox, fetches the posts, stores media in R2 and asks the AI
 # (Cloudflare Workers AI, or Gemini) how to show each one. Merges results from the
-# "Sort on this computer" page too. Runs hourly, when you press "Run workflow", and right after you add
-# links on the site (if the site has a GITHUB_TOKEN).
+# "Sort on this computer" page too. Runs hourly, when you press "Run workflow", and (if the site has a
+# GITHUB_TOKEN) right after you add links on the site and when your laptop comes on (the extension
+# asks). Each run ends by starting your rules on Modal.
 on:
   schedule:
     - cron: "17 * * * *"
@@ -97,3 +98,14 @@ jobs:
       - name: Sync
         if: steps.setup.outputs.ready == 'true' && !inputs.check && inputs.eval == ''
         run: python -m pipeline sync
+
+      - name: Rules on Modal
+        # Your rules, done to posts that fit, on Modal (cloud/brain.py). Starts the job and returns at once
+        if: always() && steps.setup.outputs.ready == 'true' && !inputs.check && inputs.eval == ''
+        env:
+          MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+          MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then echo "No Modal token: rules skipped"; exit 0; fi
+          pip install -q modal==1.7.1
+          python -c "import modal; modal.Function.from_name('docsource-brain', 'rules').spawn(); print('Rules job started on Modal')" || echo "::warning::Couldn't start the rules job on Modal"

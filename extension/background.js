@@ -22,6 +22,51 @@ async function schedule() {
 chrome.runtime.onInstalled.addListener(schedule);
 chrome.runtime.onStartup.addListener(schedule);
 
+// ---------- the laptop came on: ask docsource for a sync ----------
+// When Chrome starts, or when you're back after the laptop slept, locked or sat idle for 30 minutes,
+// send the saves waiting here and, a few minutes later (time for the catch-up check), ask for a sync.
+// docsource skips it if one ran in the last 30 minutes; the hourly sync carries on either way.
+const AWAY_MS = 30 * 60 * 1000;
+const WAKE_GAP_MS = 45 * 60 * 1000; // ask at most this often
+
+async function woke(reason) {
+  const { lastWakeAt = 0 } = await get("lastWakeAt");
+  if (Date.now() - lastWakeAt < WAKE_GAP_MS) return;
+  await set({ lastWakeAt: Date.now(), wakeReason: reason });
+  flush();
+  chrome.alarms.create("wake-sync", { delayInMinutes: 3 });
+}
+
+async function askForSync() {
+  await flush();
+  const s = await settings();
+  const { wakeReason = "the laptop came on" } = await get("wakeReason");
+  try {
+    const res = await fetch(`${s.site.replace(/\/+$/, "")}/api/sync-now`, { method: "POST", credentials: "include" });
+    if (res.status === 401) {
+      await log({ error: "Signed out of docsource: open your site in this Chrome and sign in", errorAt: Date.now() });
+      return;
+    }
+    const r = await res.json().catch(() => ({}));
+    await log({ syncAskedAt: Date.now(), syncAskedWhy: wakeReason, syncStarted: !!r.started, syncNote: r.reason || "" });
+  } catch {
+    await log({ syncAskedAt: Date.now(), syncAskedWhy: wakeReason, syncStarted: false, syncNote: "couldn't reach docsource" });
+  }
+}
+
+chrome.idle.setDetectionInterval(10 * 60); // "idle" after 10 minutes without the keyboard or mouse
+chrome.runtime.onStartup.addListener(() => woke("Chrome started"));
+chrome.idle.onStateChanged.addListener(async (state) => {
+  if (state !== "active") {
+    const { awaySince } = await get("awaySince");
+    if (!awaySince) await set({ awaySince: Date.now() });
+    return;
+  }
+  const { awaySince } = await get("awaySince");
+  await set({ awaySince: null });
+  if (awaySince && Date.now() - awaySince >= AWAY_MS) woke("you came back to the laptop");
+});
+
 const platformOf = (kind) => (kind.startsWith("x") ? "x" : "ig");
 const linkOf = (p, id) => (p === "x" ? `https://x.com/i/status/${id}` : `https://www.instagram.com/p/${id}/`);
 
@@ -205,4 +250,5 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
 chrome.alarms.onAlarm.addListener((alarm) => {
   if (alarm.name === "check") check();
   if (alarm.name === "flush") flush();
+  if (alarm.name === "wake-sync") askForSync();
 });

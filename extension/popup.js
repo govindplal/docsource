@@ -27,6 +27,7 @@ async function render() {
   if (x.lastSentAt) parts.push(`Last sent ${x.lastSentCount} post${x.lastSentCount === 1 ? "" : "s"} ${ago(x.lastSentAt)}, ${x.totalSent || 0} in all`);
   else if (!parts.length) parts.push("Nothing sent yet");
   if (x.lastCheckAt && !x.checkingSince) parts.push(`Last checked ${ago(x.lastCheckAt)}`);
+  if (x.syncAskedAt) parts.push(`Asked for a sync ${ago(x.syncAskedAt)} (${x.syncAskedWhy}): ${x.syncStarted ? "started" : x.syncNote}`);
   $("status").textContent = parts.join(". ");
   $("error").hidden = !x.error;
   $("error").textContent = x.error || "";
