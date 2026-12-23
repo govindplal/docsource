@@ -7,7 +7,7 @@ from pipeline import analyze, docs, run, search, web
 from pipeline.links import Link
 from pipeline.store import LocalStore
 
-OUT = Path("demo/store"); store = LocalStore(str(OUT)); items = {}; now = int(time.time())
+OUT = Path("demo/store").resolve(); store = LocalStore(str(OUT)); items = {}; now = int(time.time())
 POSTS = [("x", "1363929492138254340"), ("x", "1631778751104122881"), ("x", "1560058064908214273"), ("x", "1397934111696822273"),
          ("x", "1397934126418874368"), ("x", "1397934153774112771"), ("x", "1397934131787407360"), ("x", "1397934119263346693"),
          ("x", "1397934157548994567"), ("x", "1397934160740864003"), ("x", "1630653490279096323"), ("x", "1970856953640530375"),
