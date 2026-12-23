@@ -134,6 +134,10 @@ assert.equal(env.MEDIA.files.has("data/lock.json"), false);
 assert.deepEqual((await call("recent", { tag: "db" })).results.map((x) => x.id), ["x:9"]);
 assert.equal((await call("lists", { name: "places to eat" })).entries[0].title, "Kochi");
 assert.deepEqual((await call("get", { id: "ig:abc" })).on_lists, ["Places to eat"]);
+r = await call("tag", { ids: ["x:9", "ig:abc", "x:10"], add: ["together"] });
+assert.equal(r.done.length, 3);
+assert.deepEqual(["x:9", "ig:abc", "x:10"].map((id) => env.MEDIA.json("data/tags.json")[id].add.at(-1)), ["together", "together", "together"]);
+assert.equal(env.MEDIA.json("data/activity.json").events.length, 6);
 assert.match((await call("tag", { ids: ["x:404"], add: ["a"] })).failed, /Not in the library/);
 
 const note = await call("save_note", { title: "Kochi trip", text: "Things to pack\n\n- **Umbrella** for the monsoon", tags: ["Travel"] });

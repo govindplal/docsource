@@ -4,7 +4,7 @@
 // OAuth (lib/oauth.js) or uses a token made on the site (lib/agents.js); without "write" it can only read.
 
 import { ID } from "../lib/ids.js";
-import { binMany, oneAtATime, restoreMany, run } from "../lib/actions.js";
+import { binMany, cleanActions, oneAtATime, restoreMany, runMany } from "../lib/actions.js";
 import { verify } from "../lib/agents.js";
 import { noteKey, saveNote } from "../lib/docs.js";
 import { syncSoon } from "../lib/github.js";
@@ -69,7 +69,7 @@ const TOOLS = [
   tool("update_note", "Change a note", "Change a note that was saved with save_note: give new text, or text to add at the end. Posts and other documents can't be changed.",
     { id: str("The note's id (starts with nb:)"), text: str("New text, in place of all of the old"), append: str("Text to add at the end"), title: str("A new title", { maxLength: 200 }),
       tags: { type: "array", items: { type: "string" }, maxItems: 12, description: "The note's tags, in place of the old ones" } }, ["id"], { ...write(false), destructiveHint: true },
-    async ({ env, by, soon }, a) => {
+    async ({ env, by, soon, later }, a) => {
       if (!/^nb:/.test(a.id)) throw new Error("Only notes (ids starting with nb:) can be changed");
       if (a.text != null && a.append != null) throw new Error("Give text or append, not both");
       return oneAtATime(env, async () => {
@@ -80,26 +80,26 @@ const TOOLS = [
         const saved = await saveNote(env, { id: a.id, title: a.title ?? row.card.title, text, tags: a.tags ?? row.card.tags ?? [], url: row.card.url, by: row.card.doc?.by || by, created_at: row.card.created });
         soon();
         return { saved: true, ...saved };
-      });
+      }, later);
     }),
   tool("tag", "Tag things", "Add tags to posts, documents or notes, or take tags off.",
     { ids: { ...ids, maxItems: 20 }, add: { type: "array", items: { type: "string" }, maxItems: 12 }, remove: { type: "array", items: { type: "string" }, maxItems: 12 } }, ["ids"], write(),
-    ({ env, who }, a) => act(env, who, a.ids, [{ type: "tag", add: a.add || [], remove: a.remove || [] }])),
+    (ctx, a) => act(ctx, a.ids, [{ type: "tag", add: a.add || [], remove: a.remove || [] }])),
   tool("add_to_list", "Add to a list", "Put posts, documents or notes on one of the person's lists. A list that doesn't exist is made.",
     { ids: { ...ids, maxItems: 20 }, list: str("The list's name"), title: str("A title for the entry, when there's one id"), place: str("A place, when it's about one"), note: str("A line about it"),
       keep_photos: { type: "boolean", default: true, description: "Keep copies of its photos with the entry" } }, ["ids", "list"], write(),
-    ({ env, who }, a) => act(env, who, a.ids, [{ type: "list", list: a.list, ...(a.ids.length === 1 ? { title: a.title, place: a.place } : {}), note: a.note, photos: a.keep_photos === false ? "none" : "pictures" }])),
+    (ctx, a) => act(ctx, a.ids, [{ type: "list", list: a.list, ...(a.ids.length === 1 ? { title: a.title, place: a.place } : {}), note: a.note, photos: a.keep_photos === false ? "none" : "pictures" }])),
   tool("move_to_bin", "Move to the bin", "Move things to the bin. Nothing is deleted: the person empties the bin themselves on the site, and restore takes things back out.",
-    { ids }, ["ids"], write(), ({ env, who }, a) => oneAtATime(env, async () => {
+    { ids }, ["ids"], write(), async ({ env, who, later }, a) => {
       const rows = await known(env, a.ids);
-      await binMany(env, rows.map((r) => r.id), who, clean(rows[0].card.title, 120));
+      await oneAtATime(env, () => binMany(env, rows.map((r) => r.id), who, clean(rows[0].card.title, 120)), later);
       return { moved: rows.map((r) => ({ id: r.id, title: r.card.title })) };
-    })),
+    }),
   tool("restore", "Take out of the bin", "Take things back out of the bin.", { ids }, ["ids"], write(),
-    ({ env }, a) => oneAtATime(env, async () => {
+    ({ env, later }, a) => oneAtATime(env, async () => {
       const { back } = await restoreMany(env, a.ids.filter((id) => ID.test(id)));
       return { restored: back, ...(back.length < a.ids.length ? { note: "The others weren't in the bin" } : {}) };
-    })),
+    }, later)),
   tool("save_post", "Save X or Instagram posts", "Add X or Instagram posts to the library by link. The sync fetches them, usually within the hour. For any other page, use save_note with its url.",
     { links: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 50 } }, ["links"], write(),
     async ({ env, soon }, a) => {
@@ -112,16 +112,11 @@ const TOOLS = [
     }),
 ];
 
-function act(env, who, list, actions) {
-  return oneAtATime(env, async () => {
-    const did = [];
-    for (const row of await known(env, list)) {
-      const done = await run(env, asPost(row), actions, who);
-      if (!done.did) throw new Error("There's nothing to do: say what to add or remove");
-      did.push({ id: row.id, title: row.card.title, did: done.did });
-    }
-    return { done: did };
-  });
+async function act({ env, who, later }, list, actions) {
+  if (!cleanActions(actions).length) throw new Error("There's nothing to do: say what to add or remove");
+  const rows = await known(env, list);
+  const did = await oneAtATime(env, () => runMany(env, rows.map(asPost), actions, who), later);
+  return { done: rows.map((r, i) => ({ id: r.id, title: r.card.title, did: did[i] })) };
 }
 
 // Arguments against the tool's schema: enough of JSON Schema for the ones above
@@ -253,7 +248,7 @@ export async function onRequest({ request, env, waitUntil }) {
   } catch { return fail(null, -32700, "That isn't JSON", 400); }
 
   const by = clean(conn.name, 40);
-  const ctx = { env, origin, conn, by, who: `agent:${by}`, soon: () => later(syncSoon(env).catch(() => {})) };
+  const ctx = { env, origin, conn, by, who: `agent:${by}`, later, soon: () => later(syncSoon(env).catch(() => {})) };
   const version = request.headers.get("mcp-protocol-version");
   const one = !Array.isArray(body);
   if (one && (body?.params?._meta?.[`${P}protocolVersion`] || body?.method === "server/discover" || (version && !LEGACY.includes(version) && body?.method !== "initialize"))) {
