@@ -107,7 +107,7 @@ export async function onRequestGet({ request, env }) {
   const results = ranked.slice(0, 300).map((p) => ({
     id: p.id,
     why: p.why.slice(0, 3),
-    ...(debug ? { score: +p.score.toFixed(4), from: p.from, meaning: p.meaning, mz: p.mz && +p.mz.toFixed(2),
+    ...(debug ? { score: +p.score.toFixed(4), full: p.full || undefined, from: p.from, meaning: p.meaning, mz: p.mz && +p.mz.toFixed(2),
       looks: p.looks, lz: p.lz && +p.lz.toFixed(2), rr: p.rr != null ? +p.rr.toFixed(4) : undefined } : {}),
   }));
   return json({
@@ -155,7 +155,7 @@ async function rerank(env, q, top, timing = {}, started = Date.now()) {
     p.rr = scores[i];
     blend.set(i, blend.get(i) + 0.6 / (RRF_K + i));
   });
-  timing.dropped = top.filter((p) => !(p.full || p.rr == null || p.rr >= RERANK.drop)).map((p) => ({ id: p.id, rr: +p.rr.toFixed(4) }));
+  timing.dropped = top.filter((p) => !(p.full || p.rr == null || p.rr >= RERANK.drop)).map((p) => ({ id: p.id, rr: +p.rr.toFixed(4), from: p.from }));
   return top
     .map((p, i) => [p, blend.get(i)])
     .filter(([p]) => p.full || p.rr == null || p.rr >= RERANK.drop)
