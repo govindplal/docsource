@@ -8,8 +8,11 @@
 const EMBED_MODEL = "@cf/google/embeddinggemma-2";
 const RERANK_MODEL = "@cf/baai/bge-reranker-base";
 // The reranker reads the query next to each of the top results and scores how well they fit;
-// results it finds unrelated drop out unless every searched word is in them
+// results it finds unrelated drop out, unless every searched word is in them or two of the three
+// lists (words, meaning, looks) found them. It reads only text, so it misjudges picture matches
+// (a desk setup scored 0.01 for "laptop on a desk"); two lists agreeing outweighs it
 const RERANK = { top: 30, drop: 0.02, timeoutMs: 2500 };
+const agreed = (p) => Object.keys(p.from || {}).length >= 2;
 const INDEX_DIMS = 256;
 const RRF_K = 8; // reciprocal-rank fusion: a smaller K favours each list's top results
 const WEIGHT = { words: 1.0, meaning: 0.7, looks: 0.6 };
@@ -125,7 +128,7 @@ const plain = (s) => String(s || "").replace(/[\u0001\u0002]/g, "");
 const sigmoid = (x) => 1 / (1 + Math.exp(-x));
 
 // The top posts in a new order: the reranker's, blended with how they were found (so a post with
-// every searched word doesn't sink on one model's say), minus the ones it finds unrelated
+// every searched word doesn't sink on one model's say), minus the ones it finds unrelated that only one list found
 async function rerank(env, q, top, timing = {}, started = Date.now()) {
   if (!env.AI || top.length < 2) return null;
   const ids = top.map((p) => p.id);
@@ -155,10 +158,11 @@ async function rerank(env, q, top, timing = {}, started = Date.now()) {
     p.rr = scores[i];
     blend.set(i, blend.get(i) + 0.6 / (RRF_K + i));
   });
-  timing.dropped = top.filter((p) => !(p.full || p.rr == null || p.rr >= RERANK.drop)).map((p) => ({ id: p.id, rr: +p.rr.toFixed(4), from: p.from }));
+  const keep = (p) => p.full || agreed(p) || p.rr == null || p.rr >= RERANK.drop;
+  timing.dropped = top.filter((p) => !keep(p)).map((p) => ({ id: p.id, rr: +p.rr.toFixed(4), from: p.from }));
   return top
     .map((p, i) => [p, blend.get(i)])
-    .filter(([p]) => p.full || p.rr == null || p.rr >= RERANK.drop)
+    .filter(([p]) => keep(p))
     .sort((a, b) => b[1] - a[1])
     .map(([p]) => p);
 }
