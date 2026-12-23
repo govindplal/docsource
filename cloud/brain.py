@@ -26,7 +26,7 @@ except ImportError:
     FastAPI = HTTPException = Request = None
 
 APP_NAME = "docsource-brain"
-VERSION = "2"  # bump to see a deploy has taken over (GET /version)
+VERSION = "3"  # bump to see a deploy has taken over (GET /version)
 MODEL = "google/gemma-4-26B-A4B-it"
 IDLE_SECONDS = 300  # the GPU stops 5 minutes after its last job
 SITE_URL = os.environ.get("SITE_URL", "https://docsource.pages.dev").rstrip("/")
@@ -58,9 +58,11 @@ class Brain:
         from vllm import LLM
 
         started = time.time()
-        # Text only (no pictures): starts faster and leaves the GPU's memory to the words
-        self.llm = LLM(model=MODEL, max_model_len=8192, gpu_memory_utilization=0.88, enforce_eager=True,
-                       limit_mm_per_prompt={"image": 0}, enable_prefix_caching=True)
+        # Text only (no pictures): starts faster and leaves the GPU's memory to the words. Compiled, with
+        # CUDA graphs for small batches, so a plan takes seconds (the compiled kernels stay in the volume)
+        self.llm = LLM(model=MODEL, max_model_len=8192, gpu_memory_utilization=0.88,
+                       limit_mm_per_prompt={"image": 0}, enable_prefix_caching=True, max_num_seqs=128,
+                       compilation_config={"cudagraph_capture_sizes": [1, 2, 4, 8, 16, 32, 64]})
         models.commit()
         print(f"model ready in {time.time() - started:.0f}s", flush=True)
 
