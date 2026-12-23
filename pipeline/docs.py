@@ -4,7 +4,7 @@ They arrive as records in docs-inbox/ (written by the site: uploads, the Drive s
 straight from pipeline/notion.py. A document becomes an item like a post's, with a "doc" part, and
 its full text goes to media/<platform>/<id>/doc.md (so deleting it removes everything it had):
 
-  id        nt:<page>  gd:<file>  up:<hash>  nb:<id>   (Notion, Drive, uploaded, note)
+  id        nt:<page>  gd:<file>  up:<hash>  nb:<id>  wb:<hash>   (Notion, Drive, uploaded, note, web page)
   text      the first lines, for its tile
   doc       {title, type, path, words, sha, text: key of the full text, parts, file: key of an uploaded original}
   ai        category, summary and tags. Documents are never hidden as "just for fun"
@@ -18,9 +18,9 @@ import time
 from . import extract
 from .store import Store
 
-PLATFORMS = ("nt", "gd", "up", "nb")
+PLATFORMS = ("nt", "gd", "up", "nb", "wb")
 INBOX = "docs-inbox/"
-ID = re.compile(r"^(nt|gd|up|nb):[\w-]{1,80}$")
+ID = re.compile(r"^(nt|gd|up|nb|wb):[\w-]{1,80}$")
 PASSAGE = 1200     # characters per passage for word search
 PART = 1800        # characters per part for meaning search (one vector each)
 MAX_PARTS = 40     # vectors per document at most: long ones are sampled evenly
@@ -168,6 +168,8 @@ def take_inbox(store: Store, items: dict[str, dict], gone: set[str]) -> tuple[di
     counts = {"added": 0, "updated": 0, "failed": 0}
     keys = sorted(k for k in store.list(INBOX) if k.endswith(".json"))
     finished: list[str] = []
+    from . import web
+
     problems = store.get_json("data/docs_failed.json", None) or {}
     for key in keys:
         record = store.get_json(key, None) or {}
@@ -180,7 +182,11 @@ def take_inbox(store: Store, items: dict[str, dict], gone: set[str]) -> tuple[di
             continue
         known = item_id in items
         try:
-            if file_key:
+            if item_id.startswith("wb:"):
+                if not str(record.get("url") or "").startswith(("https://", "http://")):
+                    raise extract.Unreadable("it has no web address")
+                web.take(store, items, record, store.get_bytes(file_key) if file_key else None)
+            elif file_key:
                 data = store.get_bytes(file_key)
                 if data is None:
                     raise extract.Unreadable("the file didn't arrive")

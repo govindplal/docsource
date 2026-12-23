@@ -1,8 +1,9 @@
-// Takes pasted links, an uploaded export or documents, drops them in the R2 inbox, and (if a GitHub
+// Takes links (posts or web pages), an uploaded export or documents, drops them in the R2 inbox, and (if a GitHub
 // token is set) starts the sync workflow right away instead of waiting for the hourly run.
 
 import { startSync } from "../../lib/github.js";
 import { saveUpload } from "../../lib/docs.js";
+import { saveLinks } from "../../lib/pages.js";
 
 const MAX_BYTES = 90 * 1024 * 1024;
 
@@ -16,11 +17,8 @@ export async function onRequestPost({ request, env }) {
 
   const s = stamp();
   const added = [];
-  const links = String(form.get("links") || "").trim();
-  if (links) {
-    await env.MEDIA.put(`inbox/${s}-links.txt`, links, { httpMetadata: { contentType: "text/plain" } });
-    added.push("links.txt");
-  }
+  const { posts, pages } = await saveLinks(env, form.get("links"), { html: form.get("html"), title: form.get("title"), origin: new URL(request.url).origin });
+  added.push(...posts, ...pages.map((p) => p.url));
   for (const file of form.getAll("file")) {
     if (typeof file === "string" || !file.size) continue;
     if (file.size > MAX_BYTES) {

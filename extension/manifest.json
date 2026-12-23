@@ -1,12 +1,14 @@
 {
   "manifest_version": 3,
   "name": "docsource sync",
-  "version": "1.3.0",
-  "description": "Sends your X bookmarks and Instagram saves to your docsource library",
+  "version": "1.4.0",
+  "description": "Sends your X bookmarks, Instagram saves and useful web pages to your docsource library",
   "permissions": [
     "alarms",
     "storage",
-    "idle"
+    "idle",
+    "activeTab",
+    "scripting"
   ],
   "host_permissions": [
     "https://x.com/*",

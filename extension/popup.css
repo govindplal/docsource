@@ -30,3 +30,6 @@ input[type="text"], input[type="url"], select {
 }
 label.row select { display: inline-block; width: auto; margin: 0; padding: 4px 6px; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.page { margin-bottom: 14px; padding-bottom: 14px; border-bottom: 1px solid var(--rule); }
+.page button { width: 100%; padding: 10px 12px; font-size: 14.5px; }
+.page .hint { margin: 8px 0 0; }

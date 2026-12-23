@@ -18,9 +18,11 @@ const state = {
   seek: null, // where to open the next post: { id, m (which video or picture), t (seconds) }
 };
 const PAGE = 40;
-const PLATFORM = { x: "X", ig: "Instagram", nt: "Notion", gd: "Google Drive", up: "Uploaded", nb: "Notes" };
+const PLATFORM = { x: "X", ig: "Instagram", nt: "Notion", gd: "Google Drive", up: "Uploaded", nb: "Notes", wb: "Web" };
 const DOCS = ["nt", "gd", "up", "nb"]; // where documents come from
 const isDoc = (it) => !!it.doc;
+// A saved web page is an article (its text) or a site (a link and a note): the AI's choice, or yours
+const isSite = (it) => it.platform === "wb" && ({ media: "site", content: "article" }[state.overrides[it.id]] || it.doc.web) === "site";
 
 // ---------- helpers ----------
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -117,6 +119,7 @@ function titleOf(it) {
 }
 
 function whoOf(it) {
+  if (it.platform === "wb") return it.doc.path;
   if (isDoc(it)) return it.doc.type;
   if (it.platform === "up") return "Picture";
   return it.author?.handle ? `@${it.author.handle}` : PLATFORM[it.platform];
@@ -680,7 +683,7 @@ function badge(it) {
 }
 
 function metaLine(it, extra = "") {
-  return `<div class="meta"><span class="who">${esc(whoOf(it))}</span>${extra}<span class="plat">${esc(it.doc?.by ? `by ${it.doc.by}` : PLATFORM[it.platform])}</span></div>`;
+  return `<div class="meta"><span class="who">${esc(whoOf(it))}</span>${extra}<span class="plat">${esc(it.doc?.by ? `by ${it.doc.by}` : it.platform === "wb" ? (isSite(it) ? "Website" : it.doc.type === "Website" ? "Article" : it.doc.type) : PLATFORM[it.platform])}</span></div>`;
 }
 
 // Why a post matched the search, in a line: what's said and when, what's on screen, which picture
@@ -733,6 +736,13 @@ function buildTile(it) {
     a.target = "_blank";
     a.rel = "noopener";
     a.innerHTML = `<div class="gone"><strong>Couldn't save this post</strong><br>${esc(it.error || "")}<br>Open it on ${PLATFORM[it.platform]} instead</div>`;
+    return a;
+  }
+
+  if (isDoc(it) && isSite(it)) {
+    const cover = it.doc.cover ? `<figure class="frame" style="aspect-ratio: 1.91"><img src="${media(it.doc.cover)}" alt="" loading="lazy" decoding="async"></figure>` : "";
+    a.innerHTML = `${cover}<div class="clip site"><h3>${esc(it.doc.title)}</h3>
+      <p>${esc(it.ai?.summary || it.doc.about || it.doc.problem && `Only the link is kept: ${it.doc.problem}` || "")}</p>${hitHTML(it, why)}${metaLine(it)}</div>`;
     return a;
   }
 
@@ -882,6 +892,14 @@ function controlsHTML(it) {
   if (ai.category) {
     control += `<p class="why">${esc(ai.category)}${ai.place ? `: ${esc(ai.place)}` : ""}${ai.useful === false ? " (the AI hid it)" : ""}</p>`;
   }
+  if (it.platform === "wb") {
+    control += `<div class="row" style="margin-top:12px"><span>Keep as</span>
+      <div class="seg" role="group" aria-label="Keep this page as">
+        <button type="button" data-show="content" aria-pressed="${!isSite(it)}">Article</button>
+        <button type="button" data-show="media" aria-pressed="${isSite(it)}">Link</button>
+      </div>
+      ${overridden ? `<button class="linkish" type="button" data-show="">Use the AI's choice</button>` : ""}</div>`;
+  }
   if (hasMedia) {
     control += `<div class="row" style="margin-top:12px"><span>Show as</span>
       <div class="seg" role="group" aria-label="Show this post as">
@@ -892,7 +910,7 @@ function controlsHTML(it) {
     if (ai.reason) control += `<p class="why">AI chose ${ai.display === "content" ? "text" : "media"}: ${esc(ai.reason)}</p>`;
     else if (it.needs_ai) control += `<p class="why">Waiting for the AI to look at this one</p>`;
   }
-  return `<section>${control}<p class="row" style="margin-top:14px">${originalHTML(it)}${it.saved_at ? `<span class="why" style="margin:0">${isDoc(it) ? "Last changed" : "Saved"} ${day(it.saved_at)}</span>` : ""}</p>
+  return `<section>${control}<p class="row" style="margin-top:14px">${originalHTML(it)}${it.saved_at ? `<span class="why" style="margin:0">${isDoc(it) && it.platform !== "wb" ? "Last changed" : "Saved"} ${day(it.saved_at)}</span>` : ""}</p>
     <p class="row" style="margin-top:14px"><button class="linkish danger" type="button" data-delete>Delete for good</button></p></section>`;
 }
 
@@ -900,17 +918,28 @@ function originalHTML(it) {
   const link = (href, label) => `<a class="open-src" href="${esc(href)}" target="_blank" rel="noopener">${label}</a>`;
   if (it.doc?.file) return link(media(it.doc.file), "Open the original file");
   if (!it.url) return "";
-  return link(it.url, { nt: "Open in Notion", gd: "Open in Google Drive", nb: "Open the page it's about" }[it.platform] || `Open on ${PLATFORM[it.platform]}`);
+  return link(it.url, { nt: "Open in Notion", gd: "Open in Google Drive", nb: "Open the page it's about", wb: "Open the page" }[it.platform] || `Open on ${PLATFORM[it.platform]}`);
 }
 
 // A document: its text in full, fetched when it's opened
 const LONG = 150000; // characters shown before "Show the rest"
 function renderDoc(it) {
   const d = it.doc;
+  const reader = $("#reader");
+  if (isSite(it)) {
+    reader.innerHTML = `<div class="who-line"><strong>Website</strong><span>${esc(d.path)}</span></div>
+      ${d.cover ? `<img class="cover" src="${media(d.cover)}" alt="">` : ""}<h2>${esc(d.title)}</h2>
+      ${it.ai?.summary || d.about ? `<p class="post-text">${esc(it.ai?.summary || d.about)}</p>` : ""}
+      ${d.problem ? `<p class="why">Only the link is kept: ${esc(d.problem)}. To keep more, open it on your laptop and save it with the extension</p>` : it.needs_ai ? `<p class="why">The AI hasn't looked at this one yet</p>` : ""}
+      <p><a class="btn primary" href="${esc(it.url)}" target="_blank" rel="noopener">Open the site</a></p>
+      ${d.inside?.length ? `<section><h3>What's inside</h3><ul class="inside">${d.inside.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></section>` : ""}
+      <section class="ask" id="ask">${askHTML(it)}</section>${tagsHTML(it)}${controlsHTML(it)}`;
+    reader.scrollTop = 0;
+    return;
+  }
   const facts = [d.path && (it.platform === "nt" ? `in ${d.path}` : d.path), d.by && `by ${d.by}`, d.words && `${d.words.toLocaleString()} ${d.words === 1 ? "word" : "words"}`].filter(Boolean);
   const summary = it.ai?.summary && d.words > 200 ? `<p class="doc-sum">${esc(it.ai.summary)}</p>` : "";
-  const reader = $("#reader");
-  reader.innerHTML = `<div class="who-line"><strong>${esc(d.type)}</strong>${facts.map((f) => `<span>${esc(f)}</span>`).join("")}</div>
+  reader.innerHTML = `<div class="who-line"><strong>${esc(d.type === "Website" ? "Article" : d.type)}</strong>${facts.map((f) => `<span>${esc(f)}</span>`).join("")}</div>
     <h2>${esc(d.title)}</h2>${summary}<div class="md doc" id="doc-text"></div>
     <section class="ask" id="ask">${askHTML(it)}</section>${tagsHTML(it)}${controlsHTML(it)}`;
   reader.scrollTop = 0;
@@ -1437,6 +1466,15 @@ function agentsHTML() {
             <label class="check"><input type="radio" name="may" value="read"><span>Only read</span></label>
             <label class="check"><input type="radio" name="may" value="read write"><span>Read and make changes</span></label></fieldset>
           <button class="btn" type="submit">Make the token</button></form></details>
+    </section>
+    <section><h3>Web pages</h3>
+      <p>Articles are kept as their text. For a whole site, a course or a tool, you get the link with a note on what it is</p>
+      <details><summary>From this laptop</summary><p>Press <b>Save this page</b> in the docsource extension, or paste any link in <b>Add</b></p></details>
+      <details><summary>From an Android phone</summary><ol class="steps"><li>Open this site in Chrome on the phone and sign in</li>
+        <li>In Chrome's ⋮ menu, choose Add to Home screen, then Install</li><li>On any page, tap Share and pick docsource</li></ol></details>
+      <details><summary>From an iPhone</summary><ol class="steps"><li>Open this site in Safari and sign in</li>
+        <li>In the Shortcuts app, make a shortcut that shows in the share sheet and takes URLs</li>
+        <li>Give it one action, Open URLs, with <code>${esc(location.origin)}/share?url=</code> followed by the Shortcut Input</li><li>On any page, tap Share and pick your shortcut</li></ol></details>
     </section>
     <section><h3>Notion</h3>
       ${nt ? `<p>${nt.docs.toLocaleString()} ${nt.docs === 1 ? "page" : "pages"} read${seen(nt)}${nt.error ? `. The last check stopped: ${/^401/.test(nt.error) ? "Notion turned the token down, so it has expired or was removed. Make a new one" : esc(nt.error)}` : ""}</p>` : "<p>Not connected</p>"}

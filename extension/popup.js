@@ -34,6 +34,14 @@ async function render() {
   $("send").hidden = !st.pending;
 }
 
+$("page").onclick = async () => {
+  $("page").disabled = true;
+  $("page-msg").textContent = "Saving…";
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const r = await ask({ type: "save-page", tab: { id: tab.id, url: tab.url, title: tab.title } });
+  $("page-msg").textContent = r?.error || "Saved. The AI reads it now, and it's in your library in a few minutes";
+  $("page").disabled = !r?.error;
+};
 $("check").onclick = async () => { await ask({ type: "check-now" }); render(); };
 $("send").onclick = async () => { await ask({ type: "send-now" }); render(); };
 $("import-x").onclick = async () => { await ask({ type: "import", platform: "x" }); render(); };

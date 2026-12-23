@@ -8,6 +8,8 @@
   <meta name="theme-color" content="#1D2024" media="(prefers-color-scheme: dark)">
   <title>docsource</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23191C21'/%3E%3Cpath d='M7 21c5 2 12 2 18-2' stroke='%23FF7468' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/192.png">
   <script>try{var t=localStorage.getItem("theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -30,6 +32,7 @@
         <button class="chip" data-f="src" data-v="all" aria-pressed="true">All</button>
         <button class="chip" data-f="src" data-v="x" aria-pressed="false">X</button>
         <button class="chip" data-f="src" data-v="ig" aria-pressed="false">Instagram</button>
+        <button class="chip" data-f="src" data-v="wb" aria-pressed="false">Web</button>
         <button class="chip" data-f="src" data-v="docs" aria-pressed="false">Documents</button>
       </div>
       <div class="group" role="group" aria-label="Type">
@@ -87,8 +90,8 @@
     <form id="add-form" method="dialog">
       <h2 id="add-title">Add to docsource</h2>
       <label class="field">
-        <span>Paste links, one per line</span>
-        <textarea name="links" rows="5" placeholder="https://www.instagram.com/reel/…&#10;https://x.com/…/status/…"></textarea>
+        <span>Paste links, one per line: posts, articles or whole sites</span>
+        <textarea name="links" rows="5" placeholder="https://www.instagram.com/reel/…&#10;https://a-good-article.com/…"></textarea>
       </label>
       <label class="field">
         <span>Documents or pictures: PDF, Word, PowerPoint, Excel, EPUB, Markdown, text, JPG or PNG, up to 25 MB each</span>

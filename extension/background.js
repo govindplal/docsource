@@ -202,6 +202,28 @@ async function importAll(platform) {
   return { ok: true, tabId: tab.id };
 }
 
+// "Save this page": sends the page as you see it, so pages behind a sign-in or built by scripts work too
+async function savePage(tab) {
+  if (!/^https?:/.test(tab.url || "")) return { error: "Only web pages can be saved" };
+  const [found] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: () => {
+    const page = document.documentElement.cloneNode(true);
+    page.querySelectorAll('script:not([type="application/ld+json"]), style, svg, iframe, noscript').forEach((el) => el.remove());
+    return page.outerHTML;
+  } }).catch(() => []); // a PDF, say: docsource opens the link itself
+  const form = new FormData();
+  form.append("links", tab.url);
+  form.append("title", tab.title || "");
+  if (found?.result && found.result.length < 8e6) form.append("html", new Blob([found.result], { type: "text/html" }), "page.html");
+  const { site } = await settings();
+  try {
+    const res = await fetch(`${site.replace(/\/+$/, "")}/api/add`, { method: "POST", body: form, credentials: "include" });
+    if (res.status === 401) return { error: "Signed out: open your library in this Chrome, sign in and try again" };
+    return res.ok ? { ok: true } : { error: `docsource answered ${res.status}, try again` };
+  } catch {
+    return { error: "Couldn't reach docsource, try again" };
+  }
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   (async () => {
     switch (msg?.type) {
@@ -232,6 +254,8 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         await schedule();
         return reply({ ok: true });
       }
+      case "save-page":
+        return reply(await savePage(msg.tab));
       case "check-now":
         check();
         return reply({ ok: true });

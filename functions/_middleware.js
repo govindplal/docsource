@@ -71,6 +71,8 @@ export async function onRequest({ request, env, next }) {
   // How agents find out where to sign in (lib/oauth.js). Nothing private in these
   if (url.pathname === "/.well-known/oauth-protected-resource" || url.pathname === "/.well-known/oauth-protected-resource/mcp") return resourceMetadata(url.origin);
   if (url.pathname === "/.well-known/oauth-authorization-server") return serverMetadata(url.origin);
+  // What a phone needs to install the site: its name and icons, nothing private
+  if (url.pathname === "/manifest.webmanifest" || url.pathname.startsWith("/icons/")) return next();
   if (url.pathname.startsWith("/.well-known/")) return new Response("Not found", { status: 404 });
 
   const token = await sessionToken(env.SITE_PASSWORD);

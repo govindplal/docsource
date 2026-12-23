@@ -153,7 +153,8 @@ def notes_text(item: dict, st: dict | None = None) -> str:
              author.get("handle") and f"@{author['handle']}", author.get("name"), item.get("location"),
              quote_author and f"@{quote_author}"]
     doc = item.get("doc") or {}
-    parts += [doc.get("title") if doc.get("title") != ai.get("title") else "", doc.get("path"), doc.get("type")]
+    parts += [doc.get("title") if doc.get("title") != ai.get("title") else "", doc.get("path"), doc.get("type"),
+              doc.get("about"), ", ".join(doc.get("inside") or [])]
     return "\n".join(p for p in parts if p)
 
 
@@ -241,7 +242,7 @@ def card(item: dict, st: dict) -> dict:
         "tags": tags_of(item, st)[:16], "created": item.get("created_at"),
         "media": [{k: m[k] for k in ("type", "key", "thumb", "poster", "duration") if m.get(k)}
                   for m in (item.get("media") or [])[:10] if m.get("key")],
-        "doc": {k: doc[k] for k in ("type", "path", "words", "text", "by") if doc.get(k)},
+        "doc": {k: doc[k] for k in ("type", "path", "words", "text", "by", "inside") if doc.get(k)},
     }
     return {"card": {k: v for k, v in out.items() if v}, "platform": item.get("platform"),
             "category": ai.get("category") or "", "saved_at": int(item.get("saved_at") or 0),

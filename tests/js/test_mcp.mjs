@@ -9,12 +9,15 @@ import { onRequest as ingest } from "../../functions/api/ingest.js";
 import { onRequestGet as authorize } from "../../functions/oauth/authorize.js";
 import { onRequestPost as token } from "../../functions/oauth/token.js";
 import { onRequestPost as register } from "../../functions/oauth/register.js";
+import { onRequestGet as share } from "../../functions/share.js";
+import { onRequestPost as add } from "../../functions/api/add.js";
+import { linksIn } from "../../lib/pages.js";
 import * as agents from "../../functions/api/agents.js";
 import { words, about } from "../../lib/search-index.js";
 
 const O = "https://docsource.example";
 const env = { SITE_PASSWORD: "test-only", MEDIA: new FakeBucket({ "media/ig/abc/0.jpg": "JPEG", "data/state.json": { last_run: { finished_at: Date.now() / 1000 } } }), DB: new FakeD1() };
-const routes = { "/mcp": mcp, "/api/ingest": ingest, "/oauth/token": token, "/oauth/register": register, "/oauth/authorize": authorize,
+const routes = { "/mcp": mcp, "/api/ingest": ingest, "/oauth/token": token, "/oauth/register": register, "/oauth/authorize": authorize, "/share": share, "/api/add": add,
   "/api/agents": (c) => (c.request.method === "GET" ? agents.onRequestGet(c) : agents.onRequestPost(c)) };
 const waits = [];
 const send = async (path, init = {}) => {
@@ -160,8 +163,8 @@ assert.equal((await call("search", { query: "umbrella" })).results.length, 0); /
 await call("move_to_bin", { ids: [note.id] });
 assert.ok(!(await call("recent")).results.some((x) => x.id === note.id));
 assert.deepEqual((await call("restore", { ids: [note.id, "x:9"] })).restored, [note.id]);
-assert.match((await call("save_post", { links: ["https://example.com/a"] })).failed, /None of those/);
-assert.equal((await call("save_post", { links: ["https://x.com/a/status/123", "https://www.instagram.com/reel/AbC/"] })).waiting.length, 2);
+assert.match((await call("save_link", { links: ["not a link"] })).failed, /None of those/);
+assert.equal((await call("save_link", { links: ["https://x.com/a/status/123", "https://www.instagram.com/reel/AbCde/", "https://example.com/a"] })).saving.length, 3);
 assert.equal((await call("overview")).sources.Instagram, 1);
 
 // ---------- the 2026-07-28 protocol ----------
@@ -201,4 +204,28 @@ assert.equal(r.agents.length, 3);
 assert.ok(!JSON.stringify(r).includes("access\"") && !JSON.stringify(r).includes("refresh"));
 await make({ revoke: drive.id });
 assert.equal((await send("/api/ingest", { headers: bearer(drive.token) })).status, 401);
+
+// ---------- web pages: from the phone's share menu, the extension and Add ----------
+const waiting = (p) => [...env.MEDIA.files].filter(([k]) => k.startsWith(p)).map(([, v]) => v);
+const pagesBefore = waiting("docs-inbox/wb_").length;
+const shared = `/share?title=${encodeURIComponent("A <b>guide</b>")}&text=${encodeURIComponent("Read this https://www.blog.example.com/guide?utm_source=x&id=2#part).")}`;
+assert.match(await (await send(shared)).text(), /Password/); // signed out: nothing is saved…
+assert.equal(waiting("docs-inbox/wb_").length, pagesBefore);
+assert.equal((await login(shared)).headers.get("location"), shared); // …and signing in carries on with it
+html = await (await send(shared, { headers: { ...signedIn, "sec-fetch-site": "none" } })).text();
+assert.match(html, /Saved[\s\S]*A &lt;b&gt;guide/);
+const saved = JSON.parse(waiting("docs-inbox/wb_").at(-1));
+assert.equal(saved.url, "https://www.blog.example.com/guide?id=2");
+assert.match(saved.id, /^wb:[a-f0-9]{24}$/);
+html = await (await send("/share?url=https://evil.example.com/x", { headers: { ...signedIn, "sec-fetch-site": "cross-site" } })).text();
+assert.match(html, /Save this to docsource\?/); // a link on another site only asks
+assert.ok(!waiting("docs-inbox/").some((v) => v.includes("evil.example")));
+const form = new FormData();
+form.set("links", "https://blog.example.com/long?fbclid=1"); form.set("title", "Long"); form.set("html", new Blob(["<p>words</p>"]), "page.html");
+assert.equal((await send("/api/add", { method: "POST", headers: signedIn, body: form })).status, 200);
+const sent = waiting("docs-inbox/wb_").map((v) => JSON.parse(v)).find((v) => v.title === "Long");
+assert.equal(env.MEDIA.files.get(sent.file), "<p>words</p>");
+assert.deepEqual(linksIn("see (https://a.com/b) and https://en.wikipedia.org/wiki/X_(film), ok"), ["https://a.com/b", "https://en.wikipedia.org/wiki/X_(film)"]);
+assert.equal((await send("/manifest.webmanifest")).status, 200);
+
 console.log("mcp ok");

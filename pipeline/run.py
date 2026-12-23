@@ -9,7 +9,7 @@ from collections import deque
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 
-from . import analyze, config, docs, instagram, media as mediautil, notion, x
+from . import analyze, config, docs, instagram, media as mediautil, notion, web, x
 from .errors import FetchError
 from .links import Link, extract
 from .store import Store, open_store
@@ -85,6 +85,16 @@ def _sort_doc(item: dict, store: Store | None) -> None:
     """A document's category, summary and tags, from its first few thousand characters."""
     if analyze.backend() not in ("workers", "site") or analyze.paused():
         return  # still waiting: the next run asks
+    if item["platform"] == "wb" and store is not None:
+        try:
+            web.sort(store, item, lambda prompt, schema: analyze._ask_vision([{"type": "text", "text": prompt}], schema))
+            item["needs_ai"] = False
+            item.pop("ai_error", None)
+        except analyze.RateLimited:
+            pass
+        except Exception as e:
+            item["ai_error"] = type(e).__name__
+        return
     raw = store.get_bytes(item["doc"]["text"]) if store is not None else None
     item["_words"] = (raw or b"")[:40000].decode("utf-8", "ignore")[:6000]
     try:
@@ -412,7 +422,7 @@ def sync() -> dict:
     #    Oldest first: the sort page works from the newest end, so the two rarely meet.
     if analyze.enabled() and not analyze.exhausted() and time.time() < deadline:
         waiting = sorted((it for it in items.values() if it.get("needs_ai")),
-                         key=lambda it: it.get("saved_at") or 0)[: config.MAX_ANALYSES_PER_RUN]
+                         key=lambda it: (it.get("platform") != "wb", it.get("saved_at") or 0))[: config.MAX_ANALYSES_PER_RUN]
         if waiting:
             log(f"catching up on AI for {len(waiting)} posts ({analyze.backend()})")
         with ThreadPoolExecutor(max_workers=config.WORKERS) as pool:
