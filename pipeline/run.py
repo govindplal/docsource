@@ -9,7 +9,7 @@ from collections import deque
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from pathlib import Path
 
-from . import analyze, config, instagram, media as mediautil, x
+from . import analyze, config, docs, instagram, media as mediautil, notion, x
 from .errors import FetchError
 from .links import Link, extract
 from .store import Store, open_store
@@ -81,7 +81,28 @@ def _keep_segments(store: Store | None, item: dict) -> None:
             "id": item["id"], "model": config.CF_SPEECH_MODEL.split("/")[-1], "media": segments, "at": int(time.time())})
 
 
+def _sort_doc(item: dict, store: Store | None) -> None:
+    """A document's category, summary and tags, from its first few thousand characters."""
+    if analyze.backend() not in ("workers", "site") or analyze.paused():
+        return  # still waiting: the next run asks
+    raw = store.get_bytes(item["doc"]["text"]) if store is not None else None
+    item["_words"] = (raw or b"")[:40000].decode("utf-8", "ignore")[:6000]
+    try:
+        item["ai"] = docs.clean_ai(item, analyze.categorise_text(item))
+        item["needs_ai"] = False
+        item.pop("ai_error", None)
+    except analyze.RateLimited:
+        pass
+    except Exception as e:
+        item["ai_error"] = str(e)[:300]
+    finally:
+        item.pop("_words", None)
+
+
 def _run_ai(item: dict, files: list[tuple[Path, str]], workdir: Path, store: Store | None = None) -> None:
+    if docs.is_doc(item):
+        _sort_doc(item, store)
+        return
     if not files:
         # Text-only posts show as they are; the AI only gives them a category, when it can
         item["ai"], item["needs_ai"] = None, False
@@ -253,6 +274,7 @@ def sync() -> dict:
     started = time.time()
     deadline = started + config.RUN_MINUTES * 60
     counts = {"done": 0, "failed": 0, "analysed": 0, "added": 0, "from_browser": 0}
+    taken: list[str] = []
 
     def save(running: bool = True):
         merged, applied = merge_browser_results(store, items)
@@ -263,6 +285,8 @@ def sync() -> dict:
         store.put_json("data/index.json", {"generated_at": int(time.time()), "items": ordered})
         for key in merged:
             store.move(key, "ai-done/" + key[len("ai/"):])
+        while taken:  # documents read from their inbox, now that they're in the saved library
+            store.delete(taken.pop())
         store.put_json("data/queue.json", [l.to_dict() for l in queue])
         state["running"] = {
             "since": int(started), "fetched": counts["done"], "failed": counts["failed"],
@@ -297,7 +321,20 @@ def sync() -> dict:
 
     read_inbox()
     update_not_saved(store, items)
+    doc_counts, notion_counts = None, None
+    try:
+        doc_counts, finished_docs = docs.take_inbox(store, items, gone)
+        taken += finished_docs
+    except Exception as e:
+        log(f"docs: skipped this run ({type(e).__name__}: {str(e)[:200]})")
     save()
+    if config.NOTION_TOKEN:
+        try:
+            notion_counts = notion.pull(store, items, gone, config.NOTION_TOKEN,
+                                        min(deadline, time.time() + config.NOTION_MINUTES * 60))
+        except Exception as e:
+            log(f"notion: skipped this run ({type(e).__name__}: {str(e)[:200]})")
+        save()
 
     # 2. Fetch queued posts, several at a time
     ig_blocked = False
@@ -452,6 +489,8 @@ def sync() -> dict:
         "total": len(items),
         "instagram_blocked": ig_blocked,
         "search": search_counts,
+        "docs": doc_counts,
+        "notion": notion_counts,
     }
     state["last_run"] = summary
     save(running=False)

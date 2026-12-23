@@ -131,6 +131,8 @@ def work(store, items: dict[str, dict], now: float | None = None) -> dict:
                 continue
             if not sortable(it) or (cats and it["ai"].get("category") not in cats):
                 continue
+            if bool(it.get("doc")) != (str(rule.get("from") or "").split(":")[0] in ("nt", "gd", "up", "nb")):
+                continue  # a rule learned from a post leaves your documents alone, and the other way round
             new = (it.get("fetched_at") or 0) >= since or it["id"] in retry
             if not new and not older_due:
                 continue

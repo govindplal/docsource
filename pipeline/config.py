@@ -36,6 +36,10 @@ GEMINI_API_KEY = env("GEMINI_API_KEY")
 GEMINI_MODEL = env("GEMINI_MODEL", "gemini-3.8-flash")
 USE_GEMINI = env("USE_GEMINI", "") == "1"  # off by default: Workers AI or the Modal job sort instead
 
+# Notion pages come in when this is set: the token of an internal connection you've shared pages with
+NOTION_TOKEN = env("NOTION_TOKEN")
+NOTION_MINUTES = float(env("NOTION_MINUTES", "30"))  # at most this long a run, the rest next time
+
 R2_ACCOUNT_ID = env("R2_ACCOUNT_ID")
 R2_ACCESS_KEY_ID = env("R2_ACCESS_KEY_ID")
 R2_SECRET_ACCESS_KEY = env("R2_SECRET_ACCESS_KEY")

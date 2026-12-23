@@ -27,5 +27,10 @@ jobs:
           pip install modal==1.7.1 numpy   # for the Modal job's tests
       - name: Link parsing
         run: python -m unittest discover -s tests -v
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - name: Site and agents
+        run: for t in tests/js/test_*.mjs; do node "$t"; done
       - name: Fetch one X post and two Instagram posts
         run: python -m pipeline smoke

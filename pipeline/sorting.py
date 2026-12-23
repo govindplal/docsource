@@ -106,6 +106,13 @@ steps, a place's name) or when the words say little (just emojis, hashtags or a 
 
 
 def post_words(item: dict) -> str:
+    doc = item.get("doc")
+    if doc:  # a document of their own: the same categories, no caption or author
+        where = {"nt": "Notion", "gd": "Google Drive", "up": "an uploaded file", "nb": "a note"}.get(item.get("platform"), "a file")
+        return "\n".join([f"This one isn't a post but a document they keep ({doc.get('type')}, from {where})"
+                          + (f", in {doc['path']}" if doc.get("path") else ""),
+                          f"Its title: {doc.get('title')}", "It is always useful. Its words:", "<<<",
+                          (item.get("_words") or item.get("text") or "")[:6000], ">>>"])
     platform = "X" if item.get("platform") == "x" else "Instagram"
     handle = (item.get("author") or {}).get("handle")
     lines = [f"Post by {'@' + handle if handle else 'someone'} on {platform}", "Caption:", "<<<",

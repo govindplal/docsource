@@ -34,14 +34,19 @@ from pathlib import Path
 
 import requests
 
-from . import config, media as mediautil
+from . import config, docs, media as mediautil
 from .store import Store
 
 VERSION = 1           # bump to rebuild everything
 FRAMES_VERSION = 1    # bump to pick video frames again
 LAYOUT_VERSION = 2    # bump to send every vector to Vectorize again (from the R2 copies, no new embeddings)
 # Vectorize namespaces: a post's meaning, and what it looks like (pictures, frames), searched separately
-NAMESPACE = {"p": "about"}  # everything else: "looks"
+# (a document's parts, c0, c1…, are about meaning too)
+def namespace_of(tag: str) -> str:
+    return "about" if tag == "p" or tag.startswith("c") else "looks"
+
+
+DOC_VECTORS_LIMIT = 18000  # Vectorize's free plan holds about 19,500 of these: past this, documents get one each
 FULL_DIMS = 768       # what's kept in R2
 INDEX_DIMS = 256      # what goes into Vectorize (Matryoshka: the first 256, renormalised)
 FRAME_SIDE = 512      # pixels, longest side of a frame or picture sent for embedding
@@ -130,6 +135,8 @@ def _clip(text: str, n: int = MAX_PASSAGE) -> str:
 
 
 def caption_text(item: dict) -> str:
+    if docs.is_doc(item):
+        return ""  # its full text is indexed in passages of its own
     quote = item.get("quote") or {}
     article = item.get("article") or {}
     parts = [item.get("text"), quote.get("text"), article.get("title"), article.get("text"),
@@ -145,6 +152,8 @@ def notes_text(item: dict, st: dict | None = None) -> str:
              " ".join(tags_of(item, st)), " ".join(ai.get("links") or []),
              author.get("handle") and f"@{author['handle']}", author.get("name"), item.get("location"),
              quote_author and f"@{quote_author}"]
+    doc = item.get("doc") or {}
+    parts += [doc.get("title") if doc.get("title") != ai.get("title") else "", doc.get("path"), doc.get("type")]
     return "\n".join(p for p in parts if p)
 
 
@@ -174,8 +183,8 @@ def windows(segments: list, seconds: float = WINDOW_SECONDS) -> list[tuple[float
     return out
 
 
-def passages(item: dict, segments: dict | None, st: dict | None = None) -> list[list]:
-    """[kind, media, start, text] rows for full-text search."""
+def passages(item: dict, segments: dict | None, st: dict | None = None, text: str = "") -> list[list]:
+    """[kind, media, start, text] rows for full-text search. `text` is a document's full text."""
     ai = item.get("ai") or {}
     rows: list[list] = []
     if caption_text(item):
@@ -190,10 +199,12 @@ def passages(item: dict, segments: dict | None, st: dict | None = None) -> list[
         rows += [["said", name, t, _clip(text)] for name, t, text in timed]
     elif ai.get("transcript"):
         rows.append(["said", "", None, _clip(ai["transcript"])])
+    if text:
+        rows += [["doc", "", None, _clip(p)] for p in docs.split(text, docs.PASSAGE)]
     return rows[:MAX_PASSAGES]
 
 
-def about_text(item: dict, segments: dict | None) -> str:
+def about_text(item: dict, segments: dict | None, text: str = "") -> str:
     """What the post vector is made from, in EmbeddingGemma's document format: the AI's summary and
     labels first, then trimmed caption, notes, on-screen text and speech, so long transcripts
     don't drown out what the post is about."""
@@ -209,12 +220,32 @@ def about_text(item: dict, segments: dict | None) -> str:
              cut(caption_text(item), 1200),
              cut(ai.get("content"), 1500),
              ai.get("on_screen_text") and "On screen: " + cut(ai["on_screen_text"], 500),
-             said and "Said: " + cut(said, 1500)]
+             said and "Said: " + cut(said, 1500), cut(text, 3000)]
+    title = title if title != "none" else (item.get("doc") or {}).get("title") or "none"
     text = "\n".join(p for p in parts if p)
     return f"title: {title} | text: {text or title}"
 
 
-ABOUT_VERSION = 1
+ABOUT_VERSION = 2
+
+
+def card(item: dict, st: dict) -> dict:
+    """A post or document in brief, kept in D1 for agents (lib/library.js): the site's functions can't
+    read the whole library file on each call."""
+    ai, doc = item.get("ai") or {}, item.get("doc") or {}
+    author = item.get("author") or {}
+    out = {
+        "title": ai.get("title") or doc.get("title") or _clip(caption_text(item) or item.get("text"), 100).split("\n")[0],
+        "url": item.get("url"), "author": f"@{author['handle']}" if author.get("handle") else author.get("name"),
+        "summary": _clip(ai.get("summary"), 500) or _clip(item.get("text"), 300), "place": _clip(ai.get("place"), 120),
+        "tags": tags_of(item, st)[:16], "created": item.get("created_at"),
+        "media": [{k: m[k] for k in ("type", "key", "thumb", "poster", "duration") if m.get(k)}
+                  for m in (item.get("media") or [])[:10] if m.get("key")],
+        "doc": {k: doc[k] for k in ("type", "path", "words", "text", "by") if doc.get(k)},
+    }
+    return {"card": {k: v for k, v in out.items() if v}, "platform": item.get("platform"),
+            "category": ai.get("category") or "", "saved_at": int(item.get("saved_at") or 0),
+            "visible": is_visible(item, st)}
 
 
 def rerank_text(item: dict, segments: dict | None, st: dict | None = None) -> str:
@@ -377,6 +408,10 @@ def plan_vectors(item: dict, st: dict) -> list[tuple[str, str, str]]:
     """(tag, kind, source) for a library post: its meaning, then pictures and videos if it's shown
     as media. Frames are found later, from the video itself."""
     plan = [("p", "text", "")]
+    if docs.is_doc(item) and st.get("doc_parts", True):
+        # One part is what the "p" vector already covers
+        n = item["doc"].get("parts") or 0
+        plan += [(f"c{k}", "part", str(k)) for k in range(n if n > 1 else 0)]
     if display_of(item, st) == "media":
         for name, m in media_list(item):
             if m.get("type") == "video":
@@ -403,6 +438,7 @@ def index(store: Store, items: dict[str, dict], deadline: float, proof, transcri
         log("search: the site has no search database yet (D1 binding), skipped")
         return counts
     vectors_ready = bool(ready.get("vectors") and ready.get("ai"))
+    room = DOC_VECTORS_LIMIT - sum(len(p.get("vids") or []) for p in known.values())
     if not vectors_ready:
         log("search: no vector index on the site yet, so words only for now")
 
@@ -443,18 +479,27 @@ def index(store: Store, items: dict[str, dict], deadline: float, proof, transcri
         key = segments_key(i)
         return store.get_json(key, None) if key in seg_keys else None
 
+    def doc_sig(it: dict) -> tuple:
+        return (it["doc"]["sha"],) if docs.is_doc(it) else ()
+
     todo = []
     for i, it in wanted.items():
         visible = is_visible(it, st)
+        if visible and docs.is_doc(it):
+            # Parts while there's room in the index; a document that has them keeps them
+            has = any("#c" in v for v in (known.get(i) or {}).get("vids") or [])
+            n = it["doc"].get("parts") or 0
+            st["doc_parts"] = has or room >= n
+            room -= n if st["doc_parts"] and not has else 0
         plan = plan_vectors(it, st) if visible else []
         has_segs = segments_key(i) in seg_keys
         words_sig = _hash(VERSION, caption_text(it), notes_text(it, st), (it.get("ai") or {}).get("on_screen_text"),
-                          (it.get("ai") or {}).get("transcript"), has_segs)
+                          (it.get("ai") or {}).get("transcript"), has_segs, *doc_sig(it))
         vec_sig = _hash(VERSION, FRAMES_VERSION, LAYOUT_VERSION, plan, words_sig if visible else "") if visible else ""
         entry = known.get(i) or {}
         if not vectors_ready:
             vec_sig = entry.get("v", "")  # vectors wait until the index exists
-        about_sig = _hash(ABOUT_VERSION, words_sig)
+        about_sig = _hash(ABOUT_VERSION, words_sig, card(it, st))
         if entry.get("w") != words_sig or entry.get("v", "") != vec_sig or entry.get("a") != about_sig:
             todo.append((it.get("saved_at") or 0, i, visible, plan, words_sig, vec_sig))
     # Library posts first, newest first, so search is useful early on a first run
@@ -473,7 +518,7 @@ def index(store: Store, items: dict[str, dict], deadline: float, proof, transcri
             counts["words"] += len(words_queue)
             words_queue.clear()
         if about_queue and (force or len(about_queue) >= ABOUT_BATCH):
-            site.call("about", posts=[{"id": i, "about": text} for i, _, text in about_queue])
+            site.call("about", posts=[{"id": i, "about": text, **card(wanted[i], st)} for i, _, text in about_queue])
             for i, sig, _ in about_queue:
                 known.setdefault(i, {})["a"] = sig
             counts["about"] = counts.get("about", 0) + len(about_queue)
@@ -499,6 +544,7 @@ def index(store: Store, items: dict[str, dict], deadline: float, proof, transcri
         workdir = Path(tempfile.mkdtemp(prefix="ds-search-"))
         try:
             segs = segments_of(i)
+            words = (store.get_bytes(it["doc"]["text"]) or b"").decode("utf-8", "ignore") if docs.is_doc(it) else ""
             # What's said, for library videos nobody has transcribed yet
             if visible and segs is None and transcribe and not site.used_up and transcribe_left[0] > 0 and any(
                     m.get("type") == "video" for _, m in media_list(it)):
@@ -525,8 +571,8 @@ def index(store: Store, items: dict[str, dict], deadline: float, proof, transcri
                         site.used_up = True
                     segs = None
             if entry.get("w") != out["w"]:
-                out["words"] = {"id": i, "platform": it.get("platform"), "passages": passages(it, segs, st)}
-            about_sig = _hash(ABOUT_VERSION, out["w"])
+                out["words"] = {"id": i, "platform": it.get("platform"), "passages": passages(it, segs, st, words)}
+            about_sig = _hash(ABOUT_VERSION, out["w"], card(it, st))
             if entry.get("a") != about_sig:
                 out["about"] = (about_sig, rerank_text(it, segs, st))
             if not vectors_ready:
@@ -541,10 +587,21 @@ def index(store: Store, items: dict[str, dict], deadline: float, proof, transcri
             saved = store.get_json(vectors_key(i), None) or {}
             have = saved.get("v") or {}
             fresh: dict[str, dict] = {}
+            pieces: list[str] | None = None
             needed: list[tuple[str, str, dict]] = []  # (vector tag, source hash, embedding input)
             for tag, kind, source in plan:
-                if kind == "text":
-                    text = about_text(it, segs)
+                if kind == "part":
+                    pieces = pieces if pieces is not None else docs.parts(words)
+                    if int(source) >= len(pieces):
+                        continue
+                    text = f"title: {it['doc']['title']} | text: {pieces[int(source)]}"
+                    h = _hash(text)
+                    if have.get(tag, {}).get("h") == h:
+                        fresh[tag] = have[tag]
+                    else:
+                        needed.append((tag, h, {"text": text}))
+                elif kind == "text":
+                    text = about_text(it, segs, words)
                     h = _hash(text)
                     if have.get(tag, {}).get("h") == h:
                         fresh[tag] = have[tag]
@@ -586,7 +643,7 @@ def index(store: Store, items: dict[str, dict], deadline: float, proof, transcri
                 store.put_json(vectors_key(i), {"id": i, "model": "embeddinggemma-2", "dims": FULL_DIMS, "v": fresh})
             vids = [vector_id(i, tag) for tag in fresh]
             out["upsert"] = [{"id": vector_id(i, tag), "values": shorten(decode(v["b"])),
-                              "namespace": NAMESPACE.get(tag, "looks")} for tag, v in fresh.items()]
+                              "namespace": namespace_of(tag)} for tag, v in fresh.items()]
             out["delete"] = [v for v in entry.get("vids") or [] if v not in vids]
             out.update(v=vec_sig, vids=vids)
             return out

@@ -2,3 +2,7 @@ yt-dlp[default,curl-cffi]
 requests
 boto3
 google-genai
+pypdf
+python-docx
+python-pptx
+openpyxl
