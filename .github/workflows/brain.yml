@@ -56,6 +56,22 @@ jobs:
             R2_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY" R2_BUCKET="$R2_BUCKET" > /dev/null
       - name: Deploy
         run: modal deploy cloud/brain.py
+      - name: Restart what's running
+        # Containers from the last deploy keep answering while they're busy: stop them, so the next
+        # request starts the new code (a rules run cut short carries on at its next turn)
+        run: |
+          modal container list --json > containers.json || echo "[]" > containers.json
+          python - <<'PY'
+          import json, subprocess
+          rows = json.load(open("containers.json"))
+          for row in rows:
+              values = [str(v) for v in row.values()]
+              if any(v == "docsource-brain" or v.endswith("docsource-brain") for v in values):
+                  cid = next((v for v in values if v.startswith("ta-")), None)
+                  if cid:
+                      print(f"stopping {cid}")
+                      subprocess.run(["modal", "container", "stop", cid], check=False)
+          PY
       - name: Tell the site
         run: python cloud/publish.py
       - name: Try it
