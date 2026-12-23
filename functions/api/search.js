@@ -155,6 +155,7 @@ async function rerank(env, q, top, timing = {}, started = Date.now()) {
     p.rr = scores[i];
     blend.set(i, blend.get(i) + 0.6 / (RRF_K + i));
   });
+  timing.dropped = top.filter((p) => !(p.full || p.rr == null || p.rr >= RERANK.drop)).map((p) => ({ id: p.id, rr: +p.rr.toFixed(4) }));
   return top
     .map((p, i) => [p, blend.get(i)])
     .filter(([p]) => p.full || p.rr == null || p.rr >= RERANK.drop)
