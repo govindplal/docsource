@@ -74,7 +74,7 @@ jobs:
                   cid = next((v for v in values if v.startswith("ta-")), None)
                   if cid:
                       print(f"stopping {cid}")
-                      subprocess.run(["modal", "container", "stop", cid], check=False)
+                      subprocess.run(["modal", "container", "stop", "-y", cid], check=False)
           PY
       - name: Tell the site
         run: python cloud/publish.py
