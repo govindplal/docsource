@@ -9,7 +9,8 @@ import { verify } from "../lib/agents.js";
 import { noteKey, saveNote } from "../lib/docs.js";
 import { startSync } from "../lib/github.js";
 import { saveLinks } from "../lib/pages.js";
-import { asPost, find, open, overview, picture, recent, rowsOf, showLists } from "../lib/library.js";
+import { connect } from "../lib/connections.js";
+import { asPost, connected, find, open, overview, picture, recent, rowsOf, showLists } from "../lib/library.js";
 
 const MODERN = "2026-07-28";
 const LEGACY = ["2025-11-25", "2025-06-18", "2025-03-26"];
@@ -53,6 +54,9 @@ const TOOLS = [
   tool("recent", "Latest saves", "What was saved most recently, newest first.",
     { limit: { type: "integer", minimum: 1, maximum: 50, default: 20 }, before: str("Only saved before this date, YYYY-MM-DD: for going further back"), ...filters }, [], read,
     ({ env, origin }, a) => recent(env, origin, a)),
+  tool("connections", "What it goes with", "Other things in the library one thing is connected to: the person's own connections first, then what's close in meaning.",
+    { id: str("An id from search or recent"), limit: { type: "integer", minimum: 1, maximum: 20, default: 8 } }, ["id"], read,
+    ({ env, origin }, a) => connected(env, origin, a.id, a.limit || 8)),
   tool("lists", "Lists", "The person's lists (places to visit, books to read…), or everything on one of them.",
     { name: str("A list's name, to see what's on it") }, [], read, ({ env, origin }, a) => showLists(env, origin, a.name?.trim())),
   tool("overview", "What's in the library", "How much there is from each source, the categories, the lists and the person's own tags.", {}, [], read, ({ env }) => overview(env)),
@@ -88,6 +92,13 @@ const TOOLS = [
     { ids: { ...ids, maxItems: 20 }, list: str("The list's name"), title: str("A title for the entry, when there's one id"), place: str("A place, when it's about one"), note: str("A line about it"),
       keep_photos: { type: "boolean", default: true, description: "Keep copies of its photos with the entry" } }, ["ids", "list"], write(),
     (ctx, a) => act(ctx, a.ids, [{ type: "list", list: a.list, ...(a.ids.length === 1 ? { title: a.title, place: a.place } : {}), note: a.note, photos: a.keep_photos === false ? "none" : "pictures" }])),
+  tool("connect", "Connect two things", "Say that two things in the library belong together, or that they don't (keep: false), so docsource shows or stops suggesting it.",
+    { a: str("An id"), b: str("Another id"), keep: { type: "boolean", default: true } }, ["a", "b"], write(),
+    async ({ env, who, later }, a) => {
+      const rows = await known(env, [a.a, a.b]);
+      await oneAtATime(env, () => connect(env, a.a, a.b, a.keep === false ? "no" : "keep", who), later);
+      return { [a.keep === false ? "not_connected" : "connected"]: rows.map((r) => ({ id: r.id, title: r.card.title })) };
+    }),
   tool("move_to_bin", "Move to the bin", "Move things to the bin. Nothing is deleted: the person empties the bin themselves on the site, and restore takes things back out.",
     { ids }, ["ids"], write(), async ({ env, who, later }, a) => {
       const rows = await known(env, a.ids);
@@ -112,7 +123,7 @@ const TOOLS = [
 async function act({ env, who, later }, list, actions) {
   if (!cleanActions(actions).length) throw new Error("There's nothing to do: say what to add or remove");
   const rows = await known(env, list);
-  const did = await oneAtATime(env, () => runMany(env, rows.map(asPost), actions, who), later);
+  const { did } = await oneAtATime(env, () => runMany(env, rows.map(asPost), actions, who), later);
   return { done: rows.map((r, i) => ({ id: r.id, title: r.card.title, did: did[i] })) };
 }
 

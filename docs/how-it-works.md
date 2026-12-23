@@ -41,15 +41,15 @@ For a large backlog there are two faster ways:
 ## Documents
 
 - **Notion** (`pipeline/notion.py`): each sync lists every page the token can see, and reads new and edited ones. Nothing is written to Notion
-- **Google Drive** ([`tools/drive-sync.gs`](../tools/drive-sync.gs)): runs in your own Google account, so no Google key is stored here. [`drive-sync.appsscript.json`](../tools/drive-sync.appsscript.json) keeps it to reading
+- **Google Drive** ([`site/drive-sync.gs`](../site/drive-sync.gs)): runs in your own Google account, so no Google key is stored here. The site hands it out with its token filled in. [`drive-sync.appsscript.json`](../site/drive-sync.appsscript.json) keeps it to reading
 - `pipeline/extract.py` reads PDF, Word, PowerPoint, Excel, EPUB, HTML, CSV, Markdown and text. Scanned PDFs have no text in them, and pictures inside documents aren't read
 
 ## AI agents (MCP)
 
 `functions/mcp.js`, at `/mcp`. It speaks the 2026-07-28 protocol and the earlier ones. Sign-in is OAuth with PKCE (`lib/oauth.js`); tokens are stored only as hashes (`lib/agents.js`)
 
-- **Reading:** `search`, `get`, `recent`, `lists`, `overview`, `picture`
-- **Changing:** `save_note`, `update_note`, `tag`, `add_to_list`, `move_to_bin`, `restore`, `save_link`
+- **Reading:** `search`, `get`, `recent`, `connections`, `lists`, `overview`, `picture`
+- **Changing:** `save_note`, `update_note`, `tag`, `add_to_list`, `connect`, `move_to_bin`, `restore`, `save_link`
 
 Agents read from D1, where the sync keeps a short card for each thing: the whole library file is too big to open on every call
 
@@ -58,6 +58,12 @@ Agents read from D1, where the sync keeps a short card for each thing: the whole
 Everything done to a post, by you, a rule or an agent, goes through `lib/actions.js`, one change at a time, and is logged in `data/activity.json`
 
 Planning ("Tell the AI") and rules use Gemma 4 on a Modal GPU (`cloud/brain.py`). It starts when it's needed and stops 5 minutes after its last job. Each sync ends by starting the rules job (`pipeline/rules.py`); older posts get a new rule at the first sync after you've been away. Actions → **AI for planning and rules (Modal)** deploys it, by itself whenever that code changes. If Modal can't be reached, Workers AI plans instead
+
+## Connections
+
+"Goes with", on every open save. `lib/connections.js` asks Vectorize what's closest in meaning (`/api/related`), and the site adds what it already knows: links both mention, tags few others have, the same place. It then picks up to four, leaning towards different topics and people, and says why for each one. No AI is called for this
+
+Connecting or dismissing one is kept in `data/connections.json`, and so is how often you follow it: a connection you use counts for more. Agents see and make the same connections
 
 ## Search
 

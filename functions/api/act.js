@@ -1,5 +1,7 @@
 // Changes you make to posts, lists, the bin and the AI's rules.
 //   op "run"        do a plan to a post (from instruct.js, or the tag editor): { post, actions, rule?, instruction? }
+//                   or the same actions to several: { posts, actions }
+//   op "connect"    keep, dismiss or follow a connection between two: { a, b, how }
 //   op "bin"        move posts to the bin: { ids }
 //   op "restore"    take posts out of the bin: { ids }
 //   op "empty"      delete everything in the bin (or just { ids }) for good: the sync removes their media
@@ -9,7 +11,8 @@
 //   op "here"       you're on the site (the rules job waits until you've been away to do older posts)
 //   op "settings"   { away_minutes }: how long you're away before rules do older posts (0: never)
 
-import { binMany, cleanRule, oneAtATime, readJSON, restoreMany, run, writeJSON } from "../../lib/actions.js";
+import { binMany, cleanRule, oneAtATime, readJSON, restoreMany, run, runMany, writeJSON } from "../../lib/actions.js";
+import { connect } from "../../lib/connections.js";
 import { ID } from "../../lib/ids.js";
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
@@ -25,7 +28,15 @@ async function act(env, body) {
   const B = env.MEDIA;
   try {
     switch (body?.op) {
+      case "connect": {
+        if (![body.a, body.b].every((id) => ID.test(String(id)))) return json({ error: "Send two ids" }, 400);
+        return json({ ok: true, changed: { connections: await connect(env, body.a, body.b, body.how) } });
+      }
       case "run": {
+        if (Array.isArray(body.posts)) {
+          const { did, changed } = await runMany(env, body.posts.slice(0, 200), body.actions, "you");
+          return json({ ok: true, did, changed });
+        }
         const result = await run(env, body.post, body.actions, "you");
         let rule = null;
         if (body.rule) {

@@ -2,7 +2,7 @@
 // token is set) starts the sync workflow right away instead of waiting for the hourly run.
 
 import { startSync } from "../../lib/github.js";
-import { saveUpload } from "../../lib/docs.js";
+import { saveNote, saveUpload } from "../../lib/docs.js";
 import { saveLinks, stamp } from "../../lib/pages.js";
 
 const MAX_BYTES = 90 * 1024 * 1024;
@@ -30,9 +30,13 @@ export async function onRequestPost({ request, env }) {
     try { await saveUpload(env, file); } catch (e) { return Response.json({ error: String(e.message || e) }, { status: 400 }); }
     added.push(file.name);
   }
+  // Words without a link are a note of your own
+  const words = String(form.get("links") || "").trim();
+  const note = words && !posts.length && !pages.length ? await saveNote(env, { text: words }) : null;
+  if (note) added.push(note.title);
   if (!added.length) return Response.json({ error: "Nothing to add: paste a link or choose a file" }, { status: 400 });
 
   let dispatched = false;
   try { dispatched = await startSync(env); } catch { dispatched = false; }
-  return Response.json({ ok: true, added, dispatched });
+  return Response.json({ ok: true, added, dispatched, ...(note ? { note: note.id } : {}) });
 }

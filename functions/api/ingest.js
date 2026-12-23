@@ -1,4 +1,4 @@
-// Where the Drive script (tools/drive-sync.gs) sends documents, with a token that can only do this.
+// Where the Drive script (site/drive-sync.gs) sends documents, with a token that can only do this.
 //   GET    the versions already here: { docs: { fileId: version } }, and the ids sent but not read yet
 //          { waiting }, so only new and changed files are sent
 //   POST   a form: meta (JSON: id, title, url, path, type, name, mime, version, created_at, modified_at) and file

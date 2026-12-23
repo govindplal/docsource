@@ -20,7 +20,7 @@ It takes a minute or two. The AI also picks a category and tags, and hides posts
 **On your laptop**
 - Bookmark a post on X or save one on Instagram as usual. The docsource extension sends it over
 - On any web page you like, click the extension and press **Save this page**
-- For anything else, press **Add** on the site: paste links, or choose files
+- For anything else, press **Add** on the site: paste links, write a note, or choose files. You can also drop files or paste a link anywhere on the page
 
 **On your phone**
 - **Android:** open your docsource site in Chrome, then ⋮ → Add to Home screen → Install. From then on, tap **Share** on any page and pick docsource
@@ -28,7 +28,12 @@ It takes a minute or two. The AI also picks a category and tags, and hides posts
 
 **Finding things**
 - Type what you remember, in your own words: "biriyani place in Kochi", "the video with the brown notebook". It searches what's written, said and shown
-- Narrow it down by source, category or tag
+- Narrow it down by source, kind, category or tag
+
+**Going through what you saved**
+- Open one, and everything you can do with it is one press away: put it on a list, tag it, tell the AI, or bin it and go on to the next. Changed your mind? Press **Undo**
+- **Goes with** shows other things you saved that belong with it, and why. Connect the ones that do, dismiss the ones that don't, or connect two things yourself. The ones you follow come up first
+- **Pick several** to list, tag, move or bin them together
 
 **Keeping it tidy**
 - Open anything and tell the AI what to do with it, such as "add this to places I want to visit and remove the post". It shows you a plan first, and can do the same for similar posts from then on

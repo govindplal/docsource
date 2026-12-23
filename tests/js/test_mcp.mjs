@@ -108,8 +108,8 @@ assert.equal((await send("/mcp", { method: "POST", headers: bearer(fresh.access_
 assert.equal((await send("/mcp", { headers: bearer(fresh.access_token) })).status, 405);
 assert.equal((await old("ping", {}, fresh.access_token, { origin: "https://evil.com" })).status, 403);
 const names = (await (await old("tools/list")).json()).result.tools.map((t) => t.name);
-assert.ok(names.includes("search") && names.includes("save_note") && names.length === 13, names.join());
-assert.deepEqual((await (await old("tools/list", {}, readOnly.access_token)).json()).result.tools.map((t) => t.name), ["search", "get", "recent", "lists", "overview", "picture"]);
+assert.ok(names.includes("search") && names.includes("save_note") && names.length === 15, names.join());
+assert.deepEqual((await (await old("tools/list", {}, readOnly.access_token)).json()).result.tools.map((t) => t.name), ["search", "get", "recent", "connections", "lists", "overview", "picture"]);
 const call = async (name, args = {}, t) => { const r = (await (await old("tools/call", { name, arguments: args }, t)).json()); if (r.error) return r; const c = r.result.content[0]; return r.result.isError ? { failed: c.text } : c.type === "image" ? c : JSON.parse(c.text); };
 
 let r = await call("search", { query: "biriyani" });
@@ -227,6 +227,29 @@ const sent = waiting("docs-inbox/wb_").map((v) => JSON.parse(v)).find((v) => v.t
 assert.equal(env.MEDIA.files.get(sent.file), "<p>words</p>");
 assert.deepEqual(linksIn("see (https://a.com/b) and https://en.wikipedia.org/wiki/X_(film), ok"), ["https://a.com/b", "https://en.wikipedia.org/wiki/X_(film)"]);
 assert.equal((await send("/manifest.webmanifest")).status, 200);
+
+// Words without a link are a note of your own
+const thought = new FormData(); thought.set("links", "Agents fail at the edges of their tools\nnot in the middle");
+r = await (await send("/api/add", { method: "POST", headers: signedIn, body: thought })).json();
+assert.match(r.note, /^nb:/);
+assert.equal((await call("search", { query: "edges tools" })).results[0].title, "Agents fail at the edges of their tools");
+
+// Connections: what's close in meaning, less what you dismissed, after the ones you made
+import { connect, near } from "../../lib/connections.js";
+env.VECTORS = { queryById: async (id) => ({ matches: [["ig:abc#p", 0.99], [`${r.note}#p`, 0.8], [`${r.note}#c1`, 0.79], ["x:123#p", 0.6]].filter(([v]) => v !== `${id}#p`).map(([v, score]) => ({ id: v, score })) }) };
+assert.deepEqual(await near(env, "ig:abc"), [{ id: r.note, score: 0.8 }, { id: "x:123", score: 0.6 }]);
+assert.deepEqual((await call("connections", { id: "ig:abc" })).connections.map((x) => [x.id, x.closeness]), [[r.note, 0.8]]);
+await call("connect", { a: r.note, b: "ig:abc" });
+const together = (await call("connections", { id: "ig:abc" })).connections;
+assert.equal(together[0].connected, true);
+assert.match(Object.values(env.MEDIA.json("data/connections.json").pairs)[0].by, /^agent:/);
+await connect(env, "ig:abc", r.note, "open");
+await connect(env, "ig:abc", r.note, "no");
+assert.equal((await call("connections", { id: "ig:abc" })).connections.length, 0);
+assert.deepEqual(Object.values((await connect(env, r.note, "ig:abc", "clear")).pairs).map((p) => p.n), [1]);
+await assert.rejects(connect(env, "ig:abc", "ig:abc", "keep"), /same thing/);
+delete env.VECTORS;
+assert.deepEqual(await near(env, "ig:abc"), []);
 
 // Your clicks and a rule at the same moment: neither is lost
 import { onRequestPost as override } from "../../functions/api/override.js";

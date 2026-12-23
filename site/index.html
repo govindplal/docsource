@@ -22,7 +22,7 @@
       <a class="wordmark" href="/" aria-label="docsource, all saved posts">docsource</a>
       <label class="search">
         <span class="sr">Search saved posts</span>
-        <input id="q" type="search" placeholder="Search what’s said, written or shown" autocomplete="off" enterkeyhint="search">
+        <input id="q" type="search" placeholder="Search what’s said, written or shown" autocomplete="off" enterkeyhint="search" aria-keyshortcuts="/">
       </label>
       <button id="add-open" class="btn primary" type="button">Add</button>
       <button id="more-open" class="icon-btn plain" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More: what was done, rules, theme"><svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="3.5" cy="9" r="1.6"/><circle cx="9" cy="9" r="1.6"/><circle cx="14.5" cy="9" r="1.6"/></svg></button>
@@ -35,23 +35,19 @@
         <button class="chip" data-f="src" data-v="wb" aria-pressed="false">Web</button>
         <button class="chip" data-f="src" data-v="docs" aria-pressed="false">Documents</button>
       </div>
-      <div class="group" role="group" aria-label="Type">
-        <button class="chip" data-f="type" data-v="all" aria-pressed="true">Everything</button>
-        <button class="chip" data-f="type" data-v="video" aria-pressed="false">Videos</button>
-        <button class="chip" data-f="type" data-v="image" aria-pressed="false">Images</button>
-        <button class="chip" data-f="type" data-v="text" aria-pressed="false">Text</button>
-        <button class="chip" data-f="type" data-v="content" aria-pressed="false">Turned into text</button>
+      <div class="group picks" role="group" aria-label="What to show">
+        <button id="view" class="pick" type="button" aria-haspopup="menu" aria-expanded="false" data-name="Where" hidden><span>Library</span></button>
+        <button id="type" class="pick" type="button" aria-haspopup="menu" aria-expanded="false" data-name="Kind"><span>All kinds</span></button>
+        <button id="cat" class="pick" type="button" aria-haspopup="menu" aria-expanded="false" data-name="Category" hidden><span>All categories</span></button>
+        <button id="tag" class="pick" type="button" aria-haspopup="menu" aria-expanded="false" data-name="Tag" hidden><span>All tags</span></button>
       </div>
-      <div class="group" role="group" aria-label="Where and what">
-        <button id="view" class="pick" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Where" hidden><span>Library</span></button>
-        <button id="cat" class="pick" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Category" hidden><span>All categories</span></button>
-        <button id="tag" class="pick" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Tag" hidden><span>All tags</span></button>
-      </div>
+      <button id="filter" class="pick" type="button" aria-haspopup="menu" aria-expanded="false"><span>Filter</span></button>
       <p id="status" class="status" aria-live="polite"></p>
     </nav>
   </header>
 
   <main>
+    <h1 class="sr">Your library</h1>
     <section id="notice" class="notice" aria-live="polite" hidden></section>
     <p id="count" class="count"></p>
     <div id="bulk" class="bulk" hidden>
@@ -60,19 +56,24 @@
       <button id="bulk-delete" class="linkish danger" type="button">Delete these for good</button>
       <button id="bulk-drop-list" class="linkish danger" type="button">Delete this list</button>
     </div>
-    <div id="grid" class="grid" aria-live="polite"></div>
+    <div id="grid" class="grid"></div>
     <div id="more" class="more" aria-hidden="true"></div>
     <section id="empty" class="empty" hidden></section>
+    <div id="picked" class="picked" role="toolbar" aria-label="What to do with the ones you picked" hidden></div>
   </main>
 
   <dialog id="detail" class="detail" aria-label="Saved post">
     <div class="detail-inner">
       <div class="stage" id="stage"></div>
-      <div class="reader" id="reader" tabindex="-1" autofocus></div>
-      <div class="detail-nav">
-        <button class="icon-btn" id="prev" type="button" aria-label="Previous post">&#8249;</button>
-        <button class="icon-btn" id="next" type="button" aria-label="Next post">&#8250;</button>
-        <button class="icon-btn" id="close" type="button" aria-label="Close">&#215;</button>
+      <div class="side">
+        <div class="detail-nav">
+          <button class="icon-btn plain" id="prev" type="button" aria-label="Previous" title="Previous (←)"><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M11 4L6 9l5 5"/></svg></button>
+          <span id="where" class="where"></span>
+          <button class="icon-btn plain" id="next" type="button" aria-label="Next" title="Next (→)"><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M7 4l5 5-5 5"/></svg></button>
+          <button class="icon-btn plain" id="close" type="button" aria-label="Close" title="Close (Esc)"><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M4.5 4.5l9 9M13.5 4.5l-9 9"/></svg></button>
+        </div>
+        <div class="detail-acts" id="acts" role="toolbar" aria-label="Do something with this"></div>
+        <div class="reader" id="reader" tabindex="-1"></div>
       </div>
     </div>
   </dialog>
@@ -84,27 +85,30 @@
     </div>
   </dialog>
 
+  <dialog id="sure" class="add sure" aria-labelledby="sure-title">
+    <h2 id="sure-title"></h2><p id="sure-text"></p>
+    <div class="add-actions"><button class="btn" type="button" value="no">Cancel</button><button class="btn primary" type="button" value="yes"></button></div>
+  </dialog>
+
+  <div id="toast" class="toast" popover="manual" role="status" aria-live="polite"></div>
+
   <div id="menu" class="menu" popover role="menu" aria-label="Choices"></div>
 
   <dialog id="add" class="add" aria-labelledby="add-title">
     <form id="add-form" method="dialog">
       <h2 id="add-title">Add to docsource</h2>
       <label class="field">
-        <span>Paste links, one per line: posts, articles or whole sites</span>
-        <textarea name="links" rows="5" placeholder="https://www.instagram.com/reel/…&#10;https://a-good-article.com/…"></textarea>
+        <span>Paste links, or write a note</span>
+        <textarea name="links" rows="5" placeholder="https://…&#10;or a thought you want to keep"></textarea>
       </label>
-      <label class="field">
-        <span>Documents or pictures: PDF, Word, PowerPoint, Excel, EPUB, Markdown, text, JPG or PNG, up to 25 MB each</span>
-        <input type="file" name="doc" multiple accept=".pdf,.docx,.pptx,.xlsx,.epub,.md,.txt,.csv,.html,.jpg,.jpeg,.png,.webp">
-      </label>
-      <label class="field">
-        <span>Your Instagram export zip, or the list a collector script saved</span>
-        <input type="file" name="file" multiple accept=".zip,.json,.jsonl,.txt,.csv,.html">
+      <label class="field drop">
+        <span>Or choose files, or drop them anywhere on the page: PDF, Word, PowerPoint, Excel, EPUB, text and pictures up to 25 MB each, or your Instagram export</span>
+        <input type="file" name="doc" multiple accept=".pdf,.docx,.pptx,.xlsx,.epub,.md,.txt,.csv,.html,.jpg,.jpeg,.png,.webp,.zip,.json,.jsonl">
       </label>
       <p id="add-msg" class="add-msg" role="status"></p>
       <div class="add-actions">
         <button class="btn" value="cancel" type="button" id="add-cancel">Close</button>
-        <button class="btn primary" type="submit" id="add-submit">Add to library</button>
+        <button class="btn primary" type="submit" id="add-submit">Add</button>
       </div>
     </form>
   </dialog>

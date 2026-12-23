@@ -8,14 +8,13 @@
  *     "docsource" (and folders inside it), so scans of IDs and bills elsewhere stay out.
  *     Set ALL_FILES to true to send those from everywhere
  *
- * Set up, once:
- *   1. On docsource: ⋯ menu, Agents and sources, make a token for the Drive script
- *   2. Here: Project Settings, Script Properties, add TOKEN with that token as its value
- *   3. Run the function `start` and allow it. It then runs by itself every hour
+ * Set up, once: copy this from docsource (⋯ menu, Agents and sources, Google Drive), which fills in the token
+ * below. Paste it at script.google.com, run the function `start` and allow it. It then runs every hour.
  *
  * To stop: run `stop`. A file you delete in Drive stays in docsource until you bin it there.
  */
 const SITE = "https://docsource.pages.dev";
+const TOKEN = ""; // or a script property named TOKEN
 const FOLDER = "docsource";
 const ALL_FILES = false;
 const MAX_BYTES = 25 * 1024 * 1024;
@@ -106,8 +105,8 @@ function send(file) {
 }
 
 function ask(method, payload) {
-  const token = PropertiesService.getScriptProperties().getProperty("TOKEN");
-  if (!token) throw new Error("Add TOKEN in Project Settings, Script Properties (make one on docsource: Agents and sources)");
+  const token = TOKEN || PropertiesService.getScriptProperties().getProperty("TOKEN");
+  if (!token) throw new Error("Copy the script again from docsource (Agents and sources, Google Drive): it comes with its token");
   const res = UrlFetchApp.fetch(`${SITE}/api/ingest`, { method, headers: { Authorization: `Bearer ${token}` }, muteHttpExceptions: true, ...(payload ? { payload } : {}) });
   if (res.getResponseCode() !== 200) throw new Error(`docsource said ${res.getResponseCode()}: ${res.getContentText().slice(0, 200)}`);
   return res;

@@ -5,7 +5,7 @@ import { readJSON } from "../../lib/actions.js";
 
 export async function onRequestGet({ env }) {
   const [overrides, keep, groups, deleted, notSaved, state, queue, inbox, aiJob, search, searchJob,
-    tags, bin, lists, rules, activity, rulesState, settings, docsInbox, docsFailed] = await Promise.all([
+    tags, bin, lists, rules, activity, rulesState, settings, docsInbox, docsFailed, connections] = await Promise.all([
     readJSON(env.MEDIA, "data/overrides.json", {}),
     readJSON(env.MEDIA, "data/keep.json", {}),
     readJSON(env.MEDIA, "data/groups.json", {}),
@@ -26,6 +26,7 @@ export async function onRequestGet({ env }) {
     readJSON(env.MEDIA, "data/settings.json", {}),
     env.MEDIA.list({ prefix: "docs-inbox/", limit: 1000 }),
     readJSON(env.MEDIA, "data/docs_failed.json", {}),
+    readJSON(env.MEDIA, "data/connections.json", { pairs: {} }),
   ]);
   // How far each rule has got, without the long lists of posts it has asked about
   const ruleState = Object.fromEntries(Object.entries(rulesState).map(([id, { seen, retry, ...st }]) => [id, st]));
@@ -41,6 +42,7 @@ export async function onRequestGet({ env }) {
       bin: bin.ids || {}, // posts in the bin: id → { at, by }
       lists: lists.lists || {}, // your lists: id → { name, entries }
       rules: rules.rules || [], // what the AI learned from your instructions
+      connections: connections.pairs || {}, // "idA|idB" → { kept, no, n }: what you said goes together
       activity: (activity.events || []).slice(-200), // what you and the rules did, newest last
       rule_state: ruleState, // per rule: whether older posts are done yet, how many were checked and done
       settings, // away_minutes: how long you're away before rules do older posts
