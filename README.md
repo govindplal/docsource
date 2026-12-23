@@ -31,7 +31,7 @@ You need a Cloudflare account and this repo
 3. **Workers AI token**: In Cloudflare, My Profile → API Tokens → Create Token → the **Workers AI** template, scoped to your account
 4. **GitHub secrets**: In this repo, Settings → Secrets and variables → Actions, add `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY` and `CF_AI_TOKEN`. Then run the sync workflow with **Only test the R2 and AI settings** ticked
 5. **The site**: In Cloudflare, Workers & Pages → Create → Pages → connect this repo. No build command, output directory `site`. `wrangler.toml` binds the bucket. Then in the project's Settings → Variables and secrets add a secret `SITE_PASSWORD`, and redeploy
-6. **Optional, instant syncs**: Make a fine-grained GitHub token for this repo with Actions: read and write, and add it to the Pages project as secret `GITHUB_TOKEN` plus `GITHUB_REPO` = `govindplal/docsource`. Adding links on the site then starts a sync right away instead of within the hour, and so does your laptop coming on: the extension asks when Chrome starts, or when you're back after the laptop slept, locked or sat idle for 30 minutes (`/api/sync-now`, skipped if a sync ran in the last 30 minutes)
+6. **Optional, instant syncs**: Make a fine-grained GitHub token for this repo with Actions: read and write, and add it to the Pages project as secret `GITHUB_TOKEN` (the repo name, `GITHUB_REPO`, is already in `wrangler.toml`). Adding links on the site then starts a sync right away instead of within the hour, and so does your laptop coming on: the extension asks when Chrome starts, or when you're back after the laptop slept, locked or sat idle for 30 minutes (`/api/sync-now`, skipped if a sync ran in the last 30 minutes)
 
 ## Getting your saves in
 

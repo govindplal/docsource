@@ -10,8 +10,11 @@ bucket_name = "docsource"
 
 # Secrets go in the dashboard (Settings → Variables and secrets), not here:
 #   SITE_PASSWORD   the password for the site (required)
-#   GITHUB_TOKEN    optional, starts a sync as soon as you add links
-#   GITHUB_REPO     optional, e.g. govindplal/docsource
+#   GITHUB_TOKEN    optional, starts a sync when you add links or your laptop comes on
+
+# Plain settings live here (with this file, the dashboard only takes secrets)
+[vars]
+GITHUB_REPO = "govindplal/docsource"
 
 # Workers AI, used by functions/api/sort-ai.js to sort new posts within the free daily allowance
 [ai]
