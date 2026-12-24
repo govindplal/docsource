@@ -29,7 +29,7 @@ const say = async (message, more = {}) => {
 script = [wants("count", { words: "pricing" }), says("**1** save has the word", " “pricing”, 2 with any form of it")];
 let a = await say("How many of my saves mention pricing");
 assert.equal(a.text, "**1** save has the word “pricing”, 2 with any form of it");
-assert.deepEqual(JSON.parse(seen[1].messages.at(-1).content), { saves: 2, exactly: 1 });
+assert.deepEqual(JSON.parse(seen[1].messages.at(-1).content), { counted: "words: pricing", saves: 2, exactly: 1 });
 assert.deepEqual(a.of("found").v, [{ n: 2, show: "words=pricing" }, { n: 1, show: "words=pricing&exactly=1" }]);
 assert.equal(a.of("doing").v, "Counting");
 assert.equal(a.of("done").units, 12);
@@ -44,17 +44,20 @@ a = await say("Which are about price?");
 const told = seen.at(-1).messages.at(-1).content;
 assert.ok(!/x:1|https?:/.test(told), told);
 assert.equal(a.text, `See [Pricing guide](${O}/#p/x%3A1) and bad or 9, [Too high](${O}/#p/x%3A2) too`);
+// A full list that isn't says so
+script = [wants("recent", { words: "price" }), says("[A](1)")];
+assert.match((await say("List all about price")).text, /That's 1 of the 2 that fit/);
 // The next message shows it the earlier answer in numbers again
 script = [says("Yes")];
 await say("The first one?");
-assert.match(seen.at(-1).messages.find((m) => m.content.startsWith("See ")).content, /\[Pricing guide\]\(1\)/);
+assert.match(seen.at(-1).messages.find((m) => m.content?.startsWith("See ")).content, /\[Pricing guide\]\(1\)/);
 
 // Several at once, all under the same index, as Gemma gives them; and arguments it got wrong don't end the answer
 const one = (id, words) => ({ choices: [{ delta: { tool_calls: [{ index: 0, id, function: { name: "count", arguments: JSON.stringify({ words }) } }] } }] });
 script = [sse([one("a", "price"), one("b", "biriyani"), { choices: [{ delta: { tool_calls: [{ index: 0, id: "c", function: { name: "count", arguments: '{"words": ' } }] } }] }]), says("2 and 1")];
 a = await say("How many mention price, and how many biriyani?");
 assert.equal(a.text, "2 and 1");
-assert.deepEqual(seen.at(-1).messages.slice(-3).map((m) => m.content.slice(0, 11)), ['{"saves":2,', '{"saves":1,', "Those argum"]);
+assert.deepEqual(seen.at(-1).messages.slice(-3).map((m) => m.content.slice(0, 11)), ['{"counted":"', '{"counted":"', "Those argum"]);
 assert.ok(seen.at(-1).messages.at(-4).tool_calls.every((c) => JSON.parse(c.function.arguments)));
 
 // Changing things only when the message asks for it, with real ids underneath
