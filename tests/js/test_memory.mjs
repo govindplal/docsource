@@ -93,6 +93,17 @@ assert.ok((await aboutYou(env)).waiting.some((l) => l.text === "Plays the violin
 await remember(env, ["Likes short answers"], "Claude");
 assert.match((await think(env, { quiet: true })).reason, /quiet/);
 
+// Saved while the AI was used up: its meaning goes in when it's thought over
+env.VECTORS = { put: [], async upsert(v) { this.put.push(...v.map((x) => x.id)); }, async deleteByIds() {}, async query() { return { matches: [] }; } };
+const run = env.AI.run, meaning = { embedding: Buffer.from(new Float32Array(768).fill(1).buffer).toString("base64") };
+const [{ id: late }] = (await remember(env, ["Keeps bees"], "Claude")).saved;
+assert.deepEqual(env.VECTORS.put, []);
+env.AI.run = (m, i) => (i.dimensions ? { data: i.messages.map(() => meaning) } : run(m, i));
+answers = [{ things: [thing(1), thing(2)], heard: [] }, { always: [], worked_out: [] }];
+await think(env);
+assert.ok(env.VECTORS.put.includes(late));
+env.AI.run = run;
+
 // The page: found, edited, forgotten and put back
 let id = (await get("short answers")).memories[0].id;
 await post({ edit: id, text: "Likes long answers" });
