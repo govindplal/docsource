@@ -57,7 +57,7 @@ const one = (id, words) => ({ choices: [{ delta: { tool_calls: [{ index: 0, id, 
 script = [sse([one("a", "price"), one("b", "biriyani"), { choices: [{ delta: { tool_calls: [{ index: 0, id: "c", function: { name: "count", arguments: '{"words": ' } }] } }] }]), says("2 and 1")];
 a = await say("How many mention price, and how many biriyani?");
 assert.equal(a.text, "2 and 1");
-assert.deepEqual(seen.at(-1).messages.slice(-3).map((m) => m.content.slice(0, 11)), ['{"counted":"', '{"counted":"', "Those argum"]);
+assert.deepEqual(seen.at(-1).messages.slice(-3).map((m) => m.content.slice(0, 11)), ['{"counted":', '{"counted":', "Those argum"]);
 assert.ok(seen.at(-1).messages.at(-4).tool_calls.every((c) => JSON.parse(c.function.arguments)));
 
 // Changing things only when the message asks for it, with real ids underneath
