@@ -108,8 +108,8 @@ assert.equal((await send("/mcp", { method: "POST", headers: bearer(fresh.access_
 assert.equal((await send("/mcp", { headers: bearer(fresh.access_token) })).status, 405);
 assert.equal((await old("ping", {}, fresh.access_token, { origin: "https://evil.com" })).status, 403);
 const names = (await (await old("tools/list")).json()).result.tools.map((t) => t.name);
-assert.ok(names.includes("search") && names.includes("save_note") && names.length === 15, names.join());
-assert.deepEqual((await (await old("tools/list", {}, readOnly.access_token)).json()).result.tools.map((t) => t.name), ["search", "get", "recent", "connections", "lists", "overview", "picture"]);
+assert.ok(names.includes("search") && names.includes("save_note") && names.length === 16, names.join());
+assert.deepEqual((await (await old("tools/list", {}, readOnly.access_token)).json()).result.tools.map((t) => t.name), ["search", "get", "recent", "count", "connections", "lists", "overview", "picture"]);
 const call = async (name, args = {}, t) => { const r = (await (await old("tools/call", { name, arguments: args }, t)).json()); if (r.error) return r; const c = r.result.content[0]; return r.result.isError ? { failed: c.text } : c.type === "image" ? c : JSON.parse(c.text); };
 
 let r = await call("search", { query: "biriyani" });
@@ -125,6 +125,24 @@ assert.match(r.text, /## Caption\nBest biriyani in Kochi/);
 assert.match(r.text, /\[1:15\] you have to try/);
 assert.deepEqual((await call("recent")).results.map((x) => x.id), ["x:9", "ig:abc"]);
 assert.deepEqual((await call("recent", { tag: "Biriyani" })).results.map((x) => x.id), ["ig:abc"]);
+assert.deepEqual((await call("recent", { words: "nothing like this" })), { results: [], total: 0, more: false });
+let page = await call("recent", { limit: 1, offset: 1 });
+assert.deepEqual([page.results.map((x) => x.id), page.total, page.more], [["ig:abc"], 2, false]);
+// Counting is exact: every form of a word, the word itself, words in different places, alternatives, phrases
+assert.deepEqual(await call("count", { words: "databases" }), { saves: 1, exactly: 1 });
+assert.deepEqual(await call("count", { words: "database" }), { saves: 1, exactly: 0 });
+assert.equal((await call("count", { words: "biriyani" })).saves, 1); // the meme is hidden
+assert.equal((await call("count", { words: "biriyani", include_hidden: true })).saves, 2);
+assert.equal((await call("count", { words: "kochi kayees" })).saves, 1); // one in the caption, one in the notes
+assert.equal((await call("count", { words: "\"kochi kayees\"" })).saves, 0);
+assert.equal((await call("count", { words: "\"in kochi\" OR databases" })).saves, 2);
+assert.equal((await call("count", { words: "x\" OR 1=1 --" })).saves, 0);
+assert.deepEqual((await call("count", { by: "category" })).split, { Food: 1, Tech: 1 });
+assert.deepEqual((await call("count", { by: "tag" })).split, { biriyani: 1 });
+assert.deepEqual((await call("count", { by: "place" })).split, { Kochi: 1 });
+const months = await call("count", { by: "month_saved", after: "2025-12-18" });
+assert.deepEqual(months.split, { "2025-12": 1 });
+assert.match(months.dates, /first sync/);
 assert.equal((await call("picture", { id: "ig:abc" })).data, Buffer.from("JPEG").toString("base64"));
 
 // Writing
@@ -135,6 +153,7 @@ assert.equal(env.MEDIA.json("data/activity.json").events.length, 3);
 assert.match(env.MEDIA.json("data/activity.json").events[0].by, /^agent:Claude/);
 assert.equal(env.MEDIA.files.has("data/lock.json"), false);
 assert.deepEqual((await call("recent", { tag: "db" })).results.map((x) => x.id), ["x:9"]);
+assert.equal((await call("count", { tag: "DB" })).saves, 1);
 assert.equal((await call("lists", { name: "places to eat" })).entries[0].title, "Kochi");
 assert.deepEqual((await call("get", { id: "ig:abc" })).on_lists, ["Places to eat"]);
 r = await call("tag", { ids: ["x:9", "ig:abc", "x:10"], add: ["together"] });

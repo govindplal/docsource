@@ -46,16 +46,25 @@ For a large backlog there are two faster ways:
 
 ## AI agents (MCP)
 
-`functions/mcp.js`, at `/mcp`. It speaks the 2026-07-28 protocol and the earlier ones. Sign-in is OAuth with PKCE (`lib/oauth.js`); tokens are stored only as hashes (`lib/agents.js`)
+`functions/mcp.js`, at `/mcp`, with the tools in `lib/tools.js`. It speaks the 2026-07-28 protocol and the earlier ones. Sign-in is OAuth with PKCE (`lib/oauth.js`); tokens are stored only as hashes (`lib/agents.js`)
 
-- **Reading:** `search`, `get`, `recent`, `connections`, `lists`, `overview`, `picture`
+- **Reading:** `search`, `get`, `recent`, `count`, `connections`, `lists`, `overview`, `picture`. `search` ranks and leaves weak matches out; `recent` and `count` are exact, with the same filters
 - **Changing:** `save_note`, `update_note`, `tag`, `add_to_list`, `connect`, `move_to_bin`, `restore`, `save_link`
 
 Agents read from D1, where the sync keeps a short card for each thing: the whole library file is too big to open on every call
 
 ## The chat
 
-`site/chat.js` → `functions/api/chat.js` → `cloud/chat.py` on Modal, which runs the real Claude Code, signed in with your own token from `claude setup-token` (Modal secret `docsource-claude`). One answer is one run of it; what it says streams back a JSON object a line (`pipeline/chat.py`)
+`site/chat.js` → `functions/api/chat.js`, and then one of two answers. A chat can have both, and each sees what the other said. A question typed in the search box starts one (`isQuestion` in `site/chat.js`)
+
+**docsource's own AI** (`lib/ask.js`): Gemma 4 on Workers AI, within the free daily allowance that sorting also uses. It picks from the same tools as any agent, up to six rounds, then answers
+
+- **Numbers** come from the database, never from the AI. The filters behind each count come along, so the page can show exactly those saves (`functions/api/find.js`)
+- **Links** can't be made up: saves have numbers in place of ids, `[title](3)` becomes the real link on the way out, and any other link is dropped
+- **Changing things** (`save_note`, `tag`, `add_to_list`, `connect`) is only possible when your own message asks for something like it, so a saved page can't talk it into it
+- **Dates:** X and Instagram don't tell when you saved something. Older posts carry the days of docsource's first sync, and the answers say so
+
+**Claude**, if you set it up: `cloud/chat.py` on Modal, which runs the real Claude Code, signed in with your own token from `claude setup-token` (Modal secret `docsource-claude`). One answer is one run of it; what it says streams back a JSON object a line (`pipeline/chat.py`)
 
 - **What it may do:** Claude Code gets none of its own tools, so no files, commands or web. It only gets this library's MCP tools for reading, plus `save_note`, `tag`, `add_to_list` and `connect`. Saved pages are written by strangers and could try to talk it into something, so it can't bin things or fetch links, which could carry your words out. The site holds it to that too, not only Claude Code: each answer gets its own access that lists those tools and ends with the answer
 - **What's kept:** `data/chats/<id>.json` is what you see, `<id>.jsonl` is what Claude Code needs to carry on. Deleting a chat deletes both

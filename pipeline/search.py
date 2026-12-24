@@ -449,7 +449,7 @@ def index(store: Store, items: dict[str, dict], deadline: float, proof, transcri
         summary = {"posts": sum(1 for p in known.values() if p.get("w")),
                    "with_vectors": sum(1 for p in known.values() if p.get("vids")),
                    "vectors": sum(len(p.get("vids") or []) for p in known.values()),
-                   "library": library_size, "total": len(wanted), "updated_at": state["updated_at"]}
+                   "library": library_size, "not_fetched": not_fetched, "total": len(wanted), "updated_at": state["updated_at"]}
         state["counts"] = summary
         store.put_json("search/state.json", state)
         store.put_json("search/status.json", summary)  # small, for the site's status line
@@ -457,6 +457,7 @@ def index(store: Store, items: dict[str, dict], deadline: float, proof, transcri
     # 1. Posts that are gone: their words and vectors go too
     wanted = {i: it for i, it in items.items() if it.get("status") == "ok" and i not in st["deleted"]}
     library_size = sum(1 for it in wanted.values() if is_visible(it, st))
+    not_fetched = sum(1 for i, it in items.items() if it.get("status") != "ok" and i not in st["deleted"] and is_visible(it, st))
     gone = [i for i in known if i not in wanted]
     for start in range(0, len(gone), 100):
         batch = gone[start:start + 100]

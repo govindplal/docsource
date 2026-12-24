@@ -1,11 +1,14 @@
-// The chat with Claude, on your own Claude plan. Claude Code answers on your Modal account (cloud/chat.py);
-// this passes your message on and streams back what it says, one JSON object a line.
+// The chat. docsource's own AI answers for free (lib/ask.js), or Claude does on your own Claude plan: Claude Code
+// on your Modal account (cloud/chat.py), which this passes your message on to. Either way what's said streams
+// back one JSON object a line, and a chat can have answers from both.
 //   GET            your chats, newest first; ?id= one of them
-//   POST           { message, id, about? }: say something. about: { id, title } of the save you have open
-//   POST           { check: true }: does the token work?
+//   POST           { message, id, with?, about?, zone? }: say something. with: "claude" for Claude. about: { id, title } of
+//                  the save you have open. zone: your time zone, for what "today" is
+//   POST           { check: true }: does the Claude token work?
 //   DELETE ?id=    delete a chat for good
 
 import { readJSON } from "../../lib/actions.js";
+import { ask } from "../../lib/ask.js";
 import { ID } from "../../lib/ids.js";
 import { callModal } from "../../lib/modal.js";
 
@@ -31,7 +34,24 @@ export async function onRequestGet({ request, env }) {
   return json({ chats: chats.map(({ id: chat, title, updated_at }) => ({ id: chat, title, updated_at })) });
 }
 
-export async function onRequestPost({ request, env }) {
+const lines = (body) => new Response(body, { headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store, no-transform" } });
+
+// An answer from the free AI, a line at a time. Closing the page or pressing Stop ends it
+function answer(env, what) {
+  const encoder = new TextEncoder();
+  let gone = false;
+  return new ReadableStream({
+    async start(out) {
+      try {
+        for await (const e of ask(env, { ...what, stopped: () => gone })) if (!gone) out.enqueue(encoder.encode(`${JSON.stringify(e)}\n`));
+        if (!gone) out.close();
+      } catch (e) { if (!gone) out.error(e); }
+    },
+    cancel() { gone = true; },
+  });
+}
+
+export async function onRequestPost({ request, env, waitUntil }) {
   let body;
   try { body = await request.json(); } catch { return json({ error: "Send JSON" }, 400); }
   try {
@@ -44,9 +64,13 @@ export async function onRequestPost({ request, env }) {
     if (message.length > 8000) return json({ error: "That's too long: keep it under 8,000 characters" }, 400);
     if (!CHAT.test(body.id)) return json({ error: "Unknown chat" }, 400);
     const about = ID.test(body.about?.id) ? { id: body.about.id, title: String(body.about.title || "").replace(/\s+/g, " ").slice(0, 200) } : null;
+    if (body.with !== "claude") {
+      if (!env.AI || !env.DB) return json({ error: "The free AI isn't set up on this site" }, 409);
+      return lines(answer(env, { origin: new URL(request.url).origin, id: body.id, message, about, zone: String(body.zone || "").slice(0, 60), later: (p) => waitUntil?.(p) }));
+    }
     const r = await callModal(env, "config/chat.json", "/chat", { id: body.id, message, about }, request.signal);
     if (!r) return json({ error: "The chat isn't on Modal yet" }, 409);
-    return new Response(r.body, { headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store, no-transform" } });
+    return lines(r.body);
   } catch (e) {
     return json({ error: `Couldn't reach Claude (${String(e?.message || e).slice(0, 120)})` }, 502);
   }

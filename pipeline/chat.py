@@ -21,7 +21,7 @@ import tempfile
 import time
 from pathlib import Path
 
-TOOLS = ["search", "get", "recent", "connections", "lists", "overview", "picture",  # looking
+TOOLS = ["search", "get", "recent", "count", "connections", "lists", "overview", "picture",  # looking
          "save_note", "tag", "add_to_list", "connect"]  # doing, all of it undoable on the site
 CHANGES = {"save_note", "tag", "add_to_list", "connect"}
 TURN_SECONDS = 300
@@ -35,7 +35,7 @@ SYSTEM = """You are the chat inside docsource, one person's private library of w
 You're a thinking partner. They saved far more than they ever went back to, and you help them make something of it: what these saves agree on, where they differ, which are worth their time, what they think themselves. Do the looking up; leave the deciding to them. When a question would move their thinking on, ask one, and only one.
 
 How to answer:
-- Look in the library before saying anything about what's in it. search understands plain questions. Read a save with get before you rely on what it says
+- Look in the library before saying anything about what's in it. search understands plain questions, count gives exact numbers, recent lists everything that fits. Read a save with get before you rely on what it says
 - Every time you mention a save, link it with its own title and the `link` you were given, like [title](link). Never show ids, and never make up a link
 - Say what comes from their saves and what comes from you. If the library has nothing on it, say so
 - Be short and plain. Lead with the answer. Lists only when they help; no headings in a short answer
@@ -64,7 +64,7 @@ def doing(tool: str, given: dict) -> str:
     """What it's up to, in a few words."""
     words = " ".join(str(given.get("query") or "").split())[:80]
     return {"search": f"Looking for “{words}”" if words else "Looking through your saves", "get": "Reading a save in full",
-            "recent": "Looking at your latest saves", "connections": "Following connections", "lists": "Looking at your lists",
+            "recent": "Going through your saves", "count": "Counting", "connections": "Following connections", "lists": "Looking at your lists",
             "overview": "Looking over the library", "picture": "Looking at a picture", "save_note": "Saving a note",
             "tag": "Tagging", "add_to_list": "Adding to a list", "connect": "Connecting two saves"}.get(tool, "Working")
 
@@ -173,7 +173,7 @@ async def turn(store, site: str, session: str, message: str, about: dict | None,
             *command(session, bool(before), mcp, model), cwd=work, env=environment(home, token), limit=64 * 1024 * 1024,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         asked = message if not about else f"(They have this save open: “{about['title']}”, id {about['id']})\n\n{message}"
-        proc.stdin.write(asked.encode())
+        proc.stdin.write((since(chat["messages"]) + asked).encode())
         proc.stdin.close()
         now["proc"] = proc
         if now["stopped"]:
@@ -215,6 +215,13 @@ async def turn(store, site: str, session: str, message: str, about: dict | None,
     if reader.error:
         yield reader.error
     yield {"t": "done", "id": session, "title": chat["title"], "changed": bool(CHANGES & set(reader.did))}
+
+
+def since(messages: list) -> str:
+    """What was said with docsource's own AI since Claude last spoke, which Claude Code's own record doesn't have."""
+    last = max((i for i, m in enumerate(messages) if m["by"] == "claude"), default=-1)
+    said = [f"{'They' if m['by'] == 'you' else 'The library’s own AI'}: {m['text'][:3000]}" for m in messages[last + 1:][-8:]]
+    return "(Earlier in this chat, before you:\n" + "\n\n".join(said) + ")\n\n" if said else ""
 
 
 def title(message: str) -> str:

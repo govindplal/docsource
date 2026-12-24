@@ -10,7 +10,7 @@ import { syncSoon } from "../../lib/github.js";
 
 const O = "https://docsource.example", ID = "11111111-2222-4333-8444-555555555555";
 const env = { MEDIA: new FakeBucket({}), DB: new FakeD1(), GITHUB_TOKEN: "t", GITHUB_REPO: "a/b" };
-const post = (body) => onRequestPost({ env, request: new Request(`${O}/api/chat`, { method: "POST", body: JSON.stringify(body) }) });
+const post = (body) => onRequestPost({ env, request: new Request(`${O}/api/chat`, { method: "POST", body: JSON.stringify({ with: "claude", ...body }) }) });
 const calls = [];
 globalThis.fetch = async (url, init) => {
   calls.push([url, init.body && JSON.parse(init.body)]);

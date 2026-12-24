@@ -1,15 +1,44 @@
-// The chat with Claude, beside the library on a wide screen and over it on a phone. Claude Code answers on
-// your own Modal account and your own Claude plan (functions/api/chat.js, cloud/chat.py). What it says arrives
-// a JSON object a line: words, what it's doing, how it ended.
+// The chat, beside the library on a wide screen and over it on a phone. docsource's own AI answers for free, or
+// Claude does on your own Claude plan (functions/api/chat.js). What's said arrives a JSON object a line: words,
+// what it's doing, the saves it counted, how it ended.
+
+// Typed in the search box, is it a question to answer, or something to find? "how to…" is what saves are called,
+// so that's only a question with a question mark
+export function isQuestion(text) {
+  const t = text.trim().toLowerCase(), n = t.split(/\s+/).length;
+  if (n < 3 || /"/.test(t)) return /\?$/.test(t) && n > 1;
+  if (/\?$/.test(t)) return true;
+  return !/^(how|where|what|when|which) to\b/.test(t) &&
+    /^(how|what|what's|whats|which|why|when|where|who|whose|do|does|did|am|is|are|was|were|can|could|should|would|will|have|has|compare|summari[sz]e|count|list|explain|tell)\b/.test(t);
+}
+
+// What was counted, in words: "words=pricing&exactly=1" is with exactly “pricing”
+export function describe(show) {
+  const p = new URLSearchParams(show), sources = { posts: "X and Instagram", documents: "your documents", x: "X", instagram: "Instagram", notion: "Notion", drive: "Drive", uploads: "uploads", notes: "notes", web: "the web" };
+  const words = p.get("words")?.replace(/"/g, "").replace(/\s+OR\s+/g, "” or “");
+  return [words && `with ${p.has("exactly") ? "exactly " : ""}“${words}”`, p.get("category") && `in ${p.get("category")}`, p.get("tag") && `tagged “${p.get("tag")}”`,
+    sources[p.get("source")] && `from ${sources[p.get("source")]}`, p.get("after") && `saved since ${p.get("after")}`, p.get("before") && `saved before ${p.get("before")}`].filter(Boolean).join(", ");
+}
 
 export function makeChat(app) {
-  const { $, esc, md, state, media, titleOf, icon, openMenu, sure, trouble, getJSON, changed, resized } = app;
+  const { $, esc, md, state, media, titleOf, icon, openMenu, sure, trouble, getJSON, changed, resized, show, setUp } = app;
   const dlg = $("#chat"), log = $("#chat-log"), form = $("#chat-form"), box = form.elements.message;
   const wide = matchMedia("(min-width: 1000px)");
-  let chat = { id: null, title: "", messages: [] }; // messages: { by: "you" | "claude", text, about?, trouble? }
+  let chat = { id: null, title: "", messages: [] }; // messages: { by: "you" | "docsource" | "claude", text, about?, found?, trouble? }
   let about = null; // the save you're asking about
   let busy = null; // stops the answer that's coming
   let doing = "";
+
+  // Who answers: docsource's own AI unless you chose Claude, and Claude is set up
+  let chosen = "docsource";
+  try { chosen = localStorage.getItem("chat-with") || chosen; } catch { /* the free one then */ }
+  const who = () => (state.chat?.claude?.ready && (chosen === "claude" || !state.chat.free) ? "claude" : "docsource");
+  const NAMES = { docsource: "docsource", claude: "Claude" };
+  function choose(name) {
+    chosen = name;
+    try { localStorage.setItem("chat-with", name); } catch { /* until the page closes */ }
+    renderWho();
+  }
 
   const remember = (id) => { try { if (id) localStorage.setItem("chat", id); else localStorage.removeItem("chat"); } catch { /* it just won't reopen */ } };
   const remembered = () => { try { return localStorage.getItem("chat"); } catch { return null; } };
@@ -62,16 +91,27 @@ export function makeChat(app) {
   }
   const aboutLine = (a) => `<p class="chat-about">About <a href="#p/${encodeURIComponent(a.id)}">${esc(a.title)}</a></p>`;
 
+  const mixed = () => new Set(chat.messages.map((m) => m.by)).size > 2; // both have answered here: say which one
+  const later = (ms) => new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  const helps = (t) => (t.kind === "token" ? '<button class="btn small" type="button" data-panel="agents">See how to set it up</button>'
+    : t.kind === "free" ? (state.chat?.claude?.ready ? '<button class="btn small" type="button" data-again="claude">Ask Claude instead</button>' : "")
+    : '<button class="btn small" type="button" data-again>Try again</button>');
+
   function bubble(m, live) {
     const el = document.createElement("div");
     el.className = `say ${m.by}`;
     if (m.by === "you") el.innerHTML = `<span class="sr">You said</span>${m.about ? aboutLine(m.about) : ""}<p>${esc(m.text)}</p>`;
     else {
-      el.innerHTML = `<span class="sr">Claude said</span><div class="md">${md(m.text)}</div>`;
+      el.innerHTML = `<span class="${mixed() ? "by" : "sr"}">${NAMES[m.by]}${mixed() ? "" : " said"}</span><div class="md">${md(m.text)}</div>`;
       own(el, !live);
+      if (m.found?.length) {
+        const row = document.createElement("div");
+        row.className = "chat-found";
+        row.innerHTML = m.found.map((f) => `<button type="button" class="btn small" data-show="${esc(f.show)}">Show the ${f.n.toLocaleString()} ${esc(describe(f.show))}</button>`).join("");
+        el.append(row);
+      }
     }
-    if (m.trouble) el.insertAdjacentHTML("beforeend", `<div class="chat-trouble" role="alert"><p>${esc(m.trouble.v)}</p>${m.trouble.kind === "token"
-      ? '<button class="btn small" type="button" data-panel="agents">See how to set it up</button>' : '<button class="btn small" type="button" data-again>Try again</button>'}</div>`);
+    if (m.trouble) el.insertAdjacentHTML("beforeend", `<div class="chat-trouble" role="alert"><p>${esc(m.trouble.v)}${m.trouble.until ? `. They’re back at ${later(m.trouble.until)}, and search still works` : ""}</p>${helps(m.trouble)}</div>`);
     return el;
   }
 
@@ -79,7 +119,7 @@ export function makeChat(app) {
     const n = new Map();
     for (const it of state.items) if (it.ai?.category && it.ai.useful !== false) n.set(it.ai.category, (n.get(it.ai.category) || 0) + 1);
     const most = [...n].filter(([c]) => !/^other/i.test(c)).sort((a, b) => b[1] - a[1])[0]?.[0];
-    return ["What did I save this week, and what's worth my time?",
+    return [most ? `How many of my saves are in ${most}, and who do I save most from?` : "How many things have I saved, and from where?",
       most ? `Where do my saves in ${most} agree, and where don't they?` : "What do I keep saving, and why?",
       "Pick a few related saves I never went back to, and help me decide what to do with them"];
   }
@@ -88,8 +128,8 @@ export function makeChat(app) {
     $("#chat-title").textContent = chat.title || "New chat";
     log.replaceChildren(...chat.messages.map((m) => bubble(m)));
     if (!chat.messages.length) {
-      log.innerHTML = `<div class="chat-start"><h2>Think it through with Claude</h2>
-        <p>It can look through everything you saved, and tag, list, connect or note things when you ask</p>
+      log.innerHTML = `<div class="chat-start"><h2>Ask your library</h2>
+        <p>It looks through everything you saved, and can tag, list, connect or note things when you ask</p>
         ${ideas().map((q) => `<button type="button" class="idea" data-idea>${esc(q)}</button>`).join("")}</div>`;
     }
     renderDoing();
@@ -107,6 +147,11 @@ export function makeChat(app) {
     b.innerHTML = busy ? icon("M5 5h8v8H5z") : icon("M9 14.5v-11M4.5 8L9 3.5 13.5 8");
     b.setAttribute("aria-label", busy ? "Stop" : "Send");
   }
+  function renderWho() {
+    const b = $("#chat-with");
+    b.hidden = !state.chat?.free;
+    b.querySelector("span").textContent = who() === "claude" ? "Claude, on your plan" : "docsource’s own AI, free";
+  }
   const grow = () => { box.style.height = "auto"; box.style.height = `${Math.min(box.scrollHeight + 2, 180)}px`; };
 
   // ---------- talking ----------
@@ -114,13 +159,13 @@ export function makeChat(app) {
     text = text.trim();
     if (!text || busy) return;
     if (!chat.id) { chat = { id: crypto.randomUUID(), title: text.length > 60 ? `${text.slice(0, 60)}…` : text, messages: [] }; remember(chat.id); }
-    const here = chat, asked = { by: "you", text, ...(about ? { about } : {}) }, said = { by: "claude", text: "" };
+    const here = chat, asked = { by: "you", text, ...(about ? { about } : {}) }, with_ = who(), said = { by: with_, text: "" };
     here.messages.push(asked, said);
     about = null;
     renderAbout();
     busy = new AbortController();
     const mine = busy;
-    doing = "Starting Claude…";
+    doing = with_ === "claude" ? "Starting Claude…" : "Thinking…";
     const slow = setTimeout(() => { if (busy === mine && doing === "Starting Claude…") { doing = "Starting Claude. The first message after a while takes a few seconds more…"; renderDoing(); } }, 6000);
     render();
     let el = log.lastElementChild, due = false;
@@ -141,7 +186,7 @@ export function makeChat(app) {
     let changes = false, ended = false;
     try {
       const r = await fetch("/api/chat", { method: "POST", headers: { "content-type": "application/json" }, signal: mine.signal,
-        body: JSON.stringify({ id: here.id, message: text, about: asked.about }) });
+        body: JSON.stringify({ id: here.id, message: text, about: asked.about, with: with_, zone: Intl.DateTimeFormat().resolvedOptions().timeZone }) });
       if (r.status === 401) return location.reload();
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `docsource answered ${r.status}`);
       const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
@@ -153,6 +198,7 @@ export function makeChat(app) {
         for (const e of lines.filter(Boolean).map((l) => JSON.parse(l))) {
           if (e.t === "text") { said.text += e.v; doing = "Writing…"; draw(); }
           else if (e.t === "doing") doing = `${e.v}…`;
+          else if (e.t === "found") said.found = e.v;
           else if (e.t === "error") said.trouble = e;
           else if (e.t === "done") { ended = true; changes = e.changed; if (e.title) here.title = e.title; }
           if (e.t !== "start" && busy === mine) renderDoing();
@@ -196,7 +242,11 @@ export function makeChat(app) {
   dlg.addEventListener("click", (e) => {
     const idea = e.target.closest("[data-idea]");
     if (idea) return send(idea.textContent);
-    if (e.target.closest("[data-again]")) {
+    const shows = e.target.closest("[data-show]");
+    if (shows) { if (dlg.matches(":modal")) dlg.close(); return show(shows.dataset.show); }
+    const again = e.target.closest("[data-again]");
+    if (again) {
+      if (again.dataset.again) choose(again.dataset.again);
       const [asked] = chat.messages.splice(-2);
       about = asked.about || null;
       return send(asked.text);
@@ -218,21 +268,27 @@ export function makeChat(app) {
     });
   });
 
-  // Only there once it's set up
-  return { open, ready: () => !!state.chat?.ready, sync: () => { for (const b of document.querySelectorAll(".chat-open")) b.hidden = !state.chat?.ready; } };
+  $("#chat-with").addEventListener("click", (e) => openMenu(e.currentTarget, [{ head: "Who answers" },
+    { label: "docsource’s own AI, free", value: "docsource", on: who() === "docsource" },
+    { label: state.chat?.claude?.ready ? "Claude, on your plan" : "Claude, on your plan (set it up)", value: "claude", on: who() === "claude" }],
+  (v) => { if (v === "claude" && !state.chat?.claude?.ready) { if (dlg.matches(":modal")) dlg.close(); return setUp(); } choose(v); }));
+
+  const ready = () => !!(state.chat?.free || state.chat?.claude?.ready);
+  return { open, ready, sync: () => { for (const b of document.querySelectorAll(".chat-open")) b.hidden = !ready(); renderWho(); },
+    // A question from the search box: a chat of its own
+    async ask(text) { stop(); chat = { id: null, title: "", messages: [] }; about = null; remember(null); await open(); send(text); } };
 }
 
 // In Agents and sources: how to set it up, or that it's ready
-export function chatSetup({ chat, esc, checking }) {
+export function chatSetup({ chat: { free, claude: chat } = {}, esc, checking, tried }) {
   const copy = '<div class="copy"><code>claude setup-token</code><button class="btn" type="button" data-copy="claude setup-token" aria-label="Copy the command">Copy</button></div>';
-  if (!chat) return `<section><h3>Chat with Claude</h3><p>Talk to Claude here about what you saved, on your own Claude plan. It needs a Modal account first: see the <a href="https://github.com/govindplal/docsource#chat-with-claude" target="_blank" rel="noopener">README</a></p></section>`;
+  if (!chat) return `<section><h3>Chat with Claude</h3><p>${free ? "The chat already answers with docsource’s own AI, for free. Claude thinks harder, and can answer there too, on your own Claude plan" : "Talk to Claude here about what you saved, on your own Claude plan"}. It needs a Modal account first: see the <a href="https://github.com/govindplal/docsource#chat-with-claude" target="_blank" rel="noopener">README</a></p></section>`;
   return `<section><h3>Chat with Claude</h3>
-      <p>${chat.ready ? "Ready. It answers on your own Claude plan, and uses the same limits as Claude itself" : "Talk to Claude here about what you saved, on your own Claude plan (Pro or above)"}</p>
-      ${!chat.ready && chat.problem ? `<p class="chat-problem">${esc(chat.problem)}</p>` : ""}
-      <details${chat.ready ? "" : " open"}><summary>${chat.ready ? "Change the token" : "Set it up"}</summary>
+      <p>${chat.ready ? "Ready. Choose who answers under the message box in the chat. Claude uses your own plan, and the same limits as Claude itself" : `${free ? "The chat already answers with docsource’s own AI, for free. Claude thinks harder, and can answer there too" : "Talk to Claude here about what you saved"}, on your own Claude plan (Pro or above)`}</p>
+      <details${checking || tried ? " open" : ""}><summary>${chat.ready ? "Change the token" : "Set it up"}</summary>
         <ol class="steps"><li>In a terminal on your laptop, run this and allow it in the browser. It needs Claude Code ${copy}</li>
         <li>Copy the token it prints. It works for a year, and it's like a password: whoever has it can use your Claude plan</li>
         <li>In <a href="https://modal.com/secrets" target="_blank" rel="noopener">your Modal secrets</a>, open <code>docsource-claude</code>, paste it as the value of <code>CLAUDE_CODE_OAUTH_TOKEN</code>, and save. It stays in your own Modal account</li>
-        <li><button class="btn small" type="button" data-chat-check${checking ? " disabled" : ""}>${checking ? "Checking, up to a minute…" : "Check that it works"}</button></li></ol></details>
+        <li><button class="btn small" type="button" data-chat-check${checking ? " disabled" : ""}>${checking ? "Checking, up to a minute…" : "Check that it works"}</button>${tried && !chat.ready && !checking ? `<p class="chat-problem" role="alert">${esc(chat.problem)}</p>` : ""}</li></ol></details>
     </section>`;
 }

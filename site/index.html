@@ -22,9 +22,9 @@
       <a class="wordmark" href="/" aria-label="docsource, all saved posts">docsource</a>
       <label class="search">
         <span class="sr">Search saved posts</span>
-        <input id="q" type="search" placeholder="Search what’s said, written or shown" autocomplete="off" enterkeyhint="search" aria-keyshortcuts="/">
+        <input id="q" type="search" placeholder="Search, or ask a question" autocomplete="off" enterkeyhint="search" aria-keyshortcuts="/">
       </label>
-      <button class="btn chat-open" type="button" aria-keyshortcuts="c" title="Chat with Claude (C)" hidden>Chat</button>
+      <button class="btn chat-open" type="button" aria-keyshortcuts="c" title="Chat (C)" hidden>Chat</button>
       <button id="add-open" class="btn primary" type="button">Add</button>
       <button id="more-open" class="icon-btn plain" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More: what was done, rules, theme"><svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="3.5" cy="9" r="1.6"/><circle cx="9" cy="9" r="1.6"/><circle cx="14.5" cy="9" r="1.6"/></svg></button>
     </div>
@@ -50,6 +50,7 @@
   <main>
     <h1 class="sr">Your library</h1>
     <section id="notice" class="notice" aria-live="polite" hidden></section>
+    <button id="ask" class="ask" type="button" hidden><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M3 4h12v8H8.6L5.5 14.6V12H3z"/></svg><span>Ask <b></b></span><kbd>Enter</kbd></button>
     <p id="count" class="count"></p>
     <div id="bulk" class="bulk" hidden>
       <button id="bulk-move" class="pick boxed" type="button" aria-haspopup="menu" aria-expanded="false"><span>Move these to</span></button>
@@ -63,9 +64,9 @@
     <div id="picked" class="picked" role="toolbar" aria-label="What to do with the ones you picked" hidden></div>
   </main>
 
-  <button class="chat-open under-thumb" type="button" aria-label="Chat with Claude" hidden><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M3 4h12v8H8.6L5.5 14.6V12H3z"/></svg></button>
+  <button class="chat-open under-thumb" type="button" aria-label="Chat" hidden><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M3 4h12v8H8.6L5.5 14.6V12H3z"/></svg></button>
 
-  <dialog id="chat" class="chat" aria-label="Chat with Claude">
+  <dialog id="chat" class="chat" aria-label="Chat">
     <header>
       <button class="pick" id="chat-pick" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Your chats"><span id="chat-title">New chat</span><svg viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4"/></svg></button>
       <button class="icon-btn plain" id="chat-new" type="button" aria-label="New chat" title="New chat"><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M9 3.5v11M3.5 9h11"/></svg></button>
@@ -76,10 +77,11 @@
     <form id="chat-form">
       <div class="chat-on" id="chat-about" hidden></div>
       <div class="chat-box">
-        <label class="sr" for="chat-message">Message to Claude</label>
+        <label class="sr" for="chat-message">Your message</label>
         <textarea id="chat-message" name="message" rows="1" maxlength="8000" placeholder="Ask about what you saved" autocomplete="off"></textarea>
         <button id="chat-send" type="submit" aria-label="Send"></button>
       </div>
+      <button class="pick" id="chat-with" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Who answers" hidden><span></span><svg viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4"/></svg></button>
     </form>
   </dialog>
 

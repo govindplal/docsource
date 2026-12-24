@@ -41,8 +41,9 @@ It takes a minute or two. The AI also picks a category and tags, and hides posts
 - Removed things wait in the **Bin** until you empty it, so nothing disappears by accident
 
 **Thinking it through**
-- Press **Chat** to talk to Claude about what you saved, right beside it: "where do these roadmaps disagree?", "what did I save this week that's worth my time?". It looks things up in your library, links what it mentions, and can tag, list, connect or note things when you ask. From an open save, **More → Talk about it with Claude**
-- It answers on your own Claude plan. [How to switch it on](#chat-with-claude)
+- Type a question in the search box and press Enter: "how many of my saves mention pricing?", "which restaurants in Kochi did I save?", "where do these roadmaps disagree?". The chat opens beside your library and answers from what you saved. Counts are exact, and a button shows you the saves behind them
+- It links what it mentions, and can tag, list, connect or note things when you ask. **Chat** opens it too, and so does **More → Talk about it** on an open save
+- docsource's own AI answers, for free. If you have a Claude plan, you can have Claude answer instead for harder thinking. [How to switch it on](#chat-with-claude)
 
 **With Claude or another AI app**
 - Let it search your library and save things for you. In the app, add your site's address with `/mcp` at the end, such as `https://docsource.pages.dev/mcp`, as a custom connector. Then sign in and choose whether it may make changes. It can never delete anything for good
@@ -101,7 +102,7 @@ On your site, open **⋯ → Agents and sources**. Each one has its steps there
 "Tell the AI" works as it is. For rules that run on their own, make a [Modal](https://modal.com) account, add its token to GitHub's secrets as `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`, then run **Actions → AI for planning and rules (Modal)**. It also makes the hourly sync really start every hour, which GitHub alone often doesn't
 
 ### Chat with Claude
-It runs Claude Code, Anthropic's own program, on your Modal account and signed in as you. You need a Claude plan (Pro or above) and the Modal account from step 9
+The chat works without this, on docsource's own free AI. This adds Claude as a second choice, under the message box. It runs Claude Code, Anthropic's own program, on your Modal account and signed in as you. You need a Claude plan (Pro or above) and the Modal account from step 9
 1. On GitHub, run **Actions → Chat with Claude (Modal)**
 2. On your site, open **⋯ → Agents and sources → Chat with Claude** and follow the steps there
 
@@ -114,6 +115,7 @@ Your token stays in your own Modal account, and is for your own use: don't put s
 | Something you saved isn't there yet | Give it a few minutes. The top of the site shows when it last synced |
 | "Signed out" in the extension | Open your site in the same Chrome and sign in |
 | "Only the link is kept" on a web page | That site doesn't let programs in. Open the page on your laptop and save it with the extension |
+| "Today's free answers are used up" | The free AI is shared between the chat and sorting what you save, and starts again each day at midnight UTC (5:30 in the morning in India). Search still works |
 | "Waiting for AI" for a long time | The free AI allowance for the day is used up. It carries on tomorrow |
 | Nothing has synced for days | On GitHub, open the **Actions** tab. If it says the workflow is paused, switch it on again |
 | Edits in Notion stopped arriving | The Notion token has expired. Make a new one and replace the `NOTION_TOKEN` secret |
@@ -121,7 +123,7 @@ Your token stays in your own Modal account, and is for your own use: don't put s
 
 ## Is it private?
 
-Yes. The site opens only with your password, and your library sits in your own Cloudflare storage. This repo holds only the code. To read and sort what you save, it's processed by Cloudflare's AI, and by Modal if you use rules. If you use the chat, what Claude looks up to answer you goes to Anthropic, through your Modal account. AI apps see your library only if you connect them, and you can disconnect them at any time
+Yes. The site opens only with your password, and your library sits in your own Cloudflare storage. This repo holds only the code. To read and sort what you save, it's processed by Cloudflare's AI, and by Modal if you use rules. The chat's own AI runs on Cloudflare too. If you choose Claude there, what it looks up to answer you goes to Anthropic, through your Modal account. AI apps see your library only if you connect them, and you can disconnect them at any time
 
 Curious how it works inside? See [How docsource works](docs/how-it-works.md)
 

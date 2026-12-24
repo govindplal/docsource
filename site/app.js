@@ -1,6 +1,6 @@
 // docsource front end: loads the library from /api, lays it out, opens posts.
 
-import { chatSetup, makeChat } from "./chat.js";
+import { chatSetup, describe, isQuestion, makeChat } from "./chat.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const state = {
@@ -20,6 +20,7 @@ const state = {
   list: [], tiles: new Map(), more: false, cols: [], depth: 0, openId: null, openEntry: null, dirty: false, places: new Map(),
   build: null, hashOf: null, panel: null,
   found: null, // the search index's answer for the current words: { q, order: id → rank, why: id → reasons }
+  only: "", onlyIds: null, // the saves the chat counted: how they were found (functions/api/find.js), and their ids
   seek: null, // where to open the next post: { id, m (which video or picture), t (seconds) }
 };
 const PAGE = 40;
@@ -181,6 +182,7 @@ function placeOf(it) {
 const groupNames = () => [...new Set(Object.values(state.groups))].sort((a, b) => a.localeCompare(b));
 
 function matches(it) {
+  if (state.only) return !!state.onlyIds?.has(it.id) && !["bin", "hidden", null].includes(placeOf(it));
   if (placeOf(it) !== state.view) return false;
   if (state.cat !== "all" && categoryOf(it) !== (state.cat === "none" ? "" : state.cat)) return false;
   if (state.tag !== "all" && !hasTag(it, state.tag)) return false;
@@ -231,7 +233,7 @@ function absorbMeta(meta) {
   absorb({ tags: meta.tags || {}, bin: { ids: meta.bin || {} }, lists: { lists: meta.lists || {} },
     connections: { pairs: meta.connections || {} }, rules: { rules: meta.rules || [] }, activity: { events: meta.activity || [] }, settings: meta.settings || {} });
   state.ruleState = meta.rule_state || {};
-  state.chat = meta.chat; // { ready, problem }, or null when it isn't on Modal
+  state.chat = meta.chat; // { free, claude: { ready, problem } }, claude null when it isn't on Modal
   chat.sync();
 }
 
@@ -591,7 +593,7 @@ function openFilterMenu(b) {
 }
 
 // ---------- what you're looking at, in the address: a reload keeps it, and Back goes back ----------
-const LOOK = { q: "", src: "all", type: "all", view: "library", cat: "all", tag: "all" };
+const LOOK = { q: "", src: "all", type: "all", view: "library", cat: "all", tag: "all", only: "" };
 const lookOf = (k) => (k === "q" ? state.qRaw || "" : state[k]);
 const filtered = () => Object.keys(LOOK).some((k) => k !== "view" && lookOf(k) !== LOOK[k]);
 
@@ -611,21 +613,41 @@ function readURL() {
     if (v === lookOf(k)) continue;
     changed = true;
     if (k === "q") { $("#q").value = v; setQuery(v, true); } else state[k] = v;
+    if (k === "only") findOnly();
   }
   return changed;
 }
 
 // Look at something else: a source, a kind, a category…
+function clearLook() {
+  $("#q").value = "";
+  setQuery("", true);
+  look({ src: "all", type: "all", cat: "all", tag: "all", only: "" });
+}
+// Looking at something else ends it
 function look(change) {
-  Object.assign(state, change);
+  Object.assign(state, { only: "" }, change);
   apply();
   writeURL(true);
   window.scrollTo(0, 0);
 }
-function clearLook() {
+// Just the saves the chat counted
+function showOnly(how) {
   $("#q").value = "";
   setQuery("", true);
-  look({ src: "all", type: "all", cat: "all", tag: "all" });
+  look({ ...LOOK, q: "", only: how });
+  findOnly();
+}
+async function findOnly() {
+  const how = state.only;
+  state.onlyIds = null;
+  if (!how) return;
+  try {
+    const { ids } = await getJSON(`/api/find?${how}`);
+    if (state.only !== how) return;
+    state.onlyIds = new Set(ids);
+  } catch (e) { return trouble("Couldn't find them", e); }
+  if (state.items.length) apply();
 }
 
 function openViewMenu(b) {
@@ -799,7 +821,11 @@ function listUp() {
     : `${noun} in ${state.view.slice(6)}`;
   const count = $("#count");
   const link = (label, data) => { const b = document.createElement("button"); b.type = "button"; b.className = "linkish"; Object.assign(b.dataset, data); b.textContent = label; return b; };
-  if (state.q && total) {
+  $("#ask").hidden = !(chat.ready() && isQuestion(state.qRaw || ""));
+  $("#ask b").textContent = state.qRaw || "";
+  if (state.only) {
+    count.textContent = state.onlyIds ? `${n.toLocaleString()} ${n === 1 ? "save" : "saves"} ${describe(state.only)}` : "Finding them…";
+  } else if (state.q && total) {
     count.textContent = state.searching && !n ? `Searching for “${state.qRaw || state.q}”…` : `${n.toLocaleString()} ${n === 1 ? "result" : "results"} for “${state.qRaw || state.q}”${state.searching ? ", still looking…" : ""}`;
     const elsewhere = new Map();
     for (const it of state.items) {
@@ -813,7 +839,8 @@ function listUp() {
   }
   const tools = document.createElement("span");
   tools.className = "count-tools";
-  if (filtered()) tools.append(link("Clear filters", { clear: "" }));
+  if (filtered()) tools.append(link(state.only ? "Show everything" : "Clear filters", { clear: "" }));
+  if (state.q && chat.ready() && $("#ask").hidden) tools.append(link("Ask about it", { askQ: "" }));
   if (n && !state.picked) tools.append(link("Pick several", { pick: "" }));
   count.append(tools);
   renderEmpty(total, n);
@@ -844,7 +871,7 @@ function renderEmpty(total, n) {
   const el = $("#empty");
   el.hidden = n > 0;
   if (n > 0) return;
-  if (state.searching) { el.hidden = true; return; }
+  if (state.searching || (state.only && !state.onlyIds)) { el.hidden = true; return; }
   el.innerHTML = total ?
     `<h2>Nothing matches</h2><p>${state.q ? "Try fewer words, or say it another way" : "Nothing here fits all the filters you've set"}</p><button class="btn" type="button" data-clear>Clear filters</button>` :
     `<h2>Your library is empty</h2>
@@ -1142,7 +1169,7 @@ function openMore(b, it) {
   const items = [], shown = displayOf(it), wb = it.platform === "wb";
   if (it.url || it.doc?.file) items.push({ label: originalLabel(it), value: "open" });
   if (allMedia(it).length) items.push({ label: shown === "content" ? "Show as media" : "Show as text", value: shown === "content" ? "as:media" : "as:content" });
-  if (chat.ready()) items.push({ label: "Talk about it with Claude", value: "chat" });
+  if (chat.ready()) items.push({ label: "Talk about it", value: "chat" });
   if (wb) items.push({ label: isSite(it) ? "Keep as an article" : "Keep as a link", value: isSite(it) ? "as:content" : "as:media" });
   if (state.overrides[it.id]) items.push({ label: "Let the AI choose how it's shown", value: "as:" });
   items.push({ label: `Keep in: ${viewName(placeOf(it))}…`, value: "place" });
@@ -1854,7 +1881,7 @@ function agentsHTML() {
   const others = a.agents.filter((c) => !isDrive(c)); // Drive has its own section, further down
   const failed = Object.values(state.status?.docs_failed || {});
   const seen = (s) => (s.updated_at ? `, last checked ${ago(s.updated_at)}` : "");
-  return `${chatSetup({ chat: state.chat, esc, checking: state.chatChecking })}
+  return `${chatSetup({ chat: state.chat, esc, checking: state.chatChecking, tried: state.chatTried })}
     <section><h3>Connect an agent</h3>
       <p>Claude and other AI apps can search and read your library, and add to it if you allow it. Add this address as a custom connector (an MCP server) in the app: it sends you back here to sign in and choose what it may do</p>
       ${copy(a.address, "the address")}
@@ -1950,7 +1977,7 @@ function renderPanel() {
   if (state.panel === "keys") {
     $("#panel-title").textContent = "Keyboard shortcuts";
     const keys = (rows) => `<dl class="keys">${rows.map(([k, what]) => `<div><dt>${k.split(" ").map((x) => `<kbd>${x}</kbd>`).join(" ")}</dt><dd>${what}</dd></div>`).join("")}</dl>`;
-    body.innerHTML = `<section><h3>In the library</h3>${keys([["/", "Search"], ...(chat.ready() ? [["C", "Chat with Claude"]] : []), ["S", "Pick several"], ["?", "These shortcuts"]])}</section>
+    body.innerHTML = `<section><h3>In the library</h3>${keys([["/", "Search"], ...(chat.ready() ? [["C", "Chat"]] : []), ["S", "Pick several"], ["?", "These shortcuts"]])}</section>
       <section><h3>With something open</h3>${keys([["← →", "Previous and next"], ["L", "Add to a list"], ["T", "Add a tag"], ["A", "Tell the AI what to do with it"], ["B", "Move to the bin, and on to the next"], ["O", "Open the original"], ["Esc", "Close"]])}</section>`;
   } else if (state.panel === "agents") {
     $("#panel-title").textContent = "Agents and sources";
@@ -2147,16 +2174,16 @@ addEventListener("paste", (e) => {
 });
 
 // ---------- the chat ----------
-const chat = makeChat({ $, esc, md, state, media, titleOf, icon, openMenu, sure, trouble, getJSON, resized: () => relayout(),
+const chat = makeChat({ $, esc, md, state, media, titleOf, icon, openMenu, sure, trouble, getJSON, resized: () => relayout(), show: showOnly, setUp: () => openPanel("agents"),
   changed: async () => { try { absorbMeta(await getJSON("/api/meta")); afterChange(); } catch { /* it shows at the next load */ } } });
 
 async function checkChat() {
-  state.chatChecking = true;
+  state.chatChecking = state.chatTried = true;
   renderPanel();
   try {
-    state.chat = await postJSON("/api/chat", { check: true });
+    state.chat = { ...state.chat, claude: await postJSON("/api/chat", { check: true }) };
     chat.sync();
-    if (state.chat.ready) toast("Claude is ready. Press Chat at the top");
+    if (state.chat.claude.ready) toast("Claude is ready. Choose it under the message box in the chat");
   } catch (e) { trouble("Couldn't check it", e); }
   state.chatChecking = false;
   renderPanel();
@@ -2219,6 +2246,7 @@ document.addEventListener("click", (e) => {
   if (e.target.closest("[data-close-panel]")) $("#panel").close();
   if (e.target.closest("[data-doc-rest]") && it) return showDocText(it, true);
   if (e.target.closest(".chat-open")) return chat.open();
+  if (e.target.closest("#ask, [data-ask-q]")) return askSearch();
   if (e.target.closest("[data-chat-check]")) return checkChat();
   const drive = e.target.closest("[data-drive]");
   if (drive) return copyDrive(drive);
@@ -2321,6 +2349,7 @@ function setQuery(value, now = false) {
   const words = () => {
     state.qRaw = value;
     state.q = value.toLowerCase();
+    if (value) state.only = "";
     state.searchTrouble = false;
     if (state.found?.q !== value) state.found = null;
     writeURL();
@@ -2345,8 +2374,20 @@ function setQuery(value, now = false) {
     if (state.items.length) apply();
   }, now ? 0 : 380);
 }
-$("#q").addEventListener("input", (e) => setQuery(e.target.value.trim()));
+// What's in the search box goes to the chat, and the library is whole again behind it
+function askSearch() {
+  const text = $("#q").value.trim();
+  $("#q").value = "";
+  $("#q").blur();
+  setQuery("", true);
+  if (text) chat.ask(text);
+}
+$("#q").addEventListener("input", (e) => {
+  e.target.enterKeyHint = chat.ready() && isQuestion(e.target.value) ? "go" : "search"; // on the phone's keyboard
+  setQuery(e.target.value.trim());
+});
 $("#q").addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !e.isComposing && chat.ready() && isQuestion(e.target.value)) { e.preventDefault(); return askSearch(); }
   if (e.key === "Enter") { setQuery(e.target.value.trim(), true); if (matchMedia("(pointer: coarse)").matches) e.target.blur(); } // puts the phone's keyboard away
 });
 $("#reader").addEventListener("input", (e) => {
@@ -2411,7 +2452,7 @@ new IntersectionObserver((entries) => {
   if (entries.some((en) => en.isIntersecting) && state.more) renderMore();
 }, { rootMargin: "1200px" }).observe($("#more"));
 
-if (window.innerWidth < 720) $("#q").placeholder = "Search";
+if (innerWidth < 720) $("#q").placeholder = innerWidth < 360 ? "Search" : "Ask or find";
 lastCols = columnCount();
 paintThemeColor();
 load().then(here);
