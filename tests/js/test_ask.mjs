@@ -49,6 +49,14 @@ script = [says("Yes")];
 await say("The first one?");
 assert.match(seen.at(-1).messages.find((m) => m.content.startsWith("See ")).content, /\[Pricing guide\]\(1\)/);
 
+// Several at once, all under the same index, as Gemma gives them; and arguments it got wrong don't end the answer
+const one = (id, words) => ({ choices: [{ delta: { tool_calls: [{ index: 0, id, function: { name: "count", arguments: JSON.stringify({ words }) } }] } }] });
+script = [sse([one("a", "price"), one("b", "biriyani"), { choices: [{ delta: { tool_calls: [{ index: 0, id: "c", function: { name: "count", arguments: '{"words": ' } }] } }] }]), says("2 and 1")];
+a = await say("How many mention price, and how many biriyani?");
+assert.equal(a.text, "2 and 1");
+assert.deepEqual(seen.at(-1).messages.slice(-3).map((m) => m.content.slice(0, 11)), ['{"saves":2,', '{"saves":1,', "Those argum"]);
+assert.ok(seen.at(-1).messages.at(-4).tool_calls.every((c) => JSON.parse(c.function.arguments)));
+
 // Changing things only when the message asks for it, with real ids underneath
 script = [wants("tag", { ids: ["1"], add: ["money"] }), says("Tagged")];
 a = await say("Tag this money", { about: { id: "x:1", title: "Pricing" } });

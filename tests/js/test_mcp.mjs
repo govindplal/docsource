@@ -142,7 +142,7 @@ assert.deepEqual((await call("count", { by: "tag" })).split, { biriyani: 1 });
 assert.deepEqual((await call("count", { by: "place" })).split, { Kochi: 1 });
 const months = await call("count", { by: "month_saved", after: "2025-12-18" });
 assert.deepEqual(months.split, { "2025-12": 1 });
-assert.match(months.dates, /first sync/);
+assert.match(months.dates, /Nothing can be said .* before 2025-12-1/);
 assert.equal((await call("picture", { id: "ig:abc" })).data, Buffer.from("JPEG").toString("base64"));
 
 // Writing
