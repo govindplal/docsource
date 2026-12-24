@@ -44,6 +44,8 @@ a = await say("Which are about price?");
 const told = seen.at(-1).messages.at(-1).content;
 assert.ok(!/x:1|https?:/.test(told), told);
 assert.equal(a.text, `See [Pricing guide](${O}/#p/x%3A1) and bad or 9, [Too high](${O}/#p/x%3A2) too`);
+script = [wants("search", { query: "price" }), says("**Pricing guide** (1) and the other (2), not (7)")];
+assert.equal((await say("Find price")).of("all").v, `[Pricing guide](${O}/#p/x%3A1) and the other ([Too high](${O}/#p/x%3A2)), not (7)`);
 // A full list that isn't says so
 script = [wants("recent", { words: "price" }), says("[A](1)")];
 assert.match((await say("List all about price")).text, /That's 1 of the 2 that fit/);

@@ -197,6 +197,7 @@ export function makeChat(app) {
         rest = lines.pop();
         for (const e of lines.filter(Boolean).map((l) => JSON.parse(l))) {
           if (e.t === "text") { said.text += e.v; doing = "Writing…"; draw(); }
+          else if (e.t === "all") { said.text = e.v; draw(); } // the same words, with its links put right
           else if (e.t === "doing") doing = `${e.v}…`;
           else if (e.t === "found") said.found = e.v;
           else if (e.t === "error") said.trouble = e;
