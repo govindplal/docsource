@@ -1,22 +1,18 @@
 /**
- * Sends your Google Drive documents to docsource, every hour. It runs in your own Google account
- * (script.google.com), only reads your Drive, and only sends to your own site.
+ * Sends what's in your Drive folder named "docsource" to docsource, every hour. It runs in your own
+ * Google account (script.google.com), only reads your Drive, and only sends to your own site.
  *
- * What it sends:
- *   - every Google Doc, Sheet and Slides file you own
- *   - PDFs, Word, PowerPoint, Excel, EPUB, Markdown, text and CSV files, only from a Drive folder named
- *     "docsource" (and folders inside it), so scans of IDs and bills elsewhere stay out.
- *     Set ALL_FILES to true to send those from everywhere
+ * What it sends: Google Docs, Sheets and Slides, PDFs, Word, PowerPoint, Excel, EPUB, Markdown, text and
+ * CSV files in that folder and the folders inside it. Nothing outside it is sent.
  *
  * Set up, once: copy this from docsource (⋯ menu, Agents and sources, Google Drive), which fills in the token
  * below. Paste it at script.google.com, run the function `start` and allow it. It then runs every hour.
  *
- * To stop: run `stop`. A file you delete in Drive stays in docsource until you bin it there.
+ * To stop: run `stop`. A file you delete, or take out of the folder, stays in docsource until you bin it there.
  */
 const SITE = "https://docsource.pages.dev";
 const TOKEN = ""; // or a script property named TOKEN
 const FOLDER = "docsource";
-const ALL_FILES = false;
 const MAX_BYTES = 25 * 1024 * 1024;
 
 const NATIVE = {
@@ -51,7 +47,10 @@ function sync() {
   const seen = new Set();
   let sent = 0, failed = 0, finished = true;
 
-  for (const file of candidates()) {
+  const folders = [...each(DriveApp.searchFolders(`title = '${FOLDER}' and 'me' in owners and trashed = false`))]; // yours, not one shared with you
+  if (!folders.length) throw new Error(`Make a folder named "${FOLDER}" in your Drive, put files in it, and run start again`);
+
+  for (const file of everything(folders)) {
     const id = file.getId();
     if (seen.has(id)) continue;
     seen.add(id);
@@ -62,19 +61,11 @@ function sync() {
   console.log(`Sent ${sent}, couldn't send ${failed}${finished ? "" : ". There's more: it goes on next hour"}`);
 }
 
-function* candidates() {
-  const types = (list) => list.map((m) => `mimeType = '${m}'`).join(" or ");
-  yield* each(DriveApp.searchFiles(`'me' in owners and trashed = false and (${types(Object.keys(NATIVE))})`));
-  if (ALL_FILES) {
-    yield* each(DriveApp.searchFiles(`'me' in owners and trashed = false and (${types(Object.keys(FILES))})`));
-    return;
-  }
-  for (const folder of each(DriveApp.getFoldersByName(FOLDER))) yield* inside(folder);
-}
+function* everything(folders) { for (const folder of folders) yield* inside(folder); }
 
 function* inside(folder) {
-  for (const f of each(folder.getFiles())) if (NATIVE[f.getMimeType()] || FILES[f.getMimeType()]) yield f;
-  for (const sub of each(folder.getFolders())) yield* inside(sub);
+  for (const f of each(folder.getFiles())) if (!f.isTrashed() && (NATIVE[f.getMimeType()] || FILES[f.getMimeType()])) yield f;
+  for (const sub of each(folder.getFolders())) if (!sub.isTrashed()) yield* inside(sub);
 }
 
 function* each(iterator) { while (iterator.hasNext()) yield iterator.next(); }

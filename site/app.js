@@ -1833,12 +1833,13 @@ function agentsHTML() {
     <section><h3>Google Drive</h3>
       ${gd ? `<p>${gd.docs.toLocaleString()} ${gd.docs === 1 ? "file" : "files"} read${seen(gd)}</p>` : "<p>Not connected</p>"}
       <details${gd ? "" : " open"}><summary>${gd ? "How it's set up" : "Set it up"}</summary>
-        <p>A small script in your own Google account sends every Google Doc, Sheet and Slides file you own, and PDFs, Word files and the like from a Drive folder named “docsource”. It can only read your Drive</p>
-        <ol class="steps"><li><button class="btn small" type="button" data-drive="script">Copy the script</button> It comes with its own token, which can only send documents in</li>
+        <p>A small script in your own Google account sends what you put in a Drive folder named “docsource”, and nothing from outside it: Google Docs, Sheets and Slides, PDFs, Word files and the like. It can't change anything in your Drive</p>
+        <ol class="steps"><li>In <a href="https://drive.google.com/drive/my-drive" target="_blank" rel="noopener">your Drive</a>, make a folder named <code>docsource</code> and move in what you want here. Folders inside it count too</li>
+        <li><button class="btn small" type="button" data-drive="script">Copy the script</button> It comes with its own token, which can only send documents in</li>
         <li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener">a new project at script.google.com</a>, delete what's in Code.gs, paste, and save</li>
         <li>So Google lets it read and nothing more: in Project Settings (the gear) tick “Show appsscript.json”, <button class="btn small" type="button" data-drive="settings">Copy the settings</button> and paste them over that file</li>
         <li>Back in Code.gs, choose <code>start</code> at the top and press Run. Google asks you to allow it, and warns that it isn't verified, because it's your own script: choose Advanced, then Go to the project</li>
-        <li>That's it. It sends everything once, then what's new or edited every hour. Put PDFs and other files in a Drive folder named “docsource”</li></ol></details>
+        <li>That's it. It sends the folder once, then what's new or edited in it every hour. Something you take out of the folder stays here until you bin it</li></ol></details>
     </section>
     ${failed.length ? `<section><h3>Couldn't be read</h3><ul class="failed">${failed.slice(-20).reverse().map((f) => `<li>${esc(f.title || "A file")}: ${esc(f.why)}</li>`).join("")}</ul></section>` : ""}`;
 }

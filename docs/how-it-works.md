@@ -41,7 +41,7 @@ For a large backlog there are two faster ways:
 ## Documents
 
 - **Notion** (`pipeline/notion.py`): each sync lists every page the token can see, and reads new and edited ones. Nothing is written to Notion
-- **Google Drive** ([`site/drive-sync.gs`](../site/drive-sync.gs)): runs in your own Google account, so no Google key is stored here. The site hands it out with its token filled in. [`drive-sync.appsscript.json`](../site/drive-sync.appsscript.json) keeps it to reading
+- **Google Drive** ([`site/drive-sync.gs`](../site/drive-sync.gs)): runs in your own Google account, so no Google key is stored here. It sends only what's in a Drive folder you own named `docsource`, and the folders inside it. The site hands it out with its token filled in. [`drive-sync.appsscript.json`](../site/drive-sync.appsscript.json) keeps it to reading
 - `pipeline/extract.py` reads PDF, Word, PowerPoint, Excel, EPUB, HTML, CSV, Markdown and text. Scanned PDFs have no text in them, and pictures inside documents aren't read
 
 ## AI agents (MCP)
