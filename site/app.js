@@ -1,6 +1,7 @@
 // docsource front end: loads the library from /api, lays it out, opens posts.
 
 import { chatSetup, describe, isQuestion, makeChat } from "./chat.js";
+import { makeMemory } from "./memory.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const state = {
@@ -236,6 +237,7 @@ function absorbMeta(meta) {
   absorb({ tags: meta.tags || {}, bin: { ids: meta.bin || {} }, lists: { lists: meta.lists || {} },
     connections: { pairs: meta.connections || {} }, rules: { rules: meta.rules || [] }, activity: { events: meta.activity || [] }, settings: meta.settings || {} });
   state.ruleState = meta.rule_state || {};
+  state.memory = meta.memory; // lines about you that wait for you
   state.chat = meta.chat; // { free, claude: { ready, problem } }, claude null when it isn't on Modal
   chat.sync();
 }
@@ -1865,6 +1867,7 @@ function openPanel(kind) {
   if (!dlg.open) dlg.showModal();
   if (kind === "activity") { markSeen(); renderNotice(); }
   if (kind === "agents") loadAgents();
+  if (kind === "memory") memory.load();
 }
 
 // ---------- agents and sources ----------
@@ -1982,6 +1985,9 @@ function renderPanel() {
     const keys = (rows) => `<dl class="keys">${rows.map(([k, what]) => `<div><dt>${k.split(" ").map((x) => `<kbd>${x}</kbd>`).join(" ")}</dt><dd>${what}</dd></div>`).join("")}</dl>`;
     body.innerHTML = `<section><h3>In the library</h3>${keys([["/", "Search"], ...(chat.ready() ? [["C", "Chat"]] : []), ["S", "Pick several"], ["?", "These shortcuts"]])}</section>
       <section><h3>With something open</h3>${keys([["← →", "Previous and next"], ["L", "Add to a list"], ["T", "Add a tag"], ["A", "Tell the AI what to do with it"], ["B", "Move to the bin, and on to the next"], ["O", "Open the original"], ["Esc", "Close"]])}</section>`;
+  } else if (state.panel === "memory") {
+    $("#panel-title").textContent = "Memory";
+    body.innerHTML = memory.html();
   } else if (state.panel === "agents") {
     $("#panel-title").textContent = "Agents and sources";
     body.innerHTML = agentsHTML();
@@ -2049,6 +2055,7 @@ function paintThemeColor(t = themeChoice()) {
 function openMoreMenu(b) {
   const t = themeChoice();
   openMenu(b, [
+    { label: state.memory ? "Memory, waiting for you" : "Memory", value: "memory", n: state.memory || null },
     { label: "What was done", value: "activity", n: state.activity.length || null },
     { label: "Rules the AI learned", value: "rules", n: state.rules.length || null },
     { label: "Agents and sources", value: "agents" },
@@ -2179,6 +2186,8 @@ addEventListener("paste", (e) => {
 // ---------- the chat ----------
 const chat = makeChat({ $, esc, md, state, media, titleOf, icon, openMenu, sure, trouble, getJSON, resized: () => relayout(), show: showOnly, setUp: () => openPanel("agents"),
   changed: async () => { try { absorbMeta(await getJSON("/api/meta")); afterChange(); } catch { /* it shows at the next load */ } } });
+
+const memory = makeMemory({ $, esc, state, getJSON, postJSON, toast, trouble, sure, day, changed: (n) => { state.memory = n; } });
 
 async function checkChat() {
   state.chatChecking = state.chatTried = true;

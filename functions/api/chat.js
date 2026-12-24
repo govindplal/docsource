@@ -10,6 +10,7 @@
 
 import { readJSON, writeJSON } from "../../lib/actions.js";
 import { ask, linesOf } from "../../lib/ask.js";
+import { hear, summary } from "../../lib/memory.js";
 import { ID } from "../../lib/ids.js";
 import { callModal } from "../../lib/modal.js";
 
@@ -51,7 +52,7 @@ async function* answer(env, { left, claudeToo, ...what }) {
     const slow = new AbortController(), timer = setTimeout(() => slow.abort(), WAIT);
     try {
       const { id, message, about } = what;
-      const r = await callModal(env, CONFIG, "/chat", { id, message, about }, AbortSignal.any([left, slow.signal]));
+      const r = await callModal(env, CONFIG, "/chat", { id, message, about, known: await summary(env) }, AbortSignal.any([left, slow.signal]));
       clearTimeout(timer);
       if (!r) throw new Error("no address");
       for await (const line of linesOf(r.body)) {
@@ -106,6 +107,7 @@ export async function onRequestPost({ request, env, waitUntil }) {
     if (message.length > 8000) return json({ error: "That's too long: keep it under 8,000 characters" }, 400);
     if (!CHAT.test(body.id)) return json({ error: "Unknown chat" }, 400);
     const about = ID.test(body.about?.id) ? { id: body.about.id, title: String(body.about.title || "").replace(/\s+/g, " ").slice(0, 200) } : null;
+    if (env.DB) waitUntil?.(hear(env, message).catch(() => {}));
     const what = { origin: new URL(request.url).origin, id: body.id, message, about, zone: String(body.zone || "").slice(0, 60),
       claudeToo: body.with !== "docsource", later: (p) => waitUntil?.(p) };
     return new Response(stream(env, what, request.signal), { headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store, no-transform" } });

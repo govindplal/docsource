@@ -1,11 +1,12 @@
 // Your choices (show as, keep or hide, groups, tags, the bin, lists, rules), what was done lately, and
 // the sync status line.
 
+import { waiting } from "../../lib/memory.js";
 import { readJSON } from "../../lib/actions.js";
 
 export async function onRequestGet({ env }) {
   const [overrides, keep, groups, deleted, notSaved, state, queue, inbox, aiJob, search, searchJob,
-    tags, bin, lists, rules, activity, rulesState, settings, docsInbox, docsFailed, connections, chat] = await Promise.all([
+    tags, bin, lists, rules, activity, rulesState, settings, docsInbox, docsFailed, connections, chat, memory] = await Promise.all([
     readJSON(env.MEDIA, "data/overrides.json", {}),
     readJSON(env.MEDIA, "data/keep.json", {}),
     readJSON(env.MEDIA, "data/groups.json", {}),
@@ -28,6 +29,7 @@ export async function onRequestGet({ env }) {
     readJSON(env.MEDIA, "data/docs_failed.json", {}),
     readJSON(env.MEDIA, "data/connections.json", { pairs: {} }),
     readJSON(env.MEDIA, "config/chat.json", null),
+    waiting(env),
   ]);
   // How far each rule has got, without the long lists of posts it has asked about
   const ruleState = Object.fromEntries(Object.entries(rulesState).map(([id, { seen, retry, ...st }]) => [id, st]));
@@ -49,6 +51,7 @@ export async function onRequestGet({ env }) {
       // Who can answer in the chat (functions/api/chat.js): docsource's own AI, and Claude (null: not on Modal yet;
       // until: when its limit ends)
       chat: { free: !!(env.AI && env.DB), claude: chat && { ready: !!chat.ready, problem: chat.problem || "", until: chat.until || 0 } },
+      memory, // how many lines about you wait for you to look at them (lib/memory.js)
       settings, // away_minutes: how long you're away before rules do older posts
       status: {
         last_run: state.last_run || null, running: state.running || null, queue: queue.length, inbox: waitingFiles,

@@ -1,7 +1,7 @@
 """The chat in docsource, on Modal: Claude Code, signed in with your own token, for your own library.
 
 - web: what the site calls (functions/api/chat.js). POST /chat streams one answer, a JSON object a line;
-  POST /check tries the token. The site proves itself with a one-time key in R2 (auth/modal-call/), as it does
+  POST /think answers one question for the memory; POST /check tries the token. The site proves itself with a one-time key in R2 (auth/modal-call/), as it does
   for planning (cloud/brain.py). What Claude Code may do is in pipeline/chat.py.
 - check: tries the token on a fresh machine, and tells the site whether the chat is ready (config/chat.json).
 
@@ -97,10 +97,20 @@ def web():
             raise HTTPException(400, "send id and message")
 
         async def lines():
-            async for event in chat.turn(store, SITE_URL, body["id"], message, body.get("about"), token(), MODEL):
+            async for event in chat.turn(store, SITE_URL, body["id"], message, body.get("about"), token(), MODEL, str(body.get("known") or "")):
                 yield json.dumps(event, ensure_ascii=False) + "\n"
 
         return StreamingResponse(lines(), media_type="application/x-ndjson")
+
+    @api.post("/think")
+    async def think(request: Request):
+        """What the memory works out (lib/memory.js): one question, one answer."""
+        body = await request.json()
+        proven(body.get("key"))
+        said = await chat.ask_once(token(), str(body["system"]), str(body["prompt"]), MODEL, 100)
+        if said.get("is_error"):
+            raise HTTPException(503, "Claude couldn't answer")
+        return {"text": said.get("result") or ""}
 
     @api.post("/check")
     async def try_it(request: Request):

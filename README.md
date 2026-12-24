@@ -45,8 +45,12 @@ It takes a minute or two. The AI also picks a category and tags, and hides posts
 - It links what it mentions, and can tag, list, connect or note things when you ask. **Chat** opens it too, and so does **More → Talk about it** on an open save
 - docsource's own AI answers, for free. If you connect your Claude plan, Claude answers instead, and the free AI takes over whenever Claude can't, such as when your plan's limit is reached. [How to connect it](#chat-with-claude)
 
+**It remembers you**
+- Tell docsource's chat, or an AI app you connected, how you like things, what you're working on or what changed, and every one of them knows it next time. **⋯ → Memory** shows all of it
+- It keeps a short summary of you: what's always true, what's going on now, and what it worked out from separate things you said, each with its reasons. New lines wait there until you keep them. You can change or forget anything
+
 **With Claude or another AI app**
-- Let it search your library and save things for you. In the app, add your site's address with `/mcp` at the end, such as `https://docsource.pages.dev/mcp`, as a custom connector. Then sign in and choose whether it may make changes. It can never delete anything for good
+- Let it search your library, save things for you and share one memory of you with your other AI apps. In the app, add your site's address with `/mcp` at the end, such as `https://docsource.pages.dev/mcp`, as a custom connector. Then sign in and choose whether it may make changes. It can never delete anything for good
 
 ## Setting it up
 

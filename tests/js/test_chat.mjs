@@ -39,7 +39,7 @@ await config();
 assert.equal(kinds(await say({ message: " Hi ", about: { id: "x:1", title: "A  thing" } })), "start Hi done");
 const [url, sent] = calls.at(-1);
 assert.equal(url, "https://chat.modal.example/chat");
-assert.deepEqual({ ...sent, key: 0 }, { key: 0, id: ID, message: "Hi", about: { id: "x:1", title: "A thing" } });
+assert.deepEqual({ ...sent, key: 0 }, { key: 0, id: ID, message: "Hi", about: { id: "x:1", title: "A thing" }, known: "" });
 assert.ok(await env.MEDIA.head(`auth/modal-call/${sent.key}.json`));
 assert.equal(kinds(await say({ message: "Hi", with: "docsource" })), "start Free done"); // unless you leave it out
 for (const bad of [{ id: ID, message: "  " }, { id: "../x", message: "Hi" }, { id: ID, message: "x".repeat(8001) }]) assert.equal((await post(bad)).status, 400);
