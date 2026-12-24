@@ -187,7 +187,7 @@ class Site:
 
         for attempt in range(3):
             r = requests.post(f"{SITE_URL}/api/search-sync", json={"op": op, **body},
-                              headers={"x-docsource-key": self.key}, timeout=120)
+                              headers={"x-docsource-key": self.key}, timeout=300)  # thinking takes a while
             if r.status_code < 500 or attempt == 2:
                 break
             time.sleep(5 * (attempt + 1))

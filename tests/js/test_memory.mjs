@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { FakeBucket } from "./fakebucket.mjs";
 import { FakeD1 } from "./faked1.mjs";
 import { onRequestGet, onRequestPost } from "../../functions/api/memory.js";
-import { aboutYou, hear, recall, remember, summary, think, waiting } from "../../lib/memory.js";
+import { aboutYou, hear, recall, remember, summary, think as round, waiting } from "../../lib/memory.js";
 import { callTool } from "../../lib/tools.js";
 
 let answers = [], asked = [];
@@ -16,6 +16,7 @@ const env = { MEDIA: new FakeBucket({}), DB: new FakeD1(), AI: { async run(model
 } } };
 const post = async (body) => (await onRequestPost({ env, request: new Request("https://d/api/memory", { method: "POST", body: JSON.stringify(body) }) })).json();
 const get = async (q = "") => (await onRequestGet({ env, request: new Request(`https://d/api/memory?q=${encodeURIComponent(q)}`) })).json();
+const think = async (e, o) => { let r, thought = 0; do { r = await round(e, o); thought += r.thought; } while (r.more); return { ...r, thought }; };
 const ago = (days) => new Date(Date.now() - days * 86400e3).toISOString().slice(0, 10);
 const thing = (n, more = {}) => ({ n, keep: true, lasts: "always", until: "", replaces: [], same_as: 0, ...more });
 const numberOf = (text) => Number(asked.at(-1).split("\n").find((l) => l.includes(text)).split(".")[0]);
@@ -41,8 +42,8 @@ assert.match(await summary(env), new RegExp(`^Always true:\\n- Works at Acme and
 
 // Something changed: the old one stays as history, and a line that rested on it goes. A later one is never replaced by an earlier
 await remember(env, [{ text: "Uses pnpm instead of npm", at: ago(5) }, { text: "Uses yarn", at: "2025-01-01" }], "Claude");
-answers = [new Error("overloaded")];
-await assert.rejects(think(env)); // nothing's lost when the AI fails
+answers = [new Error("overloaded"), new Error("overloaded")];
+await assert.rejects(think(env)); // nothing's lost when the AI fails, twice
 assert.equal((await get()).unseen, 2);
 answers = [];
 const second = think(env); // the numbers are only known once it asks
@@ -70,7 +71,7 @@ assert.deepEqual((await recall(env, { query: "Kochi" })).map((m) => m.text), ["M
 
 // It ends on its day, and saying it again doesn't keep it twice
 await remember(env, [{ text: "In Goa this week", until: ago(1) }, "Lives in Kochi now"], "Claude");
-answers = [new Error("x")];
+answers = [];
 await think(env).catch(() => {});
 const [goa, lives, moved] = ["In Goa", "Lives in Kochi", "Moved to Kochi"].map(numberOf);
 answers = [{ things: [thing(goa, { lasts: "now" }), thing(lives, { same_as: moved })], heard: [] }, { always: [], worked_out: [] }];
@@ -78,6 +79,15 @@ await think(env);
 assert.doesNotMatch(await summary(env), /Goa/);
 assert.equal((await recall(env, { query: "Goa" }))[0].over_since, ago(1));
 assert.equal((await recall(env, { query: "Kochi" })).length, 1);
+
+// The summary is looked at again when that failed, though nothing's new
+await remember(env, ["Plays the violin"], "Claude");
+answers = [{ things: [thing(1)], heard: [] }];
+await think(env).catch(() => {});
+assert.equal((await get()).unseen, 0);
+answers = [{ always: [{ text: "Plays the violin", because: [1] }], worked_out: [] }];
+await think(env, { quiet: true });
+assert.ok((await aboutYou(env)).waiting.some((l) => l.text === "Plays the violin"));
 
 // Quiet first: not while you're still talking
 await remember(env, ["Likes short answers"], "Claude");
