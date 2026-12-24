@@ -86,7 +86,7 @@ answers = [{ things: [thing(1)], heard: [] }];
 await think(env).catch(() => {});
 assert.equal((await get()).unseen, 0);
 answers = [{ always: [{ text: "Plays the violin", because: [1] }], worked_out: [] }];
-await think(env, { quiet: true });
+await think(env);
 assert.ok((await aboutYou(env)).waiting.some((l) => l.text === "Plays the violin"));
 
 // Quiet first: not while you're still talking
@@ -103,6 +103,25 @@ answers = [{ things: [thing(1), thing(2)], heard: [] }, { always: [], worked_out
 await think(env);
 assert.ok(env.VECTORS.put.includes(late));
 env.AI.run = run;
+
+// An answer with odd values in it is used as far as it goes, and a failure isn't tried again by the clock at once
+await remember(env, ["Speaks Malayalam"], "Claude");
+answers = [{ things: [null, { n: 1, replaces: 0 }], heard: 0 }, { always: null, worked_out: [{ text: "x", because: 1 }] }];
+await think(env);
+assert.equal((await get()).unseen, 0);
+await post({ forget: (await get("Malayalam")).memories[0].id }); // the summary is due again
+answers = [new Error("overloaded"), new Error("overloaded")];
+await assert.rejects(round(env));
+assert.match((await round(env, { quiet: true })).reason, /failed/);
+answers = [{ always: [], worked_out: [] }];
+assert.equal((await round(env)).more, false);
+
+// This project's come a little higher, not above what was asked for. Forgetting takes what it replaced along
+await remember(env, Array.from({ length: 9 }, (_, i) => ({ text: `Resume note ${i} about colours and margins`, project: "site" })), "Claude");
+await remember(env, ["Resume file name is always Lal_Resume"], "Claude");
+assert.ok((await recall(env, { query: "resume file name", project: "site", limit: 6 })).some((m) => /Lal_Resume/.test(m.text)));
+await post({ forget: (await recall(env, { query: "pnpm" }))[0].id });
+assert.equal((await env.DB.prepare("SELECT COUNT(*) AS n FROM memories WHERE text LIKE '%npm%'").first()).n, 0);
 
 // The page: found, edited, forgotten and put back
 let id = (await get("short answers")).memories[0].id;

@@ -16,7 +16,7 @@ export class FakeD1 {
         const named = Object.fromEntries(args.map((v, i) => [String(i + 1), v]));
         const st = db.prepare(sql);
         const params = /\?\d/.test(sql) ? [Object.fromEntries(Object.entries(named).map(([k, v]) => [`?${k}`, v]))] : args;
-        return /^\s*(select|insert[\s\S]*returning)/i.test(sql) ? { results: st.all(...params).map((r) => ({ ...r })), success: true } : (st.run(...params), { results: [], success: true });
+        return /^\s*(select|with|insert[\s\S]*returning)/i.test(sql) ? { results: st.all(...params).map((r) => ({ ...r })), success: true } : (st.run(...params), { results: [], success: true });
       },
       async all() { return this.run_(); },
       async run() { return this.run_(); },

@@ -30,7 +30,8 @@ export async function onRequestPost({ request, env }) {
       case "about": return json({ success: true, ...(await about(env, body.posts)) });
       case "near": return json({ success: true, ...(await near(env, body.rows)) });
       case "sync": return json({ success: true, ...(await syncSoon(env)) }); // the clock on Modal (cloud/brain.py)
-      case "think": return json({ success: true, ...(env.AI ? await think(env, { quiet: true }) : {}) }); // the clock too
+      // The clock too. A failure is an answer, or it would be asked again at once
+      case "think": return json({ success: true, ...(env.AI ? await think(env, { quiet: true }).catch((e) => ({ reason: String(e?.message || e).slice(0, 200) })) : {}) });
       case "forget": return json({ success: true, ...(await forget(env, body.ids, body.vectors)) });
       case "vectors": return await vectors(env, body.upsert, body.delete);
       // A rule the AI learned, done to a new post the sync found matching it

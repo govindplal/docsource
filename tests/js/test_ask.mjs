@@ -85,6 +85,7 @@ await say("Which are about price?");
 script = [says("Done"), says("Hello")];
 await say("yes please");
 assert.ok(seen.at(-1).tools.some((t) => t.function.name === "tag"));
+assert.ok(!seen.at(-1).tools.some((t) => ["remember", "forget"].includes(t.function.name)), "tagging doesn't open the memory");
 await say("Yes");
 assert.ok(!seen.at(-1).tools.some((t) => t.function.name === "tag"));
 
