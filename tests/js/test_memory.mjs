@@ -8,7 +8,7 @@ import { callTool } from "../../lib/tools.js";
 
 let answers = [], asked = [];
 const env = { MEDIA: new FakeBucket({}), DB: new FakeD1(), AI: { async run(model, input) {
-  if (!input.response_format) return {};
+  if (!input.chat_template_kwargs) return {};
   asked.push(input.messages[1].content);
   const a = answers.shift();
   if (a instanceof Error) throw a;
