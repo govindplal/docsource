@@ -54,7 +54,7 @@ const TOOLS = [
   tool("recent", "Latest saves", "What was saved most recently, newest first.",
     { limit: { type: "integer", minimum: 1, maximum: 50, default: 20 }, before: str("Only saved before this date, YYYY-MM-DD: for going further back"), ...filters }, [], read,
     ({ env, origin }, a) => recent(env, origin, a)),
-  tool("connections", "What it goes with", "Other things in the library one thing is connected to: the person's own connections first, then what's close in meaning.",
+  tool("connections", "What it goes with", "Other things in the library one thing is connected to: the ones the person or an agent made first, then the ones made automatically because they're close in meaning.",
     { id: str("An id from search or recent"), limit: { type: "integer", minimum: 1, maximum: 20, default: 8 } }, ["id"], read,
     ({ env, origin }, a) => connected(env, origin, a.id, a.limit || 8)),
   tool("lists", "Lists", "The person's lists (places to visit, books to read…), or everything on one of them.",
@@ -92,7 +92,7 @@ const TOOLS = [
     { ids: { ...ids, maxItems: 20 }, list: str("The list's name"), title: str("A title for the entry, when there's one id"), place: str("A place, when it's about one"), note: str("A line about it"),
       keep_photos: { type: "boolean", default: true, description: "Keep copies of its photos with the entry" } }, ["ids", "list"], write(),
     (ctx, a) => act(ctx, a.ids, [{ type: "list", list: a.list, ...(a.ids.length === 1 ? { title: a.title, place: a.place } : {}), note: a.note, photos: a.keep_photos === false ? "none" : "pictures" }])),
-  tool("connect", "Connect two things", "Say that two things in the library belong together, or that they don't (keep: false), so docsource shows or stops suggesting it.",
+  tool("connect", "Connect two things", "Say that two things in the library belong together, or that they don't (keep: false), so docsource connects them or takes the connection off. Things close in meaning are connected already.",
     { a: str("An id"), b: str("Another id"), keep: { type: "boolean", default: true } }, ["a", "b"], write(),
     async ({ env, who, later }, a) => {
       const rows = await known(env, [a.a, a.b]);

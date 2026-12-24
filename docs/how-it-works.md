@@ -61,9 +61,15 @@ Planning ("Tell the AI") and rules use Gemma 4 on a Modal GPU (`cloud/brain.py`)
 
 ## Connections
 
-"Goes with", on every open save. `lib/connections.js` asks Vectorize what's closest in meaning (`/api/related`), and the site adds what it already knows: links both mention, tags few others have, the same place. It then picks up to four, leaning towards different topics and people, and says why for each one. No AI is called for this
+"Connected to", on every open save. They make themselves when it's opened: `lib/connections.js` asks Vectorize what's closest in meaning (`/api/related`), and up to five show, leaning towards different topics and people, each with the reason. Two things connect when they're
 
-Connecting or dismissing one is kept in `data/connections.json`, and so is how often you follow it: a connection you use counts for more. Agents see and make the same connections
+- very close in meaning (.78 and up), or
+- fairly close (.74) and share a tag few others have, or a place, or
+- somewhat close (.70) and mention the same link
+
+Sharing words or tags alone never connects two things. The numbers come from reading pairs in a library of 2,400: under .74 most didn't belong together. No AI is called for this
+
+Yours are kept in `data/connections.json`: the ones you add, the ones you take off (they aren't made again), and how often you follow one, which keeps it on both sides. Agents see and make the same connections
 
 ## Search
 

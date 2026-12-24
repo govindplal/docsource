@@ -1124,8 +1124,11 @@ async function toList(its, { id, name, off }) {
 }
 
 // ---------- connections: what a save goes with ----------
-// Meaning comes from the search index. What both mention, name or are tagged with is known here, and so are the
-// connections you made and the ones you follow, which count for more each time
+// Made by themselves, like the AI's tags: × takes one off for good, and you can add your own. Two things connect
+// when they're close in meaning (from the search index). Sharing words or tags is never enough, but when the
+// meaning is only fairly close it settles it. Measured on a library of 2,400: from .78 up pairs belong together,
+// under .74 most don't
+const CLOSE = .78, FAIRLY = .74, SAME_LINK = .7;
 const pairOf = (a, b) => [a, b].sort().join("|");
 const SOCIAL = /^(www\.)?(x|twitter|instagram|t|youtube|youtu|linkedin|facebook)\.(com|co|be)$/;
 function linksOf(it) {
@@ -1155,9 +1158,9 @@ function connectionsOf(it) {
       .sort((a, b) => many.get(a) - many.get(b)).slice(0, 2) : [];
     const link = links.size ? [...linksOf(o)].find((l) => links.has(l)) : null;
     const same = place && o.ai?.place?.toLowerCase() === place ? o.ai.place : null;
-    if (!said?.kept && !near && !link && !shared.length && !same) continue;
-    const score = Math.min(1, Math.max(0, (near - .66) / .2)) + shared.length * .2 + (link ? .5 : 0) + (same ? .25 : 0) + Math.min(.3, (said?.n || 0) * .06);
-    if (!said?.kept && score < .3) continue;
+    // One you followed stays, from both sides
+    if (!said?.kept && !said?.n && near < (link ? SAME_LINK : shared.length || same ? FAIRLY : CLOSE)) continue;
+    const score = near + shared.length * .02 + (link ? .05 : 0) + (same ? .02 : 0) + Math.min(.06, (said?.n || 0) * .02);
     const by = agentName(said?.by);
     // Only close in meaning: say what the other one is about, so you can see for yourself
     const why = said?.kept ? (by ? `Connected by ${by}` : "You connected these")
@@ -1166,11 +1169,11 @@ function connectionsOf(it) {
   }
   // The best of them, leaning towards different topics and people: those are the ones you wouldn't think of
   const kept = out.filter((x) => x.kept).sort((a, b) => b.score - a.score), rest = out.filter((x) => !x.kept), pick = [];
-  const worth = (x) => x.score - pick.filter((y) => categoryOf(y.it) === categoryOf(x.it)).length * .1 - pick.filter((y) => whoOf(y.it) === whoOf(x.it)).length * .12
+  const worth = (x) => x.score - pick.filter((y) => categoryOf(y.it) === categoryOf(x.it)).length * .015 - pick.filter((y) => whoOf(y.it) === whoOf(x.it)).length * .02
     - (pick.some((y) => titleOf(y.it) === titleOf(x.it)) ? 1 : 0);
-  while (pick.length < 4 && rest.length) {
+  while (pick.length < 5 && rest.length) {
     const best = rest.reduce((a, b) => (worth(b) > worth(a) ? b : a));
-    if (worth(best) < .15) break;
+    if (worth(best) < 0) break; // the same thing twice
     pick.push(rest.splice(rest.indexOf(best), 1)[0]);
   }
   return [...kept, ...pick];
@@ -1179,25 +1182,24 @@ function connectionsOf(it) {
 async function showConnections(it) {
   if (!state.near.has(it.id)) {
     renderConnections(it); // what's known here, while the index answers
-    try { state.near.set(it.id, (await getJSON(`/api/related?id=${encodeURIComponent(it.id)}`, { cache: "default" })).near); } catch { return; }
+    try { state.near.set(it.id, (await getJSON(`/api/related?id=${encodeURIComponent(it.id)}`, { cache: "default" })).near); } catch { return renderConnections(it, "Couldn't look for connections. Open this again to retry"); }
     if (state.openId !== it.id) return;
   }
   renderConnections(it);
 }
 
-function renderConnections(it) {
+function renderConnections(it, none = state.near.has(it.id) ? "Nothing close enough to this yet" : "Looking…") {
   const box = $("#goes");
   if (!box) return;
   const found = connectionsOf(it);
   const typing = box.contains(document.activeElement);
   if (typing) return; // you're looking for one to connect
   const picture = (o) => { const m = allMedia(o)[0], src = o.doc?.cover || m?.thumb || m?.poster || (m?.type === "image" ? m.key : ""); return src ? `<img src="${media(src)}" alt="" loading="lazy">` : `<span class="no-pic" aria-hidden="true">${esc((titleOf(o).match(/[\p{L}\p{N}]/u) || ["·"])[0].toUpperCase())}</span>`; };
-  box.innerHTML = `<h3>Goes with</h3>
+  box.innerHTML = `<h3>Connected to</h3>
     ${found.length ? `<ul class="near">${found.map(({ it: o, kept, why }) => `<li${kept ? ' class="kept"' : ""}>
       <a href="#p/${encodeURIComponent(o.id)}" data-follow="${esc(o.id)}">${picture(o)}<span class="go-t"><b>${esc(titleOf(o))}</b><span>${esc(why)}</span></span></a>
-      ${kept ? "" : `<button class="btn small" type="button" data-connect="${esc(o.id)}">Connect</button>`}
-      <button class="icon-btn plain small" type="button" data-unconnect="${esc(o.id)}" aria-label="${kept ? "Disconnect" : "Doesn't belong with this"}: ${esc(titleOf(o))}" title="${kept ? "Disconnect" : "Doesn't belong"}"><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M5 5l8 8M13 5l-8 8"/></svg></button></li>`).join("")}</ul>` : `<p class="why">Nothing close to this yet</p>`}
-    <div class="go-add"><label class="sr" for="go-find">Connect it to something else</label><input id="go-find" type="search" autocomplete="off" placeholder="Connect it to something else"><ul id="go-found" class="near" hidden></ul></div>`;
+      <button class="icon-btn plain small" type="button" data-unconnect="${esc(o.id)}" aria-label="Disconnect: ${esc(titleOf(o))}" title="Disconnect"><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M5 5l8 8M13 5l-8 8"/></svg></button></li>`).join("")}</ul>` : `<p class="why">${none}</p>`}
+    <div class="go-add"><label class="sr" for="go-find">Connect something else</label><input id="go-find" type="search" autocomplete="off" placeholder="Connect something else"><ul id="go-found" class="near" hidden></ul></div>`;
   box.hidden = false;
 }
 
@@ -1210,7 +1212,7 @@ async function sayConnected(it, id, how, undo = "clear") {
   state.connections = { ...state.connections, [key]: now };
   document.activeElement?.blur();
   renderConnections(it);
-  if (undo) toast({ keep: "Connected", no: "It won't be suggested here again", clear: "Disconnected" }[how], { undo: () => sayConnected(it, id, undo, null) });
+  if (undo) toast({ keep: "Connected", no: "Disconnected", clear: "Disconnected" }[how], { undo: () => sayConnected(it, id, undo, null) });
   try { await act({ op: "connect", a: it.id, b: id, how }); } catch (e) {
     state.connections = { ...state.connections, [key]: was || {} };
     renderConnections(it);
@@ -2120,7 +2122,7 @@ document.addEventListener("click", (e) => {
   const parts = e.target.closest("[data-unconnect]");
   if (parts && it) {
     const kept = state.connections[pairOf(it.id, parts.dataset.unconnect)]?.kept;
-    return sayConnected(it, parts.dataset.unconnect, kept ? "clear" : "no", kept ? "keep" : "clear");
+    return sayConnected(it, parts.dataset.unconnect, "no", kept ? "keep" : "clear"); // "no", so it isn't made again by itself
   }
   const follows = e.target.closest("[data-follow]");
   if (follows && it) { // the link opens it; that you followed it makes the connection stronger

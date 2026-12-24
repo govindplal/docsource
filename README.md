@@ -32,7 +32,7 @@ It takes a minute or two. The AI also picks a category and tags, and hides posts
 
 **Going through what you saved**
 - Open one, and everything you can do with it is one press away: put it on a list, tag it, tell the AI, or bin it and go on to the next. Changed your mind? Press **Undo**
-- **Goes with** shows other things you saved that belong with it, and why. Connect the ones that do, dismiss the ones that don't, or connect two things yourself. The ones you follow come up first
+- **Connected to** shows other things you saved about the same idea, and why. The connections make themselves. Press × on one that's wrong and it won't come back, or connect anything else yourself
 - **Pick several** to list, tag, move or bin them together
 
 **Keeping it tidy**
