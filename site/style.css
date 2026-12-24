@@ -192,17 +192,27 @@ main { padding: 18px clamp(14px, 3vw, 36px) 64px; }
 @media (pointer: coarse) { .ask { min-height: 48px; } .ask kbd { display: none; } }
 .count { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 5px; min-height: 20px; margin: 0 0 14px; font-size: 13px; color: var(--muted); }
 .count-tools { display: inline-flex; gap: 16px; margin-left: 12px; }
-.wait { border-radius: var(--r-media); background: var(--rule); opacity: .55; }
+/* On its way: the shape of what's coming, with a light passing over it */
+.bone { position: relative; display: block; overflow: hidden; background: var(--rule); border-radius: var(--r-media); }
+i.bone { height: 11px; margin: 11px 0; border-radius: 4px; }
+i.bone:nth-of-type(3n + 2) { width: 88%; }
+i.bone:last-child { width: 56%; }
+.count .bones { align-self: center; width: 210px; } .count i.bone { width: 100%; margin: 0; }
 @media (prefers-reduced-motion: no-preference) {
-  .wait { animation: wait 1.4s ease-in-out infinite alternate; }
-  @keyframes wait { to { opacity: .25; } }
+  .bone::after, .frame:has(> img:not(.in))::before {
+    content: ""; position: absolute; inset: 0; transform: translateX(-100%);
+    background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--muted) 22%, transparent), transparent);
+    animation: passing 1.5s ease-in-out infinite;
+  }
+  @keyframes passing { to { transform: translateX(100%); } }
 }
 .day + .day { margin-top: 44px; }
 .day > h2 { margin: 0 0 14px; font-size: 20px; font-weight: 660; letter-spacing: -.01em; }
 .day > h2 span { margin-left: 6px; font-size: 13px; font-weight: 400; letter-spacing: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
 .grid { display: flex; gap: var(--gap); align-items: flex-start; }
 .col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: calc(var(--gap) + 6px); }
-.more { height: 1px; }
+.more:empty { height: 1px; }
+.more .grid { margin-top: calc(var(--gap) + 6px); }
 
 .tile { display: block; width: 100%; text-align: left; text-decoration: none; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
 .tile:focus-visible { outline-offset: 4px; }

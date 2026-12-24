@@ -2,6 +2,8 @@
 // Claude plan, and docsource's own AI does for free when it isn't or can't (functions/api/chat.js). What's said arrives a JSON object a line: words,
 // what it's doing, the saves it counted, how it ended.
 
+import { bones } from "./loading.js";
+
 // Typed in the search box, is it a question to answer, or something to find? "how to…" is what saves are called,
 // so that's only a question with a question mark
 export function isQuestion(text) {
@@ -60,6 +62,7 @@ export function makeChat(app) {
   wide.addEventListener("change", () => { if (dlg.open) { dlg.close(); open(); } }); // beside it, or over it
 
   async function load(id, quiet) {
+    log.innerHTML = bones(5);
     try {
       chat = await getJSON(`/api/chat?id=${encodeURIComponent(id)}`);
       remember(chat.id);

@@ -70,6 +70,10 @@ Agents read from D1, where the sync keeps a short card for each thing: the whole
 - **What's kept:** `data/chats/<id>.json` is what you see, `<id>.jsonl` is what Claude Code needs to carry on. Deleting a chat deletes both
 - **The model** is Sonnet. Set the GitHub variable `CHAT_MODEL` to `opus` or `haiku` and run **Chat with Claude (Modal)** again to change it
 
+## Opening fast
+
+The library is one file, newest first, and it's big. `library()` in `site/app.js` reads it as it arrives, shows the newest from the first 300 KB (`arrived` in `site/loading.js`), and fills in the rest in place. Your choices from last time are kept in the browser, so opening it again doesn't wait for them. Anything still on its way has a skeleton (`bones`), which holds still if motion is turned off on your device
+
 ## Memory
 
 `lib/memory.js`, in three D1 tables the site makes itself, apart from what you saved. **⋯ → Memory** is `site/memory.js`

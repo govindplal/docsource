@@ -1,6 +1,8 @@
 // The Memory panel: what docsource and every agent you connect know about you, why, and what's waiting for you
 // to look at (functions/api/memory.js, lib/memory.js)
 
+import { bones } from "./loading.js";
+
 export function makeMemory({ $, esc, state, getJSON, postJSON, toast, trouble, sure, day, changed }) {
   let data = null, found = null, editing = null, busy = false; // found: what a search found, in place of the latest
   const shown = () => state.panel === "memory";
@@ -25,7 +27,7 @@ export function makeMemory({ $, esc, state, getJSON, postJSON, toast, trouble, s
   const list = () => { const some = found || data.memories; return some.length ? `<ol class="rules lines">${some.map(memory).join("")}</ol>` : `<p>${found ? "Nothing like that. Try other words" : "Nothing yet"}</p>`; };
 
   function html() {
-    if (!data) return "<p>Loading…</p>";
+    if (!data) return bones(8);
     const known = data.always.length + data.now.length + data.worked_out.length;
     return `<p>${data.total ? "What docsource and the agents you connect know about you. They all start with the summary, and look up the rest when they need it" : "Nothing yet. Tell it something below, or just talk: what you say about yourself in the chat, or to an agent you connected, is remembered"}</p>
       ${data.waiting.length ? `<section class="waiting"><div class="rule-top"><h3>Waiting for you</h3>${data.waiting.length > 1 ? `<button class="btn small primary" type="button" data-memory-keep="">Keep all ${data.waiting.length}</button>` : ""}</div>

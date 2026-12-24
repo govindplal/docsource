@@ -1,11 +1,13 @@
 // docsource front end: loads the library from /api, lays it out, opens posts.
 
 import { chatSetup, describe, isQuestion, makeChat } from "./chat.js";
+import { arrived, boneGrid, bones } from "./loading.js";
 import { makeMemory } from "./memory.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const state = {
-  items: [], byId: new Map(), overrides: {}, keep: {}, notSaved: new Set(), status: {},
+  items: [], partial: false, byId: new Map(), // partial: only the newest are here yet
+  overrides: {}, keep: {}, notSaved: new Set(), status: {},
   src: "all", type: "all", q: "", cat: "all", tag: "all", view: "library", groups: {}, deleted: new Set(),
   tags: {}, // your tags: id → { add: [yours], hide: [the AI's you removed] }
   bin: {}, // posts waiting in the bin: id → { at, by }
@@ -25,6 +27,7 @@ const state = {
   seek: null, // where to open the next post: { id, m (which video or picture), t (seconds) }
 };
 const PAGE = 40;
+const FIRST = 3e5; // this much of the library, about the newest 100, is enough to start with
 const PLATFORM = { x: "X", ig: "Instagram", nt: "Notion", gd: "Google Drive", up: "Uploaded", nb: "Notes", wb: "Web" };
 const DOCS = ["nt", "gd", "up", "nb"]; // where documents come from
 const isDoc = (it) => !!it.doc;
@@ -211,15 +214,16 @@ const rankOf = (it) => state.found?.order.get(it.id) ?? Infinity;
 const whyOf = (it) => (state.q && state.found?.why.get(it.id)) || null;
 
 // ---------- data ----------
-async function getJSON(url, opts) {
+async function answer(url, opts) {
   const r = await fetch(url, { cache: "no-store", ...opts });
   if (r.status === 401) { location.reload(); throw new Error("signed out"); }
   if (!r.ok) {
     const said = await r.json().then((d) => d.error).catch(() => null);
     throw new Error(said || `${url} answered ${r.status}`);
   }
-  return r.json();
+  return r;
 }
+const getJSON = async (url, opts) => (await answer(url, opts)).json();
 
 const postJSON = (url, body) => getJSON(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
@@ -259,36 +263,75 @@ function absorb(changed = {}) {
   if (changed.settings) state.settings = changed.settings;
 }
 
+// Your choices as they were last time, so the library shows at once and changes in place if they aren't now
+const lastMeta = () => { try { return JSON.parse(localStorage.getItem("meta")); } catch { return null; } };
+let changes = 0; // how often you changed something since the page opened
+const keepMeta = (meta) => { if (!meta) changes++; try { if (meta) localStorage.setItem("meta", JSON.stringify(meta)); else localStorage.removeItem("meta"); } catch { /* it waits for them then */ } };
+
 async function act(body) {
+  keepMeta(null); // they're about to change
   const r = await postJSON("/api/act", body);
   absorb(r.changed);
   return r;
 }
 
+// The whole library. `early` gets the newest as soon as they're here
+async function library(early) {
+  const reader = (await answer("/api/items", { cache: "no-cache" })).body.pipeThrough(new TextDecoderStream()).getReader();
+  let text = "", told = false;
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) return JSON.parse(text).items || [];
+    text += value;
+    if (!told && text.length > FIRST) { told = true; early(arrived(text)); }
+  }
+}
+
 async function load() {
   renderWaiting();
-  try {
-    const [index, meta] = await Promise.all([getJSON("/api/items", { cache: "no-cache" }), getJSON("/api/meta")]);
-    setItems(index.items);
-    absorbMeta(meta);
+  let shown = false, whole = false;
+  const show = (items, meta) => {
+    // What's up already stays where it is, unless it belongs under another day or looks different now
+    const as = () => JSON.stringify([state.overrides, [...state.tiles.keys()].map((id) => state.byId.has(id) && state.dayOf?.(state.byId.get(id)))]);
+    const was = shown && as();
+    state.partial = !whole;
     state.status = meta.status || {};
+    setItems(items);
+    absorbMeta(meta);
+    renderStatus();
+    renderNotice();
+    readURL();
+    listUp();
+    findDays();
+    state.more = true;
+    if (shown && as() === was) refresh(); else apply();
+    if (!$("#detail").open) openFromHash();
+    shown = true;
+  };
+  const last = lastMeta(), now = getJSON("/api/meta");
+  try {
+    const items = library(async (newest) => {
+      const meta = last || await now.catch(() => null);
+      if (meta && !whole && !location.search) show(newest, meta); // a filter or a search needs all of it
+    }).then((all) => { whole = true; if (last && !changes) show(all, last); return all; });
+    const [all, meta] = await Promise.all([items, now]);
+    const newest = changes ? await getJSON("/api/meta") : meta; // you changed something while it loaded
+    show(all, newest);
+    keepMeta(newest);
   } catch (e) {
+    state.partial = false;
     $("#grid").innerHTML = "";
     $("#count").textContent = "";
     $("#empty").hidden = false;
     $("#empty").innerHTML = `<h2>The library didn't load</h2><p>${esc(e.message)}</p><button class="btn primary" type="button" data-reload>Try again</button>`;
-    return;
   }
-  renderStatus();
-  renderNotice();
-  readURL();
-  apply();
-  openFromHash();
 }
 
 async function refreshMeta() {
+  if (state.partial) return;
   try {
     const meta = await getJSON("/api/meta");
+    keepMeta(meta);
     const wasRunning = !!state.status?.running;
     state.status = meta.status || {};
     renderStatus();
@@ -722,7 +765,9 @@ function renderBulk() {
 function renderWaiting() {
   resetGrid();
   $("#grid").setAttribute("aria-busy", "true");
-  sectionFor(PLAIN).cols.forEach((c, i) => { c.innerHTML = [0, 1, 2].map((k) => `<div class="wait" style="aspect-ratio: 1 / ${[0.75, 1.2, 0.95, 1.35, 0.62][(i * 2 + k) % 5]}"></div>`).join(""); });
+  $("#count").innerHTML = bones(1);
+  $("#empty").hidden = true;
+  $("#grid").innerHTML = boneGrid(columnCount(), 3);
 }
 
 function resetGrid() {
@@ -785,6 +830,7 @@ function countDays() {
 // Lay the grid out afresh, for a different search or filter
 function apply() {
   listUp();
+  renderComing();
   findDays();
   resetGrid();
   renderMore();
@@ -794,6 +840,7 @@ function apply() {
 function refresh(changed = []) {
   if (state.today !== dayStart()) return apply(); // it's a new day
   listUp();
+  renderComing();
   const now = new Map(state.list.map((x) => [x.id, x]));
   for (const [id, tile] of state.tiles) {
     tile.hidden = !now.has(id);
@@ -805,6 +852,12 @@ function refresh(changed = []) {
   }
   if (state.list.some((x) => !state.tiles.has(x.id)) && $("#more").getBoundingClientRect().top < innerHeight + 1200) renderMore();
   countDays();
+}
+
+// Under what's there: more is on its way
+function renderComing() {
+  const coming = state.partial || (!state.list.length && (state.searching || (state.only && !state.onlyIds)));
+  $("#more").innerHTML = coming ? boneGrid(columnCount(), 2) : "";
 }
 
 // What belongs in the grid now, and the line above it
@@ -839,6 +892,8 @@ function listUp() {
     }
     for (const [p, k] of elsewhere) count.append(", ", link(`${k.toLocaleString()} in ${inWords(p)}`, { gotoView: p }));
     if (state.searchTrouble) count.append(". Only exact words were searched, the rest didn't answer");
+  } else if (state.partial) {
+    count.innerHTML = bones(1); // not all counted yet
   } else {
     count.textContent = !total ? "" : n === total ? `${total.toLocaleString()} ${what}` : `${n.toLocaleString()} of ${total.toLocaleString()} ${what}`;
   }
@@ -876,7 +931,7 @@ function renderEmpty(total, n) {
   const el = $("#empty");
   el.hidden = n > 0;
   if (n > 0) return;
-  if (state.searching || (state.only && !state.onlyIds)) { el.hidden = true; return; }
+  if (state.partial || state.searching || (state.only && !state.onlyIds)) { el.hidden = true; return; }
   el.innerHTML = total ?
     `<h2>Nothing matches</h2><p>${state.q ? "Try fewer words, or say it another way" : "Nothing here fits all the filters you've set"}</p><button class="btn" type="button" data-clear>Clear filters</button>` :
     `<h2>Your library is empty</h2>
@@ -1277,7 +1332,7 @@ async function showConnections(it) {
   renderConnections(it);
 }
 
-function renderConnections(it, none = state.near.has(it.id) ? "Nothing close enough to this yet" : "Looking…") {
+function renderConnections(it, none = state.near.has(it.id) ? "Nothing close enough to this yet" : "") {
   const box = $("#goes");
   if (!box) return;
   const found = connectionsOf(it);
@@ -1287,7 +1342,7 @@ function renderConnections(it, none = state.near.has(it.id) ? "Nothing close eno
   box.innerHTML = `<h3>Connected to${found.length > 5 ? ` <span class="n">${found.length}</span>` : ""}</h3>
     ${found.length ? `<ul class="near">${found.map(({ it: o, kept, why }) => `<li${kept ? ' class="kept"' : ""}>
       <a href="#p/${encodeURIComponent(o.id)}" data-follow="${esc(o.id)}">${picture(o)}<span class="go-t"><b>${esc(titleOf(o))}</b><span>${esc(why)}</span></span></a>
-      <button class="icon-btn plain small" type="button" data-unconnect="${esc(o.id)}" aria-label="Disconnect: ${esc(titleOf(o))}" title="Disconnect"><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M5 5l8 8M13 5l-8 8"/></svg></button></li>`).join("")}</ul>` : `<p class="why">${none}</p>`}
+      <button class="icon-btn plain small" type="button" data-unconnect="${esc(o.id)}" aria-label="Disconnect: ${esc(titleOf(o))}" title="Disconnect"><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M5 5l8 8M13 5l-8 8"/></svg></button></li>`).join("")}</ul>` : none ? `<p class="why">${none}</p>` : bones(2)}
     <div class="go-add"><label class="sr" for="go-find">Connect something else</label><input id="go-find" type="search" autocomplete="off" placeholder="Connect something else"><ul id="go-found" class="near" hidden></ul></div>`;
   box.hidden = false;
 }
@@ -1353,7 +1408,7 @@ function docHTML(it) {
 async function showDocText(it, all = false) {
   const key = `${it.id} ${it.doc.sha || ""}`;
   if (state.docText?.key !== key) {
-    $("#doc-text").innerHTML = `<p class="why">Opening…</p>`;
+    $("#doc-text").innerHTML = bones(7);
     try {
       const r = await fetch(media(it.doc.text));
       if (!r.ok) throw new Error(r.status === 404 ? "its text is missing" : r.status);
@@ -1526,6 +1581,7 @@ function closeThen(go) {
 
 async function setDisplay(id, display) {
   const prev = state.overrides[id];
+  keepMeta(null);
   if (display) state.overrides[id] = display; else delete state.overrides[id];
   const it = state.byId.get(id);
   renderDetail(it);
@@ -1580,6 +1636,7 @@ async function deletePosts(ids) {
   if (!(await sure(one ? "Delete this for good?" : `Delete these ${ids.length.toLocaleString()} for good?`, one
     ? "Its media is removed from docsource and it won't come back, even if the extension sends it again. Where you saved it from isn't touched"
     : "Their media is removed from docsource and they won't come back. Where you saved them from isn't touched", "Delete for good"))) return;
+  keepMeta(null);
   ids.forEach((id) => state.deleted.add(id));
   if (state.openId && ids.includes(state.openId)) $("#detail").close();
   afterChange();
@@ -1880,7 +1937,7 @@ const MAY = { "read,write": "Reads and makes changes", read: "Only reads", docs:
 
 function agentsHTML() {
   const a = state.agents;
-  if (!a) return "<p>Loading…</p>";
+  if (!a) return bones(6);
   if (a.error) return `<p>Couldn't load this (${esc(a.error)})</p>`;
   const copy = (text, label) => `<div class="copy"><code>${esc(text)}</code><button class="btn" type="button" data-copy="${esc(text)}" aria-label="Copy ${label}">Copy</button></div>`;
   const nt = a.sources.notion;
@@ -2463,6 +2520,9 @@ window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer
 new IntersectionObserver((entries) => {
   if (entries.some((en) => en.isIntersecting) && state.more) renderMore();
 }, { rootMargin: "1200px" }).observe($("#more"));
+
+// A picture's frame shimmers until the picture is in
+for (const ev of ["load", "error"]) document.addEventListener(ev, (e) => { if (e.target.matches?.(".frame > img")) e.target.classList.add("in"); }, true);
 
 if (innerWidth < 720) $("#q").placeholder = innerWidth < 360 ? "Search" : "Ask or find";
 lastCols = columnCount();
