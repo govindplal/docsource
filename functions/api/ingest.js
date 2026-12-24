@@ -6,6 +6,7 @@
 import { verify } from "../../lib/agents.js";
 import { MAX_FILE, extOf, sendRecord } from "../../lib/docs.js";
 import { readJSON } from "../../lib/actions.js";
+import { syncSoon } from "../../lib/github.js";
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
 
@@ -35,5 +36,6 @@ export async function onRequest({ request, env, waitUntil }) {
     id: meta.id, title: text(meta.title, 200), url: /^https:\/\/(docs|drive)\.google\.com\//.test(meta.url) ? text(meta.url, 500) : "", path: text(meta.path, 200),
     type: text(meta.type, 40), name, mime: text(meta.mime, 120), version: text(meta.version, 60), created_at: when(meta.created_at), modified_at: when(meta.modified_at), file: key,
   });
+  waitUntil(syncSoon(env, 0).catch(() => {})); // so it's in the library in minutes
   return json({ ok: true });
 }

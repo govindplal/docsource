@@ -4,6 +4,7 @@
 
 import { refuseUnlessSync, usedUp } from "../../lib/sync-key.js";
 import { oneAtATime, run } from "../../lib/actions.js";
+import { syncSoon } from "../../lib/github.js";
 import { about, forget, near, words } from "../../lib/search-index.js";
 
 const EMBED_MODEL = "@cf/google/embeddinggemma-2";
@@ -27,6 +28,7 @@ export async function onRequestPost({ request, env }) {
       case "words": return json({ success: true, ...(await words(env, body.posts)) });
       case "about": return json({ success: true, ...(await about(env, body.posts)) });
       case "near": return json({ success: true, ...(await near(env, body.rows)) });
+      case "sync": return json({ success: true, ...(await syncSoon(env)) }); // the clock on Modal (cloud/brain.py)
       case "forget": return json({ success: true, ...(await forget(env, body.ids, body.vectors)) });
       case "vectors": return await vectors(env, body.upsert, body.delete);
       // A rule the AI learned, done to a new post the sync found matching it

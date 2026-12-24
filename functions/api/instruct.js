@@ -8,8 +8,8 @@
 
 import { cleanActions, describe, readJSON } from "../../lib/actions.js";
 import { DOCS, ID, SOURCES } from "../../lib/ids.js";
+import { callModal } from "../../lib/modal.js";
 
-const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
 
 const MODEL = "@cf/google/gemma-4-26b-a4b-it";
 const CATEGORIES = [
@@ -119,20 +119,8 @@ function closeCutOff(t) {
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
 
-// Modal's address (written by .github/workflows/brain.yml), and a one-time key it checks in R2
-async function modal(env) {
-  const config = await readJSON(env.MEDIA, "config/modal.json", null);
-  if (!config?.url) return null;
-  return async (path, body) => {
-    const key = hex(crypto.getRandomValues(new Uint8Array(32)));
-    await env.MEDIA.put(`auth/modal-call/${key}.json`, "{}");
-    const r = await fetch(`${config.url}${path}`, {
-      method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key, ...body }),
-    });
-    if (!r.ok) throw new Error(`Modal answered ${r.status}`);
-    return r.json();
-  };
-}
+// The AI on Modal (cloud/brain.py), or null when it isn't set up
+const modal = (env, path, body) => callModal(env, "config/modal.json", path, body).then((r) => r && r.json());
 
 function messagesFor(about, instruction) {
   return [
@@ -180,9 +168,7 @@ export async function onRequestPost({ request, env }) {
   try { body = await request.json(); } catch { return json({ error: "Send JSON" }, 400); }
   if (body.warm) {
     try {
-      const call = await modal(env);
-      if (call) await call("/warm", {});
-      return json({ ok: !!call });
+      return json({ ok: !!(await modal(env, "/warm", {})) });
     } catch (e) {
       return json({ ok: false, error: String(e?.message || e).slice(0, 160) });
     }
@@ -219,8 +205,8 @@ export async function onRequestPost({ request, env }) {
   // On Modal: answer with the call, the page asks again until it's ready
   let modalError = null;
   try {
-    const call = await modal(env);
-    if (call) return json({ pending: (await call("/plan", { messages, schema: SCHEMA })).call });
+    const plan = await modal(env, "/plan", { messages, schema: SCHEMA });
+    if (plan) return json({ pending: plan.call });
   } catch (e) {
     modalError = String(e?.message || e);
   }

@@ -1,0 +1,70 @@
+# Puts the chat on Modal (cloud/chat.py): Claude Code on a small machine that sleeps when nobody's talking.
+# It answers with your own Claude token, which you keep in your own Modal account (see the README):
+# modal.com → Secrets → docsource-claude → CLAUDE_CODE_OAUTH_TOKEN. This makes that secret, empty, the first
+# time, and never reads or changes it after. Runs by itself when the chat's code changes.
+name: Chat with Claude (Modal)
+
+on:
+  push:
+    branches: [main]
+    paths: ["cloud/chat.py", "cloud/publish.py", "pipeline/chat.py", ".github/workflows/chat.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chat
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
+      MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ vars.R2_BUCKET || 'docsource' }}
+      SITE_URL: ${{ vars.SITE_URL || 'https://docsource.pages.dev' }}
+      CHAT_MODEL: ${{ vars.CHAT_MODEL || 'sonnet' }}
+      PYTHONPATH: ${{ github.workspace }}
+    steps:
+      - name: Check settings
+        id: setup
+        run: |
+          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ] || [ -z "$R2_ACCOUNT_ID" ]; then
+            echo "::notice::No Modal account is set up, so there's no chat. The rest of docsource works without it. See the README."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@v6
+        if: steps.setup.outputs.ready == 'true'
+      - uses: actions/setup-python@v6
+        if: steps.setup.outputs.ready == 'true'
+        with:
+          python-version: "3.12"
+      - name: Install Modal
+        if: steps.setup.outputs.ready == 'true'
+        run: pip install -q modal==1.7.1 boto3
+      - name: Give Modal the R2 settings, and a place for your Claude token
+        if: steps.setup.outputs.ready == 'true'
+        run: |
+          modal secret create docsource-r2 --force \
+            R2_ACCOUNT_ID="$R2_ACCOUNT_ID" R2_ACCESS_KEY_ID="$R2_ACCESS_KEY_ID" \
+            R2_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY" R2_BUCKET="$R2_BUCKET" > /dev/null
+          if modal secret list --json | grep -q '"docsource-claude"'; then
+            echo "The docsource-claude secret is there already: left as it is"
+          else
+            modal secret create docsource-claude CLAUDE_CODE_OAUTH_TOKEN="" > /dev/null && echo "Made an empty docsource-claude secret"
+          fi
+      - name: Deploy
+        if: steps.setup.outputs.ready == 'true'
+        run: modal deploy cloud/chat.py
+      - name: Tell the site
+        if: steps.setup.outputs.ready == 'true'
+        run: |
+          python cloud/publish.py docsource-chat config/chat.json
+          python -c "import modal; r = modal.Function.from_name('docsource-chat', 'check').remote(); print('Ready' if r['ready'] else 'Not ready yet: ' + r['problem'])"

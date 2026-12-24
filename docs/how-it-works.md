@@ -15,10 +15,10 @@ The technical side. To use docsource or set it up, the [README](../README.md) is
 | Part | Where | What it does |
 |---|---|---|
 | The site | `site/`, `functions/`, `lib/` | Plain HTML, CSS and JS, with Cloudflare Pages Functions for the password, the API and the media |
-| The sync | `pipeline/`, `.github/workflows/sync.yml` | Runs hourly, and right after you save something. Fetches, reads, sorts and indexes |
+| The sync | `pipeline/`, `.github/workflows/sync.yml` | Runs hourly, and right after you save something or a Drive file arrives. Fetches, reads, sorts and indexes |
 | Storage | R2 bucket `docsource` | Media, documents, the library file and your choices. Private: nothing personal is in this repo |
 | Search | D1 and Vectorize | Words and meaning |
-| Bigger AI jobs | `cloud/`, on Modal | Planning, rules, and clearing a large backlog |
+| Bigger AI jobs | `cloud/`, on Modal | Planning, rules, the chat, starting the hourly sync, and clearing a large backlog |
 | The extension | `extension/` | Sends saves from your own signed-in Chrome |
 
 ## Fetching
@@ -52,6 +52,14 @@ For a large backlog there are two faster ways:
 - **Changing:** `save_note`, `update_note`, `tag`, `add_to_list`, `connect`, `move_to_bin`, `restore`, `save_link`
 
 Agents read from D1, where the sync keeps a short card for each thing: the whole library file is too big to open on every call
+
+## The chat
+
+`site/chat.js` → `functions/api/chat.js` → `cloud/chat.py` on Modal, which runs the real Claude Code, signed in with your own token from `claude setup-token` (Modal secret `docsource-claude`). One answer is one run of it; what it says streams back a JSON object a line (`pipeline/chat.py`)
+
+- **What it may do:** Claude Code gets none of its own tools, so no files, commands or web. It only gets this library's MCP tools for reading, plus `save_note`, `tag`, `add_to_list` and `connect`. Saved pages are written by strangers and could try to talk it into something, so it can't bin things or fetch links, which could carry your words out. The site holds it to that too, not only Claude Code: each answer gets its own access that lists those tools and ends with the answer
+- **What's kept:** `data/chats/<id>.json` is what you see, `<id>.jsonl` is what Claude Code needs to carry on. Deleting a chat deletes both
+- **The model** is Sonnet. Set the GitHub variable `CHAT_MODEL` to `opus` or `haiku` and run **Chat with Claude (Modal)** again to change it
 
 ## Your changes, and rules
 

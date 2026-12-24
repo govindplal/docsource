@@ -24,6 +24,7 @@
         <span class="sr">Search saved posts</span>
         <input id="q" type="search" placeholder="Search what’s said, written or shown" autocomplete="off" enterkeyhint="search" aria-keyshortcuts="/">
       </label>
+      <button class="btn chat-open" type="button" aria-keyshortcuts="c" title="Chat with Claude (C)" hidden>Chat</button>
       <button id="add-open" class="btn primary" type="button">Add</button>
       <button id="more-open" class="icon-btn plain" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More: what was done, rules, theme"><svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="3.5" cy="9" r="1.6"/><circle cx="9" cy="9" r="1.6"/><circle cx="14.5" cy="9" r="1.6"/></svg></button>
     </div>
@@ -61,6 +62,26 @@
     <section id="empty" class="empty" hidden></section>
     <div id="picked" class="picked" role="toolbar" aria-label="What to do with the ones you picked" hidden></div>
   </main>
+
+  <button class="chat-open under-thumb" type="button" aria-label="Chat with Claude" hidden><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M3 4h12v8H8.6L5.5 14.6V12H3z"/></svg></button>
+
+  <dialog id="chat" class="chat" aria-label="Chat with Claude">
+    <header>
+      <button class="pick" id="chat-pick" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Your chats"><span id="chat-title">New chat</span><svg viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4"/></svg></button>
+      <button class="icon-btn plain" id="chat-new" type="button" aria-label="New chat" title="New chat"><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M9 3.5v11M3.5 9h11"/></svg></button>
+      <button class="icon-btn plain" id="chat-close" type="button" aria-label="Close" title="Close (Esc)"><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M4.5 4.5l9 9M13.5 4.5l-9 9"/></svg></button>
+    </header>
+    <div class="chat-log" id="chat-log" role="log" aria-live="off" tabindex="0" aria-label="What was said"></div>
+    <p class="chat-doing" id="chat-doing" role="status"></p>
+    <form id="chat-form">
+      <div class="chat-on" id="chat-about" hidden></div>
+      <div class="chat-box">
+        <label class="sr" for="chat-message">Message to Claude</label>
+        <textarea id="chat-message" name="message" rows="1" maxlength="8000" placeholder="Ask about what you saved" autocomplete="off"></textarea>
+        <button id="chat-send" type="submit" aria-label="Send"></button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="detail" class="detail" aria-label="Saved post">
     <div class="detail-inner">

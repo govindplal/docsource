@@ -161,7 +161,7 @@ function base64(bytes) {
 }
 
 async function callTool(ctx, params) {
-  const t = TOOLS.find((x) => x.name === params?.name);
+  const t = TOOLS.find((x) => x.name === params?.name && mayUse(ctx.conn, x));
   if (!t) return { rpc: { code: -32602, message: `Unknown tool: ${clean(params?.name, 60)}` } };
   const said = (text, isError) => ({ content: [{ type: "text", text }], ...(isError ? { isError: true } : {}) });
   if (!t.annotations.readOnlyHint && !ctx.conn.scopes.includes("write")) {
@@ -183,7 +183,9 @@ const reply = (body, status = 200, headers = {}) => new Response(body == null ? 
   status, headers: { ...(body == null ? {} : { "content-type": "application/json" }), "cache-control": "no-store", ...headers } });
 const fail = (id, code, message, status = 200, data) => reply({ jsonrpc: "2.0", id: id ?? null, error: { code, message, ...(data ? { data } : {}) } }, status);
 
-const toolList = (conn) => TOOLS.filter((t) => t.annotations.readOnlyHint || conn.scopes.includes("write")).map(({ call, ...t }) => t);
+// The chat may only use some of them (lib/agents.js)
+const mayUse = (conn, t) => !conn.tools || conn.tools.includes(t.name);
+const toolList = (conn) => TOOLS.filter((t) => mayUse(conn, t) && (t.annotations.readOnlyHint || conn.scopes.includes("write"))).map(({ call, ...t }) => t);
 
 // A header may carry text HTTP can't as =?base64?…?=
 function header(request, name) {

@@ -40,6 +40,10 @@ It takes a minute or two. The AI also picks a category and tags, and hides posts
 - Open anything and tell the AI what to do with it, such as "add this to places I want to visit and remove the post". It shows you a plan first, and can do the same for similar posts from then on
 - Removed things wait in the **Bin** until you empty it, so nothing disappears by accident
 
+**Thinking it through**
+- Press **Chat** to talk to Claude about what you saved, right beside it: "where do these roadmaps disagree?", "what did I save this week that's worth my time?". It looks things up in your library, links what it mentions, and can tag, list, connect or note things when you ask. From an open save, **More → Talk about it with Claude**
+- It answers on your own Claude plan. [How to switch it on](#chat-with-claude)
+
 **With Claude or another AI app**
 - Let it search your library and save things for you. In the app, add your site's address with `/mcp` at the end, such as `https://docsource.pages.dev/mcp`, as a custom connector. Then sign in and choose whether it may make changes. It can never delete anything for good
 
@@ -80,7 +84,7 @@ Then open the **Actions** tab. GitHub switches these jobs off in a new copy, so 
 3. Deploy again. Your site opens at the address Cloudflare shows. If it isn't `docsource.pages.dev`, add it on GitHub, next to the secrets, as a **variable** named `SITE_URL`
 
 ### 6. Make saving instant
-Without this, new things arrive once an hour
+Without this, new things can take a few hours to arrive: GitHub is meant to look every hour, but often skips its turn
 1. On GitHub, make a [fine-grained token](https://github.com/settings/personal-access-tokens/new) for your copy only, with **Actions: Read and write**
 2. In the Cloudflare project, add it as a secret named `GITHUB_TOKEN`, and deploy again
 
@@ -94,7 +98,14 @@ Without this, new things arrive once an hour
 On your site, open **⋯ → Agents and sources**. Each one has its steps there
 
 ### 9. Rules and plans (if you want them)
-"Tell the AI" works as it is. For rules that run on their own, make a [Modal](https://modal.com) account, add its token to GitHub's secrets as `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`, then run **Actions → AI for planning and rules (Modal)**
+"Tell the AI" works as it is. For rules that run on their own, make a [Modal](https://modal.com) account, add its token to GitHub's secrets as `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`, then run **Actions → AI for planning and rules (Modal)**. It also makes the hourly sync really start every hour, which GitHub alone often doesn't
+
+### Chat with Claude
+It runs Claude Code, Anthropic's own program, on your Modal account and signed in as you. You need a Claude plan (Pro or above) and the Modal account from step 9
+1. On GitHub, run **Actions → Chat with Claude (Modal)**
+2. On your site, open **⋯ → Agents and sources → Chat with Claude** and follow the steps there
+
+Your token stays in your own Modal account, and is for your own use: don't put someone else's in, or share your copy's password so others can chat on your plan. The chat uses the same limits as Claude itself. The small machine it runs on stops 5 minutes after your last message
 
 ## If something isn't working
 
@@ -110,6 +121,10 @@ On your site, open **⋯ → Agents and sources**. Each one has its steps there
 
 ## Is it private?
 
-Yes. The site opens only with your password, and your library sits in your own Cloudflare storage. This repo holds only the code. To read and sort what you save, it's processed by Cloudflare's AI, and by Modal if you use rules. AI apps see your library only if you connect them, and you can disconnect them at any time
+Yes. The site opens only with your password, and your library sits in your own Cloudflare storage. This repo holds only the code. To read and sort what you save, it's processed by Cloudflare's AI, and by Modal if you use rules. If you use the chat, what Claude looks up to answer you goes to Anthropic, through your Modal account. AI apps see your library only if you connect them, and you can disconnect them at any time
 
 Curious how it works inside? See [How docsource works](docs/how-it-works.md)
+
+## Licence
+
+[Apache 2.0](LICENSE): use it, change it and share it

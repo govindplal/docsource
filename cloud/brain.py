@@ -9,6 +9,7 @@
   posts that fit (pipeline/rules.py): new posts in batches, and older posts once you've been away. It
   changes posts through the site's own code (lib/actions.js), with a key in R2 (auth/modal-rules/)
   that the site checks.
+- clock: asks the site to start a sync every hour. GitHub's own hourly schedule skips most of its turns.
 
 Deployed by .github/workflows/brain.yml, which also tells the site its address (config/modal.json).
 """
@@ -27,7 +28,7 @@ except ImportError:
     FastAPI = HTTPException = Request = None
 
 APP_NAME = "docsource-brain"
-VERSION = "5"  # bump to see a deploy has taken over (GET /version)
+VERSION = "6"  # bump to see a deploy has taken over (GET /version)
 MODEL = "google/gemma-4-26B-A4B-it"
 IDLE_SECONDS = 300  # the GPU stops 5 minutes after its last job
 SITE_URL = os.environ.get("SITE_URL", "https://docsource.pages.dev").rstrip("/")
@@ -277,6 +278,20 @@ def rules() -> dict:
                          deadline=time.time() + 50 * 60)
     finally:
         site.close()
+
+
+# ---------- the hourly sync ----------
+
+@app.function(image=light_image, secrets=[r2_secret], timeout=300, schedule=modal.Cron("47 * * * *"))
+def clock() -> dict:
+    """The site starts it (lib/github.js), unless one is running or has just finished."""
+    site = Site(R2())
+    try:
+        said = site.call("sync")
+    finally:
+        site.close()
+    print(f"sync: {said.get('reason')}", flush=True)
+    return said
 
 
 @app.local_entrypoint()

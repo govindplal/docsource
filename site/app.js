@@ -1,5 +1,7 @@
 // docsource front end: loads the library from /api, lays it out, opens posts.
 
+import { chatSetup, makeChat } from "./chat.js";
+
 const $ = (s, el = document) => el.querySelector(s);
 const state = {
   items: [], byId: new Map(), overrides: {}, keep: {}, notSaved: new Set(), status: {},
@@ -229,6 +231,8 @@ function absorbMeta(meta) {
   absorb({ tags: meta.tags || {}, bin: { ids: meta.bin || {} }, lists: { lists: meta.lists || {} },
     connections: { pairs: meta.connections || {} }, rules: { rules: meta.rules || [] }, activity: { events: meta.activity || [] }, settings: meta.settings || {} });
   state.ruleState = meta.rule_state || {};
+  state.chat = meta.chat; // { ready, problem }, or null when it isn't on Modal
+  chat.sync();
 }
 
 // What a change sent back: the files it rewrote
@@ -349,7 +353,7 @@ function columnCount() {
 
 // ---------- saying what happened, and asking ----------
 // They sit in the open dialog, if there is one: a dialog leaves everything outside it unclickable
-const topDialog = () => [...document.querySelectorAll("dialog[open]")].at(-1) || document.body;
+const topDialog = () => [...document.querySelectorAll("dialog:modal")].at(-1) || document.body; // the chat beside the library doesn't cover it
 let toastTimer, lastToast = null;
 function toast(text, opts = {}) {
   const el = $("#toast"), { undo, bad } = opts;
@@ -1138,6 +1142,7 @@ function openMore(b, it) {
   const items = [], shown = displayOf(it), wb = it.platform === "wb";
   if (it.url || it.doc?.file) items.push({ label: originalLabel(it), value: "open" });
   if (allMedia(it).length) items.push({ label: shown === "content" ? "Show as media" : "Show as text", value: shown === "content" ? "as:media" : "as:content" });
+  if (chat.ready()) items.push({ label: "Talk about it with Claude", value: "chat" });
   if (wb) items.push({ label: isSite(it) ? "Keep as an article" : "Keep as a link", value: isSite(it) ? "as:content" : "as:media" });
   if (state.overrides[it.id]) items.push({ label: "Let the AI choose how it's shown", value: "as:" });
   items.push({ label: `Keep in: ${viewName(placeOf(it))}…`, value: "place" });
@@ -1145,6 +1150,7 @@ function openMore(b, it) {
   items.push({ sep: true }, { label: "Delete for good", value: "delete", danger: true });
   openMenu(b, items, (v) => {
     if (v === "open") return window.open(it.doc?.file ? media(it.doc.file) : it.url, "_blank", "noopener");
+    if (v === "chat") return closeThen(() => chat.open(it));
     if (v.startsWith("as:")) return setDisplay(it.id, v.slice(3));
     if (v === "place") return openMenu(b, placeItems(placeOf(it), true), (to) => movePost(it.id, to));
     if (v === "ai") return setPlace([it.id], "ai");
@@ -1848,7 +1854,8 @@ function agentsHTML() {
   const others = a.agents.filter((c) => !isDrive(c)); // Drive has its own section, further down
   const failed = Object.values(state.status?.docs_failed || {});
   const seen = (s) => (s.updated_at ? `, last checked ${ago(s.updated_at)}` : "");
-  return `<section><h3>Connect an agent</h3>
+  return `${chatSetup({ chat: state.chat, esc, checking: state.chatChecking })}
+    <section><h3>Connect an agent</h3>
       <p>Claude and other AI apps can search and read your library, and add to it if you allow it. Add this address as a custom connector (an MCP server) in the app: it sends you back here to sign in and choose what it may do</p>
       ${copy(a.address, "the address")}
       <details><summary>Claude Code</summary><p>Run this, then /mcp to sign in</p>${copy(`claude mcp add --transport http docsource ${a.address}`, "the command")}</details>
@@ -1943,7 +1950,7 @@ function renderPanel() {
   if (state.panel === "keys") {
     $("#panel-title").textContent = "Keyboard shortcuts";
     const keys = (rows) => `<dl class="keys">${rows.map(([k, what]) => `<div><dt>${k.split(" ").map((x) => `<kbd>${x}</kbd>`).join(" ")}</dt><dd>${what}</dd></div>`).join("")}</dl>`;
-    body.innerHTML = `<section><h3>In the library</h3>${keys([["/", "Search"], ["S", "Pick several"], ["?", "These shortcuts"]])}</section>
+    body.innerHTML = `<section><h3>In the library</h3>${keys([["/", "Search"], ...(chat.ready() ? [["C", "Chat with Claude"]] : []), ["S", "Pick several"], ["?", "These shortcuts"]])}</section>
       <section><h3>With something open</h3>${keys([["← →", "Previous and next"], ["L", "Add to a list"], ["T", "Add a tag"], ["A", "Tell the AI what to do with it"], ["B", "Move to the bin, and on to the next"], ["O", "Open the original"], ["Esc", "Close"]])}</section>`;
   } else if (state.panel === "agents") {
     $("#panel-title").textContent = "Agents and sources";
@@ -2139,6 +2146,22 @@ addEventListener("paste", (e) => {
   if (!typingIn(e.target) && topDialog() === document.body && (/^\s*https?:\/\//.test(text) || e.clipboardData.files.length)) openAdd({ text: text.trim(), files: e.clipboardData.files });
 });
 
+// ---------- the chat ----------
+const chat = makeChat({ $, esc, md, state, media, titleOf, icon, openMenu, sure, trouble, getJSON, resized: () => relayout(),
+  changed: async () => { try { absorbMeta(await getJSON("/api/meta")); afterChange(); } catch { /* it shows at the next load */ } } });
+
+async function checkChat() {
+  state.chatChecking = true;
+  renderPanel();
+  try {
+    state.chat = await postJSON("/api/chat", { check: true });
+    chat.sync();
+    if (state.chat.ready) toast("Claude is ready. Press Chat at the top");
+  } catch (e) { trouble("Couldn't check it", e); }
+  state.chatChecking = false;
+  renderPanel();
+}
+
 // ---------- wiring ----------
 document.addEventListener("click", (e) => {
   const tile = e.target.closest("a.tile");
@@ -2195,6 +2218,8 @@ document.addEventListener("click", (e) => {
   if (e.target.closest("[data-notice-ok]")) { markSeen(); return renderNotice(); }
   if (e.target.closest("[data-close-panel]")) $("#panel").close();
   if (e.target.closest("[data-doc-rest]") && it) return showDocText(it, true);
+  if (e.target.closest(".chat-open")) return chat.open();
+  if (e.target.closest("[data-chat-check]")) return checkChat();
   const drive = e.target.closest("[data-drive]");
   if (drive) return copyDrive(drive);
   const copyBtn = e.target.closest("[data-copy]");
@@ -2365,15 +2390,22 @@ document.addEventListener("keydown", (e) => {
   }
   if (topDialog() !== document.body) return;
   if (e.key === "/") { e.preventDefault(); $("#q").focus(); $("#q").select(); }
+  if (e.key === "c" && chat.ready()) { e.preventDefault(); chat.open(); }
   if (e.key === "s" && state.list.length) pickSeveral(state.picked ? null : new Set());
   if (e.key === "Escape" && state.picked) pickSeveral(null);
 });
 
 let resizeTimer, lastCols = 0;
-window.addEventListener("resize", () => {
-  clearTimeout(resizeTimer);
-  resizeTimer = setTimeout(() => { if (columnCount() !== lastCols) { lastCols = columnCount(); apply(); } }, 150);
-});
+// As many columns as fit now, keeping the post at the top of the screen there
+function relayout() {
+  if (columnCount() === lastCols || !state.items.length) return;
+  lastCols = columnCount();
+  const top = [...state.tiles.values()].find((t) => !t.hidden && t.getBoundingClientRect().bottom > 120), id = scrollY > 200 && top?.dataset.id;
+  apply();
+  while (id && state.more && !state.tiles.has(id)) renderMore();
+  if (id) state.tiles.get(id)?.scrollIntoView({ block: "center" });
+}
+window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(relayout, 150); });
 
 new IntersectionObserver((entries) => {
   if (entries.some((en) => en.isIntersecting) && state.more) renderMore();
