@@ -182,7 +182,10 @@ function placeOf(it) {
 const groupNames = () => [...new Set(Object.values(state.groups))].sort((a, b) => a.localeCompare(b));
 
 function matches(it) {
-  if (state.only) return !!state.onlyIds?.has(it.id) && !["bin", "hidden", null].includes(placeOf(it));
+  if (state.only) { // hidden and binned ones only when they were counted too
+    const place = placeOf(it);
+    return !!state.onlyIds?.has(it.id) && !!place && (state.only.includes("include_hidden") || !["bin", "hidden"].includes(place));
+  }
   if (placeOf(it) !== state.view) return false;
   if (state.cat !== "all" && categoryOf(it) !== (state.cat === "none" ? "" : state.cat)) return false;
   if (state.tag !== "all" && !hasTag(it, state.tag)) return false;
@@ -635,7 +638,7 @@ function look(change) {
 function showOnly(how) {
   $("#q").value = "";
   setQuery("", true);
-  look({ ...LOOK, q: "", only: how });
+  look({ ...LOOK, only: how });
   findOnly();
 }
 async function findOnly() {
@@ -2182,8 +2185,8 @@ async function checkChat() {
   renderPanel();
   try {
     state.chat = { ...state.chat, claude: await postJSON("/api/chat", { check: true }) };
+    if (state.chat.claude.ready) { chat.choose("claude"); toast("Claude is ready, and answers in the chat from now on"); }
     chat.sync();
-    if (state.chat.claude.ready) toast("Claude is ready. Choose it under the message box in the chat");
   } catch (e) { trouble("Couldn't check it", e); }
   state.chatChecking = false;
   renderPanel();

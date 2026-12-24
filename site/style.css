@@ -736,9 +736,11 @@ body.chatting { padding-right: 420px; }
 .say .save { font: 580 14.5px/1.4 var(--ui); }
 .say .save img { display: inline-block; width: 26px; height: 26px; margin-right: 7px; border-radius: 4px; object-fit: cover; vertical-align: -8px; }
 .say .by { display: block; margin-bottom: 3px; font-size: 13px; font-weight: 620; color: var(--muted); }
+.say .chat-instead { margin: 0 0 8px; font-size: 13px; line-height: 1.45; color: var(--muted); }
+.chat-instead .linkish { font-size: inherit; }
 .chat-found { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .chat-found .btn { height: auto; min-height: 32px; padding-block: 6px; text-align: left; white-space: normal; }
-#chat-with { margin: 4px 0 -6px; padding: 6px 4px; font-size: 13px; color: var(--muted); }
+#chat-with { max-width: 100%; margin: 4px 0 -6px; padding: 6px 4px; font-size: 13px; color: var(--muted); }
 .chat-trouble { margin-top: 10px; padding-left: 12px; border-left: 2px solid var(--pencil); font-size: 14.5px; }
 .chat-trouble p { margin: 0 0 8px; }
 .chat-doing { flex: none; margin: 0; padding: 0 20px 8px; font-size: 13.5px; color: var(--muted); }

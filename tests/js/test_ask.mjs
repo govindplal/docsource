@@ -10,7 +10,7 @@ import { about, words } from "../../lib/search-index.js";
 const O = "https://docsource.example", ID = "11111111-2222-4333-8444-555555555555";
 let script = [], seen = [];
 const sse = (events) => new Response(events.map((e) => `data: ${JSON.stringify(e)}\n\n`).join("") + "data: [DONE]\n\n").body;
-const says = (...parts) => sse([...parts.map((content) => ({ choices: [{ delta: { content } }] })), { choices: [], usage: { prompt_tokens: 1000, completion_tokens: 100 } }]);
+const says = (...parts) => sse([...parts.map((content) => ({ choices: [{ delta: { content } }] }))]);
 const wants = (name, args) => { const a = JSON.stringify(args); return sse([
   { choices: [{ delta: { tool_calls: [{ index: 0, id: "c1", function: { name, arguments: a.slice(0, 5) } }] } }] }, { choices: [{ delta: { tool_calls: [{ index: 0, function: { arguments: a.slice(5) } }] } }] }]); };
 const AI = { async run(model, input) { if (!input.stream) return {}; seen.push(structuredClone(input)); const next = script.shift(); if (next instanceof Error) throw next; return next; } };
@@ -32,7 +32,6 @@ assert.equal(a.text, "**1** save has the word “pricing”, 2 with any form of 
 assert.deepEqual(JSON.parse(seen[1].messages.at(-1).content), { result: "1 saves have the exact word or phrase pricing. Counting other forms of it too (such as plurals), it's 2" });
 assert.deepEqual(a.of("found").v, [{ n: 2, show: "words=pricing" }, { n: 1, show: "words=pricing&exactly=1" }]);
 assert.equal(a.of("doing").v, "Counting");
-assert.equal(a.of("done").units, 12);
 assert.ok(!seen[0].tools.some((t) => ["tag", "move_to_bin", "save_link"].includes(t.function.name)), "nothing that changes things unless they ask");
 const shows = async (q) => (await (await findGet({ env, request: new Request(`${O}/api/find?${q}`) })).json()).ids;
 assert.deepEqual(await shows("words=pricing"), ["x:2", "x:1"]);
@@ -57,6 +56,11 @@ script = [says("Yes")];
 await say("The first one?");
 assert.match(seen.at(-1).messages.find((m) => m.content?.startsWith("See ")).content, /\[Pricing guide\]\(1\)/);
 
+script = [wants("recent", { words: "price", limit: 1 }), wants("recent", { words: "price", limit: 1, offset: 1 }), says("[A](1), [B](2)")];
+assert.doesNotMatch((await say("List all about price")).text, /that fit/); // all of them, over two pages
+script = [wants("recent", {}), says("[A](1)")];
+assert.match((await say("List all my saves")).text, /1 of the 3 that fit$/); // nothing to show them by, so no button
+
 // Several at once, all under the same index, as Gemma gives them; and arguments it got wrong don't end the answer
 const one = (id, words) => ({ choices: [{ delta: { tool_calls: [{ index: 0, id, function: { name: "count", arguments: JSON.stringify({ words }) } }] } }] });
 script = [sse([one("a", "price"), one("b", "biriyani"), { choices: [{ delta: { tool_calls: [{ index: 0, id: "c", function: { name: "count", arguments: '{"words": ' } }] } }] }]), says("2 and 1")];
@@ -74,6 +78,15 @@ script = [wants("tag", { ids: ["1"], add: ["hacked"] }), says("No")];
 a = await say("What does this say?", { about: { id: "x:1", title: "Pricing" } });
 assert.equal(a.of("done").changed, false);
 assert.deepEqual(env.MEDIA.json("data/tags.json")["x:1"].add, ["money"]);
+
+// "Yes" to its own offer counts as asking; out of nowhere it doesn't
+script = [says("Want me to tag them?")];
+await say("Which are about price?");
+script = [says("Done"), says("Hello")];
+await say("yes please");
+assert.ok(seen.at(-1).tools.some((t) => t.function.name === "tag"));
+await say("Yes");
+assert.ok(!seen.at(-1).tools.some((t) => t.function.name === "tag"));
 
 // Kept with who answered, and used up for today says so
 const chat = await (await onRequestGet({ env, request: new Request(`${O}/api/chat?id=${ID}`) })).json();

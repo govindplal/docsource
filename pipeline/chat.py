@@ -5,6 +5,10 @@ own tools: no files, no commands, no web. Only the ones in TOOLS, from this libr
 saved pages are written by strangers and could try to talk it into something. For the same reason it can't fetch
 links or bin anything.
 
+When it can't answer (the plan's limit is reached, the token has expired…), the site has docsource's own AI
+answer instead (functions/api/chat.js), so that turn isn't kept here. Unless Claude had already changed something:
+doing it all again could do it twice.
+
 A chat is two files in R2: data/chats/<id>.json, what you see, and data/chats/<id>.jsonl, what Claude Code needs
 to carry on. For each turn it's let into the library with a token that ends with the turn.
 """
@@ -74,8 +78,8 @@ def trouble(text: str) -> dict:
     text = " ".join(str(text or "").split())
     if re.search(r"\b401\b|authenticat|oauth token|invalid api key|/login|not logged in|revoked", text, re.I):
         return {"t": "error", "kind": "token", "v": "Claude didn't accept your token. It may have expired: they last a year"}
-    if re.search(r"limit", text, re.I) and re.search(r"reset|usage|hit your|reached", text, re.I):
-        return {"t": "error", "kind": "limit", "v": f"Your Claude plan's limit is reached: {text[:200]}"}
+    if re.search(r"extra usage|limit", text, re.I) and re.search(r"reset|usage|hit your|reached", text, re.I):
+        return {"t": "error", "kind": "limit", "v": "Your Claude plan's limit is reached"}
     if re.search(r"\b(429|500|502|503|529)\b|overloaded|timed? ?out|connection", text, re.I):
         return {"t": "error", "kind": "busy", "v": "Claude couldn't be reached just now. Try again in a minute"}
     return {"t": "error", "kind": "other", "v": f"Claude stopped: {text[:200] or 'it gave no reason'}"}
@@ -86,6 +90,7 @@ class Reader:
 
     def __init__(self):
         self.text, self.did, self.error, self.ended = "", [], None, False
+        self.until = 0  # when a reached limit ends, in ms
 
     def read(self, line: str) -> list[dict]:
         try:
@@ -98,6 +103,9 @@ class Reader:
             bad = [s for s in e.get("mcp_servers") or [] if s.get("status") in ("failed", "needs-auth")]
             if bad:
                 self.error = {"t": "error", "kind": "library", "v": "Claude couldn't get into the library. Try again"}
+        elif kind == "rate_limit_event":
+            limit = e.get("rate_limit_info") or {}
+            self.until = int(limit.get("resetsAt") or 0) * 1000 if limit.get("status") == "rejected" else 0
         elif kind == "stream_event" and not e.get("parent_tool_use_id"):
             ev = e.get("event") or {}
             if ev.get("type") == "content_block_start" and (ev.get("content_block") or {}).get("type") == "text" and self.text:
@@ -116,6 +124,8 @@ class Reader:
             if e.get("is_error") or e.get("subtype") != "success":
                 said = e.get("result") or "; ".join(map(str, e.get("errors") or [])) or e.get("subtype")
                 self.error = trouble("It took too many steps. Ask for something smaller" if e.get("subtype") == "error_max_turns" else said)
+                if self.until:
+                    self.error = {**trouble("hit your limit"), "until": self.until}
         return out
 
     def _words(self, text: str) -> dict:
@@ -145,7 +155,7 @@ async def turn(store, site: str, session: str, message: str, about: dict | None,
     """Yields events for the page while Claude answers, then keeps the chat. Stopping it keeps what was said so far."""
     yield {"t": "start", "id": session}
     if not token:
-        yield {"t": "error", "kind": "token", "v": "There's no Claude token yet"}
+        yield {"t": "error", "kind": "token", "v": "There's no Claude token yet", "over": True}
         return
     # Stopped and asked something else at once: the last answer ends and is kept before this one starts
     while before := RUNNING.get(session):
@@ -195,6 +205,8 @@ async def turn(store, site: str, session: str, message: str, about: dict | None,
                     pass
     except TimeoutError:
         reader.error = {"t": "error", "kind": "other", "v": "That took more than 5 minutes, so it was stopped. Ask for something smaller"}
+    except Exception as e:  # not started at all, say: never kept as if it was stopped
+        reader.error = trouble(str(e))
     finally:
         if proc and proc.returncode is None:
             proc.kill()
@@ -202,7 +214,10 @@ async def turn(store, site: str, session: str, message: str, about: dict | None,
             store.delete(let)
         if not reader.ended and not reader.error:
             reader.text = f"{reader.text}\n\n*Stopped*".strip()
-        if reader.text or not reader.error:
+        changed = bool(CHANGES & set(reader.did))
+        if reader.error and not changed:
+            reader.error["over"] = True  # someone else can answer it from the start
+        elif reader.text or not reader.error:
             chat["messages"] += [{"by": "you", "text": message, **({"about": about} if about else {})}, {"by": "claude", "text": reader.text}]
             chat["updated_at"] = int(time.time())
             store.put_json(seen, chat)
@@ -214,7 +229,7 @@ async def turn(store, site: str, session: str, message: str, about: dict | None,
         now["over"].set()
     if reader.error:
         yield reader.error
-    yield {"t": "done", "id": session, "title": chat["title"], "changed": bool(CHANGES & set(reader.did))}
+    yield {"t": "done", "id": session, "title": chat["title"], "changed": changed}
 
 
 def since(messages: list) -> str:
@@ -247,7 +262,9 @@ async def try_token(token: str, model: str = "haiku") -> dict:
             said = {"is_error": True, "result": (err or out).decode(errors="replace")[-300:]}
         if isinstance(said, list):
             said = next((x for x in reversed(said) if x.get("type") == "result"), {"is_error": True})
-        return {"ready": False, "problem": trouble(said.get("result"))["v"]} if said.get("is_error") else {"ready": True, "problem": ""}
+        wrong = trouble(said.get("result")) if said.get("is_error") else None
+        # At its limit, the token still works: the chat finds out when it ends
+        return {"ready": False, "problem": wrong["v"]} if wrong and wrong["kind"] != "limit" else {"ready": True, "problem": "", "until": 0}
     except TimeoutError:
         return {"ready": False, "problem": "Claude didn't answer in 90 seconds. Try again"}
     finally:

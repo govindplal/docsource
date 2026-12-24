@@ -43,7 +43,7 @@ It takes a minute or two. The AI also picks a category and tags, and hides posts
 **Thinking it through**
 - Type a question in the search box and press Enter: "how many of my saves mention pricing?", "which restaurants in Kochi did I save?", "where do these roadmaps disagree?". The chat opens beside your library and answers from what you saved. Counts are exact, and a button shows you the saves behind them
 - It links what it mentions, and can tag, list, connect or note things when you ask. **Chat** opens it too, and so does **More → Talk about it** on an open save
-- docsource's own AI answers, for free. If you have a Claude plan, you can have Claude answer instead for harder thinking. [How to switch it on](#chat-with-claude)
+- docsource's own AI answers, for free. If you connect your Claude plan, Claude answers instead, and the free AI takes over whenever Claude can't, such as when your plan's limit is reached. [How to connect it](#chat-with-claude)
 
 **With Claude or another AI app**
 - Let it search your library and save things for you. In the app, add your site's address with `/mcp` at the end, such as `https://docsource.pages.dev/mcp`, as a custom connector. Then sign in and choose whether it may make changes. It can never delete anything for good
@@ -102,7 +102,7 @@ On your site, open **⋯ → Agents and sources**. Each one has its steps there
 "Tell the AI" works as it is. For rules that run on their own, make a [Modal](https://modal.com) account, add its token to GitHub's secrets as `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`, then run **Actions → AI for planning and rules (Modal)**. It also makes the hourly sync really start every hour, which GitHub alone often doesn't
 
 ### Chat with Claude
-The chat works without this, on docsource's own free AI. This adds Claude as a second choice, under the message box. It runs Claude Code, Anthropic's own program, on your Modal account and signed in as you. You need a Claude plan (Pro or above) and the Modal account from step 9
+The chat works without this, on docsource's own free AI. With this, Claude answers first, and the free AI steps in when Claude can't. It runs Claude Code, Anthropic's own program, on your Modal account and signed in as you. You need a Claude plan (Pro or above) and the Modal account from step 9
 1. On GitHub, run **Actions → Chat with Claude (Modal)**
 2. On your site, open **⋯ → Agents and sources → Chat with Claude** and follow the steps there
 

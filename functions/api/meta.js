@@ -46,8 +46,9 @@ export async function onRequestGet({ env }) {
       connections: connections.pairs || {}, // "idA|idB" → { kept, no, n }: what you said goes together
       activity: (activity.events || []).slice(-200), // what you and the rules did, newest last
       rule_state: ruleState, // per rule: whether older posts are done yet, how many were checked and done
-      // Who can answer in the chat (functions/api/chat.js): docsource's own AI, and Claude (null: not on Modal yet)
-      chat: { free: !!(env.AI && env.DB), claude: chat && { ready: !!chat.ready, problem: chat.problem || "" } },
+      // Who can answer in the chat (functions/api/chat.js): docsource's own AI, and Claude (null: not on Modal yet;
+      // until: when its limit ends)
+      chat: { free: !!(env.AI && env.DB), claude: chat && { ready: !!chat.ready, problem: chat.problem || "", until: chat.until || 0 } },
       settings, // away_minutes: how long you're away before rules do older posts
       status: {
         last_run: state.last_run || null, running: state.running || null, queue: queue.length, inbox: waitingFiles,

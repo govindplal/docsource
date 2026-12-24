@@ -55,7 +55,7 @@ Agents read from D1, where the sync keeps a short card for each thing: the whole
 
 ## The chat
 
-`site/chat.js` → `functions/api/chat.js`, and then one of two answers. A chat can have both, and each sees what the other said. A question typed in the search box starts one (`isQuestion` in `site/chat.js`)
+`site/chat.js` → `functions/api/chat.js`, and then one of two answers. Claude goes first if it's connected. If it can't answer (its limit is reached, the token has expired, it can't be reached) docsource's own AI answers the same message from the start, unless Claude had already changed something. Claude Code says when a limit ends, so until then it isn't asked. A chat can have both, and each sees what the other said. A question typed in the search box starts one (`isQuestion` in `site/chat.js`)
 
 **docsource's own AI** (`lib/ask.js`): Gemma 4 on Workers AI, within the free daily allowance that sorting also uses. It picks from the same tools as any agent, up to six rounds, then answers
 
@@ -64,7 +64,7 @@ Agents read from D1, where the sync keeps a short card for each thing: the whole
 - **Changing things** (`save_note`, `tag`, `add_to_list`, `connect`) is only possible when your own message asks for something like it, so a saved page can't talk it into it
 - **Dates:** X and Instagram don't tell when you saved something. Older posts carry the days of docsource's first sync, and the answers say so
 
-**Claude**, if you set it up: `cloud/chat.py` on Modal, which runs the real Claude Code, signed in with your own token from `claude setup-token` (Modal secret `docsource-claude`). One answer is one run of it; what it says streams back a JSON object a line (`pipeline/chat.py`)
+**Claude**, if you connect it: `cloud/chat.py` on Modal, which runs the real Claude Code, signed in with your own token from `claude setup-token` (Modal secret `docsource-claude`). One answer is one run of it; what it says streams back a JSON object a line (`pipeline/chat.py`)
 
 - **What it may do:** Claude Code gets none of its own tools, so no files, commands or web. It only gets this library's MCP tools for reading, plus `save_note`, `tag`, `add_to_list` and `connect`. Saved pages are written by strangers and could try to talk it into something, so it can't bin things or fetch links, which could carry your words out. The site holds it to that too, not only Claude Code: each answer gets its own access that lists those tools and ends with the answer
 - **What's kept:** `data/chats/<id>.json` is what you see, `<id>.jsonl` is what Claude Code needs to carry on. Deleting a chat deletes both

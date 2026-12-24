@@ -30,11 +30,21 @@ open(file, "a").write(said.replace("\\n", " ") + "\\n")
 if "expired" in said:
     say(type="result", subtype="success", is_error=True, result="Failed to authenticate. API Error: 401 OAuth token has expired")
     sys.exit(1)
+def limit():
+    say(type="rate_limit_event", rate_limit_info={"status": "rejected", "resetsAt": 1798119200, "rateLimitType": "five_hour"})
+    say(type="result", subtype="success", is_error=True, result="You've hit your 5-hour limit · resets 1:33pm (UTC)")
+    sys.exit(1)
+if "used up" in said:
+    limit()
 say(type="stream_event", event={"type": "content_block_start", "content_block": {"type": "text"}})
 words("Turn %d. " % (turns + 1))
 if "slowly" in said:
     time.sleep(20)
+if "halfway" in said:
+    limit()
 say(type="assistant", message={"content": [{"type": "tool_use", "name": "mcp__docsource__tag", "input": {}}]})
+if "after a change" in said:
+    limit()
 say(type="stream_event", event={"type": "content_block_start", "content_block": {"type": "text"}})
 words("Done")
 say(type="result", subtype="success", is_error=False, result="Done")
@@ -96,9 +106,26 @@ class ChatTests(unittest.TestCase):
     def test_when_it_goes_wrong(self):
         self.assertEqual([e.get("kind") for e in asyncio.run(self.say("expired"))], [None, "token", None])
         self.assertIsNone(self.store.get_json(f"data/chats/{SESSION}.json"))  # nothing was said, so nothing's kept
+        os.environ["PATH"] = "/nowhere"  # it can't even start: nothing's kept, and someone else can answer
+        self.assertTrue(asyncio.run(self.say("hi"))[1]["over"])
+        os.environ["PATH"] = f"{self.bin}:{self.path}"
+        self.assertIsNone(self.store.get_json(f"data/chats/{SESSION}.json"))
         self.assertEqual(asyncio.run(self.say("hi", token=""))[-1]["kind"], "token")
+        # At the plan's limit someone else answers, so nothing's kept, unless something was changed already
+        for said, over in (("used up", True), ("halfway", True), ("after a change", None)):
+            error = next(e for e in asyncio.run(self.say(said)) if e["t"] == "error")
+            self.assertEqual((error["kind"], error["until"], error.get("over")), ("limit", 1798119200000, over))
+            self.assertEqual(self.store.get_json(f"data/chats/{SESSION}.json") is None, bool(over))
+        self.assertEqual(chat.trouble("You're out of extra usage · resets 3pm")["kind"], "limit")
         self.assertEqual(chat.trouble("You've hit your limit · resets 3pm")["kind"], "limit")
         self.assertEqual(chat.trouble("API Error: 529 Overloaded")["kind"], "busy")
+
+    def test_what_the_free_ai_said_reaches_claude(self):
+        self.store.put_json(f"data/chats/{SESSION}.json", {"id": SESSION, "title": "T", "messages": [{"by": "you", "text": "How many?"}, {"by": "docsource", "text": "Forty"}]})
+        asyncio.run(self.say("And now?"))
+        self.assertIn("The library’s own AI: Forty", self.seen()["said"])
+        asyncio.run(self.say("Again?"))
+        self.assertNotIn("Forty", self.seen()["said"])
 
     def test_stopped_and_asked_again_at_once(self):
         async def both():
