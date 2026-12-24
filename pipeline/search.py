@@ -12,6 +12,7 @@ sorting uses, so the sync needs no Cloudflare token.
 
 R2 layout:
   search/state.json                    what's indexed, so a run only redoes what changed
+  search/meaning.npz                   what each save is about, packed, to weigh connections (weights.py)
   search/segments/<platform>_<id>.json what's said, with times, per video (Modal job or the sync)
   search/vectors/<platform>_<id>.json  full-size (768) copies of the post's vectors, so the index
                                        can change size later without embedding everything again
@@ -34,7 +35,7 @@ from pathlib import Path
 
 import requests
 
-from . import config, docs, media as mediautil
+from . import config, docs, media as mediautil, weights
 from .store import Store
 
 VERSION = 1           # bump to rebuild everything
@@ -698,6 +699,18 @@ def index(store: Store, items: dict[str, dict], deadline: float, proof, transcri
                 save_state()
                 last_save = time.time()
     flush(force=True)
+
+    # 3. How strongly each one is connected to the others
+    def meaning(i: str) -> list[list[float]]:
+        have = (store.get_json(vectors_key(i), None) or {}).get("v") or {}
+        tags = (["p"] if "p" in have else []) + [t for t in have if t.startswith("c")]
+        return [shorten(decode(have[t]["b"])) for t in tags] if tags[:1] == ["p"] else []
+
+    if vectors_ready:
+        try:
+            counts.update(weights.update(store, site, known, meaning))
+        except Exception as e:  # connections can wait for the next run
+            log(f"search: couldn't weigh connections: {str(e)[:200]}")
     save_state()
     if site.used_up:
         log("search: Workers AI's free allowance is used up for today; vectors continue next run")

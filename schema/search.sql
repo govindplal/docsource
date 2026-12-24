@@ -15,6 +15,10 @@ CREATE TABLE IF NOT EXISTS posts (
 );
 CREATE INDEX IF NOT EXISTS posts_saved ON posts (saved_at DESC);
 
+-- What each save is connected to, strongest first: [[id, weight], …] (pipeline/weights.py). The site makes
+-- this table itself on a database made before it existed
+CREATE TABLE IF NOT EXISTS near (id TEXT PRIMARY KEY, others TEXT NOT NULL) WITHOUT ROWID;
+
 -- kind: caption, notes (the AI's title, summary, content, tags, place), screen (text on screen),
 -- doc (a piece of a document's text), said (what's said: media is the video's name in the post, start its second)
 CREATE VIRTUAL TABLE IF NOT EXISTS passages USING fts5(

@@ -1027,8 +1027,8 @@ function postHTML(it) {
 }
 
 const whoLine = (it, who, facts) => `<div class="who-line"><strong>${esc(who)}</strong>${facts.filter(Boolean).map((f) => `<span>${esc(f)}</span>`).join("")}${originalHTML(it)}</div>`;
-// What's yours to do with it, after what it says: what it goes with, tags, telling the AI
-const yoursHTML = (it) => `<section class="goes" id="goes" hidden></section>${tagsHTML(it)}
+// What's yours to do with it, after what it says: tags, what it's connected to, telling the AI
+const yoursHTML = (it) => `${tagsHTML(it)}<section class="goes" id="goes" hidden></section>
   ${it.status === "ok" ? `<section class="ask" id="ask">${askHTML(it)}</section>` : ""}${factsHTML(it)}`;
 
 // Where it lives and what the AI made of it. What you can change is in the More menu
@@ -1125,7 +1125,7 @@ async function toList(its, { id, name, off }) {
 
 // ---------- connections: what a save goes with ----------
 // Made by themselves, like the AI's tags: × takes one off for good, and you can add your own. Two things connect
-// when they're close in meaning (from the search index). Sharing words or tags is never enough, but when the
+// when they're close in meaning: the sync gives every pair a weight, and all the very close ones show. Sharing words or tags is never enough, but when the
 // meaning is only fairly close it settles it. Measured on a library of 2,400: from .78 up pairs belong together,
 // under .74 most don't
 const CLOSE = .78, FAIRLY = .74, SAME_LINK = .7;
@@ -1165,10 +1165,12 @@ function connectionsOf(it) {
     // Only close in meaning: say what the other one is about, so you can see for yourself
     const why = said?.kept ? (by ? `Connected by ${by}` : "You connected these")
       : link ? `Both mention ${link}` : shared.length ? `Both about ${joinWords(shared)}` : same ? `Both in ${same}` : o.ai?.summary || o.doc?.about || "Close in meaning";
-    out.push({ it: o, kept: !!said?.kept, score, why });
+    out.push({ it: o, kept: !!said?.kept, sure: near >= CLOSE || !!said?.n, score, why });
   }
-  // The best of them, leaning towards different topics and people: those are the ones you wouldn't think of
-  const kept = out.filter((x) => x.kept).sort((a, b) => b.score - a.score), rest = out.filter((x) => !x.kept), pick = [];
+  // Yours, then all the very close ones. With fewer than five, the best of the weaker ones fill in, leaning towards
+  // different topics and people: those are the ones you wouldn't think of
+  const strongest = (a, b) => b.score - a.score, kept = out.filter((x) => x.kept).sort(strongest);
+  const pick = out.filter((x) => !x.kept && x.sure).sort(strongest), rest = out.filter((x) => !x.kept && !x.sure);
   const worth = (x) => x.score - pick.filter((y) => categoryOf(y.it) === categoryOf(x.it)).length * .015 - pick.filter((y) => whoOf(y.it) === whoOf(x.it)).length * .02
     - (pick.some((y) => titleOf(y.it) === titleOf(x.it)) ? 1 : 0);
   while (pick.length < 5 && rest.length) {
@@ -1195,7 +1197,7 @@ function renderConnections(it, none = state.near.has(it.id) ? "Nothing close eno
   const typing = box.contains(document.activeElement);
   if (typing) return; // you're looking for one to connect
   const picture = (o) => { const m = allMedia(o)[0], src = o.doc?.cover || m?.thumb || m?.poster || (m?.type === "image" ? m.key : ""); return src ? `<img src="${media(src)}" alt="" loading="lazy">` : `<span class="no-pic" aria-hidden="true">${esc((titleOf(o).match(/[\p{L}\p{N}]/u) || ["·"])[0].toUpperCase())}</span>`; };
-  box.innerHTML = `<h3>Connected to</h3>
+  box.innerHTML = `<h3>Connected to${found.length > 5 ? ` <span class="n">${found.length}</span>` : ""}</h3>
     ${found.length ? `<ul class="near">${found.map(({ it: o, kept, why }) => `<li${kept ? ' class="kept"' : ""}>
       <a href="#p/${encodeURIComponent(o.id)}" data-follow="${esc(o.id)}">${picture(o)}<span class="go-t"><b>${esc(titleOf(o))}</b><span>${esc(why)}</span></span></a>
       <button class="icon-btn plain small" type="button" data-unconnect="${esc(o.id)}" aria-label="Disconnect: ${esc(titleOf(o))}" title="Disconnect"><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M5 5l8 8M13 5l-8 8"/></svg></button></li>`).join("")}</ul>` : `<p class="why">${none}</p>`}

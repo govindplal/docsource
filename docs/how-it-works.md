@@ -61,11 +61,12 @@ Planning ("Tell the AI") and rules use Gemma 4 on a Modal GPU (`cloud/brain.py`)
 
 ## Connections
 
-"Connected to", on every open save. They make themselves when it's opened: `lib/connections.js` asks Vectorize what's closest in meaning (`/api/related`), and up to five show, leaning towards different topics and people, each with the reason. Two things connect when they're
+Every pair of saves has a weight: how close they are in meaning, from 0 to 1. Each sync works it out from the vectors it already has (`pipeline/weights.py`), and keeps each save's connections in D1, strongest first: all the very close ones, and the weaker ones down to .65 too (at least the 50 closest). A save that's newer than the last sync asks Vectorize instead. Agents get the weaker ones as well, with their weights
 
-- very close in meaning (.78 and up), or
-- fairly close (.74) and share a tag few others have, or a place, or
-- somewhat close (.70) and mention the same link
+"Connected to", on every open save, shows
+
+- all that are very close in meaning (.78 and up), however many
+- if that's fewer than five, the best of the weaker ones, leaning towards different topics and people: fairly close (.74) with a tag few others have, or a place, in common, or somewhat close (.70) and mentioning the same link
 
 Sharing words or tags alone never connects two things. The numbers come from reading pairs in a library of 2,400: under .74 most didn't belong together. No AI is called for this
 

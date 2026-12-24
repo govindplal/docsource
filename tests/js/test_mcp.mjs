@@ -237,18 +237,24 @@ assert.equal((await call("search", { query: "edges tools" })).results[0].title, 
 
 // Connections: what's close in meaning, less what you dismissed, after the ones you made
 import { connect, near } from "../../lib/connections.js";
-env.VECTORS = { queryById: async (id) => ({ matches: [["ig:abc#p", 0.99], [`${r.note}#p`, 0.8], [`${r.note}#c1`, 0.79], ["x:123#p", 0.6]].filter(([v]) => v !== `${id}#p`).map(([v, score]) => ({ id: v, score })) }) };
-assert.deepEqual(await near(env, "ig:abc"), [{ id: r.note, score: 0.8 }, { id: "x:123", score: 0.6 }]);
-assert.deepEqual((await call("connections", { id: "ig:abc" })).connections.map((x) => [x.id, x.closeness]), [[r.note, 0.8]]);
+const other = (await call("save_note", { title: "Something else", text: "Only a little like it" })).id;
+env.VECTORS = { queryById: async (id) => ({ matches: [["ig:abc#p", 0.99], [`${r.note}#p`, 0.8], [`${r.note}#c1`, 0.79], [`${other}#p`, 0.7], ["x:123#p", 0.6]].filter(([v]) => v !== `${id}#p`).map(([v, score]) => ({ id: v, score })) }) };
+assert.deepEqual(await near(env, "ig:abc"), [{ id: r.note, score: 0.8 }, { id: other, score: 0.7 }, { id: "x:123", score: 0.6 }]);
+assert.deepEqual((await call("connections", { id: "ig:abc" })).connections.map((x) => [x.id, x.connected, x.weight]), [[r.note, true, 0.8], [other, false, 0.7]]); // the weaker one too, with its weight. x:123 is in the bin
 await call("connect", { a: r.note, b: "ig:abc" });
 const together = (await call("connections", { id: "ig:abc" })).connections;
 assert.equal(together[0].connected, true);
 assert.match(Object.values(env.MEDIA.json("data/connections.json").pairs)[0].by, /^agent:/);
 await connect(env, "ig:abc", r.note, "open");
 await connect(env, "ig:abc", r.note, "no");
-assert.equal((await call("connections", { id: "ig:abc" })).connections.length, 0);
+assert.deepEqual((await call("connections", { id: "ig:abc" })).connections.map((x) => x.id), [other]);
 assert.deepEqual(Object.values((await connect(env, r.note, "ig:abc", "clear")).pairs).map((p) => p.n), [1]);
 await assert.rejects(connect(env, "ig:abc", "ig:abc", "keep"), /same thing/);
+// Once the sync has weighed them, its weights are used
+import { near as weigh } from "../../lib/search-index.js";
+await weigh(env, [["ig:abc", '[["x:123",0.91]]'], ["x:123", '[["ig:abc",0.91]]']]);
+assert.deepEqual(await near(env, "ig:abc"), [{ id: "x:123", score: 0.91 }]);
+await weigh(env, [["ig:abc", ""]]);
 delete env.VECTORS;
 assert.deepEqual(await near(env, "ig:abc"), []);
 
