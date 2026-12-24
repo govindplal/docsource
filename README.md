@@ -31,6 +31,7 @@ It takes a minute or two. The AI also picks a category and tags, and hides posts
 - Narrow it down by source, kind, category or tag
 
 **Going through what you saved**
+- The library opens with what came in today and over the three days before, grouped by day. Everything older is under **Earlier**
 - Open one, and everything you can do with it is one press away: put it on a list, tag it, tell the AI, or bin it and go on to the next. Changed your mind? Press **Undo**
 - **Connected to** shows other things you saved about the same idea, and why. The connections make themselves. Press × on one that's wrong and it won't come back, or connect anything else yourself
 - **Pick several** to list, tag, move or bin them together

@@ -290,6 +290,7 @@ async function refreshMeta() {
         apply();
       }
     }
+    if (!busy && state.today !== dayStart() && window.scrollY < 400) apply(); // left open overnight: Today is another day
     // A sync's rules did something: show it
     if (!busy && (meta.activity || []).at(-1)?.id !== state.activity.at(-1)?.id) {
       absorbMeta(meta);
@@ -690,7 +691,7 @@ function renderBulk() {
 function renderWaiting() {
   resetGrid();
   $("#grid").setAttribute("aria-busy", "true");
-  state.cols.forEach((c, i) => { c.innerHTML = [0, 1, 2].map((k) => `<div class="wait" style="aspect-ratio: 1 / ${[0.75, 1.2, 0.95, 1.35, 0.62][(i * 2 + k) % 5]}"></div>`).join(""); });
+  sectionFor(PLAIN).cols.forEach((c, i) => { c.innerHTML = [0, 1, 2].map((k) => `<div class="wait" style="aspect-ratio: 1 / ${[0.75, 1.2, 0.95, 1.35, 0.62][(i * 2 + k) % 5]}"></div>`).join(""); });
 }
 
 function resetGrid() {
@@ -698,23 +699,69 @@ function resetGrid() {
   const grid = $("#grid");
   grid.innerHTML = "";
   grid.removeAttribute("aria-busy");
-  state.cols = Array.from({ length: columnCount() }, () => {
-    const c = document.createElement("div");
-    c.className = "col";
-    grid.append(c);
-    return c;
-  });
+  state.sections = new Map();
+}
+
+// ---------- the latest, by day ----------
+// The library opens with what came in today and on the three days before, under a heading each. The rest is Earlier
+const DAYS_BACK = 3, EARLIER = DAYS_BACK + 1, PLAIN = -1; // PLAIN: a grid without headings
+const IMPORT = 200; // a day with more than this is when a whole library was brought in, not when it was saved
+const dayStart = (back = 0) => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() - back).getTime() / 1000; };
+
+// Which day each post goes under, or null when days don't matter: a search, a list, or nothing new lately
+function findDays() {
+  const starts = Array.from({ length: EARLIER }, (_, k) => dayStart(k));
+  const day = (it) => { const k = starts.findIndex((t) => (it.saved_at || 0) >= t); return k < 0 ? EARLIER : k; };
+  state.today = starts[0];
+  state.dayOf = null;
+  if (state.view !== "library" || state.q) return;
+  const came = Array(EARLIER + 1).fill(0);
+  for (const it of state.items) came[day(it)]++;
+  const imported = came.findIndex((n) => n > IMPORT);
+  const dayOf = (it) => { const k = day(it); return imported >= 0 && k >= imported ? EARLIER : k; };
+  if (state.list.some((it) => dayOf(it) !== EARLIER)) state.dayOf = dayOf;
+}
+
+function sectionFor(k) {
+  if (state.sections.has(k)) return state.sections.get(k);
+  const el = document.createElement("section"), grid = document.createElement("div");
+  grid.className = "grid";
+  const cols = Array.from({ length: columnCount() }, () => Object.assign(document.createElement("div"), { className: "col" }));
+  grid.append(...cols);
+  if (k !== PLAIN) {
+    const name = k === EARLIER ? "Earlier" : ["Today", "Yesterday"][k] || new Date(dayStart(k) * 1000).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
+    el.className = "day";
+    el.innerHTML = `<h2>${esc(name)} <span></span></h2>`;
+  }
+  el.append(grid);
+  const later = [...state.sections].filter(([x]) => x > k).sort((a, b) => a[0] - b[0])[0]?.[1].el;
+  $("#grid").insertBefore(el, later || null);
+  state.sections.set(k, { el, cols });
+  return state.sections.get(k);
+}
+
+// How many each day has. A day whose posts are all gone loses its heading
+function countDays() {
+  if (!state.dayOf) return;
+  const n = new Map();
+  for (const it of state.list) { const k = state.dayOf(it); n.set(k, (n.get(k) || 0) + 1); }
+  for (const [k, { el }] of state.sections) {
+    el.hidden = !n.get(k);
+    el.querySelector("h2 span").textContent = (n.get(k) || 0).toLocaleString();
+  }
 }
 
 // Lay the grid out afresh, for a different search or filter
 function apply() {
   listUp();
+  findDays();
   resetGrid();
   renderMore();
 }
 
 // Something in it changed: take out what no longer belongs and redo the rest in place, so you stay where you were
 function refresh(changed = []) {
+  if (state.today !== dayStart()) return apply(); // it's a new day
   listUp();
   const now = new Map(state.list.map((x) => [x.id, x]));
   for (const [id, tile] of state.tiles) {
@@ -726,6 +773,7 @@ function refresh(changed = []) {
     }
   }
   if (state.list.some((x) => !state.tiles.has(x.id)) && $("#more").getBoundingClientRect().top < innerHeight + 1200) renderMore();
+  countDays();
 }
 
 // What belongs in the grid now, and the line above it
@@ -814,9 +862,10 @@ function renderMore() {
     if (state.tiles.has(x.id)) continue;
     if (!room--) { state.more = true; break; }
     const tile = tileFor(x);
-    state.cols.reduce((a, b) => (b.offsetHeight < a.offsetHeight ? b : a)).append(tile);
+    sectionFor(state.dayOf ? state.dayOf(x) : PLAIN).cols.reduce((a, b) => (b.offsetHeight < a.offsetHeight ? b : a)).append(tile);
     state.tiles.set(x.id, tile);
   }
+  countDays();
 }
 
 function badge(it) {

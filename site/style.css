@@ -189,6 +189,9 @@ main { padding: 18px clamp(14px, 3vw, 36px) 64px; }
   .wait { animation: wait 1.4s ease-in-out infinite alternate; }
   @keyframes wait { to { opacity: .25; } }
 }
+.day + .day { margin-top: 44px; }
+.day > h2 { margin: 0 0 14px; font-size: 20px; font-weight: 660; letter-spacing: -.01em; }
+.day > h2 span { margin-left: 6px; font-size: 13px; font-weight: 400; letter-spacing: 0; color: var(--muted); font-variant-numeric: tabular-nums; }
 .grid { display: flex; gap: var(--gap); align-items: flex-start; }
 .col { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: calc(var(--gap) + 6px); }
 .more { height: 1px; }
