@@ -1791,7 +1791,8 @@ function agentsHTML() {
   if (!a) return "<p>Loading…</p>";
   if (a.error) return `<p>Couldn't load this (${esc(a.error)})</p>`;
   const copy = (text, label) => `<div class="copy"><code>${esc(text)}</code><button class="btn" type="button" data-copy="${esc(text)}" aria-label="Copy ${label}">Copy</button></div>`;
-  const nt = a.sources.notion, gd = a.sources.drive;
+  const nt = a.sources.notion;
+  const others = a.agents.filter((c) => !isDrive(c)); // Drive has its own section, further down
   const failed = Object.values(state.status?.docs_failed || {});
   const seen = (s) => (s.updated_at ? `, last checked ${ago(s.updated_at)}` : "");
   return `<section><h3>Connect an agent</h3>
@@ -1799,8 +1800,8 @@ function agentsHTML() {
       ${copy(a.address, "the address")}
       <details><summary>Claude Code</summary><p>Run this, then /mcp to sign in</p>${copy(`claude mcp add --transport http docsource ${a.address}`, "the command")}</details>
     </section>
-    <section><h3>Connected</h3>
-      ${a.agents.length ? `<ol class="rules">${a.agents.map((c) => `<li><div class="rule-top"><p class="t">${esc(c.name)}</p><button class="linkish danger" type="button" data-revoke="${esc(c.id)}">Disconnect</button></div>
+    <section><h3>Connected agents</h3>
+      ${others.length ? `<ol class="rules">${others.map((c) => `<li><div class="rule-top"><p class="t">${esc(c.name)}</p><button class="linkish danger" type="button" data-revoke="${esc(c.id)}">Disconnect</button></div>
         <p class="d">${MAY[c.scopes.join()] || esc(c.scopes.join(", "))}. ${c.used_at ? `Last used ${ago(c.used_at / 1000)}` : "Not used yet"}</p></li>`).join("")}</ol>` : "<p>Nothing yet</p>"}
       ${state.newToken ? `<div class="token"><p><b>Copy this token now</b>, it isn't shown again. Anyone who has it can do what you allowed</p>${copy(state.newToken, "the token")}</div>` : ""}
       <details><summary>Make a token, for an app that can't sign in</summary>
@@ -1830,9 +1831,22 @@ function agentsHTML() {
         <li>The next sync starts bringing your pages in, and edits follow every hour</li></ol>
         <p>To share only some pages, use the token of an internal connection instead, and choose its pages in Notion</p></details>
     </section>
-    <section><h3>Google Drive</h3>
-      ${gd ? `<p>${gd.docs.toLocaleString()} ${gd.docs === 1 ? "file" : "files"} read${seen(gd)}</p>` : "<p>Not connected</p>"}
-      <details${gd ? "" : " open"}><summary>${gd ? "How it's set up" : "Set it up"}</summary>
+    ${driveHTML(a)}
+    ${failed.length ? `<section><h3>Couldn't be read</h3><ul class="failed">${failed.slice(-20).reverse().map((f) => `<li>${esc(f.title || "A file")}: ${esc(f.why)}</li>`).join("")}</ul></section>` : ""}`;
+}
+
+// Google Drive, said once: whether its script is running, and what has come in
+const isDrive = (c) => c.name === "Google Drive" && c.scopes.join() === "docs";
+function driveHTML(a) {
+  const links = a.agents.filter(isDrive), used = Math.max(0, ...links.map((c) => c.used_at || 0));
+  const { docs, waiting } = a.sources.drive, files = (n) => `${n.toLocaleString()} ${n === 1 ? "file" : "files"}`;
+  const came = [docs && `${files(docs)} read`, waiting && `${files(waiting)} waiting for the next sync`].filter(Boolean).join(", ");
+  const how = used ? `Connected, last checked ${ago(used / 1000)}. ${came || "Nothing has come in yet. Put files in your <code>docsource</code> folder: it looks every hour"}`
+    : links.length ? "The script is copied but hasn't run yet"
+    : came ? `Not connected. What it sent before is still here: ${came}` : "Not connected";
+  return `<section><div class="rule-top"><h3>Google Drive</h3>${links.length ? `<button class="linkish danger" type="button" data-revoke="${links.map((c) => esc(c.id)).join(" ")}">Disconnect</button>` : ""}</div>
+      <p>${how}</p>
+      <details${used ? "" : " open"}><summary>${used ? "How it's set up" : "Set it up"}</summary>
         <p>A small script in your own Google account sends what you put in a Drive folder named “docsource”, and nothing from outside it: Google Docs, Sheets and Slides, PDFs, Word files and the like. It can't change anything in your Drive</p>
         <ol class="steps"><li>In <a href="https://drive.google.com/drive/my-drive" target="_blank" rel="noopener">your Drive</a>, make a folder named <code>docsource</code> and move in what you want here. Folders inside it count too</li>
         <li><button class="btn small" type="button" data-drive="script">Copy the script</button> It comes with its own token, which can only send documents in</li>
@@ -1840,8 +1854,7 @@ function agentsHTML() {
         <li>So Google lets it read and nothing more: in Project Settings (the gear) tick “Show appsscript.json”, <button class="btn small" type="button" data-drive="settings">Copy the settings</button> and paste them over that file</li>
         <li>Back in Code.gs, choose <code>start</code> at the top and press Run. Google asks you to allow it, and warns that it isn't verified, because it's your own script: choose Advanced, then Go to the project</li>
         <li>That's it. It sends the folder once, then what's new or edited in it every hour. Something you take out of the folder stays here until you bin it</li></ol></details>
-    </section>
-    ${failed.length ? `<section><h3>Couldn't be read</h3><ul class="failed">${failed.slice(-20).reverse().map((f) => `<li>${esc(f.title || "A file")}: ${esc(f.why)}</li>`).join("")}</ul></section>` : ""}`;
+    </section>`;
 }
 
 // The Drive script, with its token and this site's address already in it
@@ -2138,8 +2151,8 @@ document.addEventListener("click", (e) => {
   }
   const revoke = e.target.closest("[data-revoke]");
   if (revoke) {
-    const c = state.agents?.agents.find((x) => x.id === revoke.dataset.revoke);
-    if (c) sure(`Disconnect ${c.name}?`, "It can't use docsource any more, until you connect it again", "Disconnect").then((yes) => yes && agentsPost({ revoke: c.id }));
+    const ids = revoke.dataset.revoke.split(" "), c = state.agents?.agents.find((x) => x.id === ids[0]);
+    if (c) sure(`Disconnect ${c.name}?`, "It can't use docsource any more, until you connect it again", "Disconnect").then(async (yes) => { if (yes) for (const id of ids) await agentsPost({ revoke: id }); });
     return;
   }
   const dropRule = e.target.closest("[data-rule-delete]");

@@ -9,9 +9,9 @@ import { readJSON } from "../../lib/actions.js";
 const json = (data, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
 
 export async function onRequestGet({ request, env }) {
-  const [agents, nt, gd] = await Promise.all([listAgents(env), readJSON(env.MEDIA, "data/sources/nt.json", null), readJSON(env.MEDIA, "data/sources/gd.json", null)]);
+  const [agents, inbox, nt, gd] = await Promise.all([listAgents(env), env.MEDIA.list({ prefix: "docs-inbox/gd_", limit: 1000 }), readJSON(env.MEDIA, "data/sources/nt.json", null), readJSON(env.MEDIA, "data/sources/gd.json", null)]);
   const brief = (s) => s && { docs: Object.keys(s.docs || {}).length, updated_at: s.updated_at, error: s.error };
-  return json({ address: `${new URL(request.url).origin}/mcp`, agents, sources: { notion: brief(nt), drive: brief(gd) } });
+  return json({ address: `${new URL(request.url).origin}/mcp`, agents, sources: { notion: brief(nt), drive: { docs: 0, ...brief(gd), waiting: inbox.objects.length } } }); // waiting: sent, and read at the next sync
 }
 
 export async function onRequestPost({ request, env }) {

@@ -201,6 +201,7 @@ r = await (await send("/api/ingest", { headers: bearer(drive.token) })).json();
 assert.deepEqual(r.waiting, ["1a2b3c4d5e6f"]);
 r = await (await send("/api/agents", { headers: signedIn })).json();
 assert.equal(r.agents.length, 3);
+assert.deepEqual(r.sources.drive, { docs: 0, waiting: 1 }); // sent, not read yet
 assert.ok(!JSON.stringify(r).includes("access\"") && !JSON.stringify(r).includes("refresh"));
 await make({ revoke: drive.id });
 assert.equal((await send("/api/ingest", { headers: bearer(drive.token) })).status, 401);
