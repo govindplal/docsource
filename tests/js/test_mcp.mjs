@@ -74,6 +74,22 @@ assert.equal((await send(`/oauth/authorize?${ask({ redirect_uri: "https://evil.c
 assert.equal((await send(`/oauth/authorize?${ask({ client_id: client.client_id.slice(0, -2) + "xx" })}`, { headers: signedIn })).status, 400);
 assert.equal((await send(`/oauth/authorize?${ask({ redirect_uri: "http://localhost:51234/callback" })}`, { headers: signedIn })).status, 200); // any port here
 assert.match((await send(`/oauth/authorize?${ask({ code_challenge_method: "plain" })}`, { headers: signedIn })).headers.get("location"), /error=invalid_request/);
+
+// Claude says who it is with a web address instead of registering. Fetched as Cloudflare does for our compatibility_date:
+// it won't take redirect: "error" at all
+const HOSTED = "https://claude.example/client", webFetch = globalThis.fetch;
+let served = () => Response.json({ client_id: HOSTED, client_name: "Claude", redirect_uris: [CB, "http://localhost/callback"] });
+globalThis.fetch = async (u, init = {}) => { if (!["follow", "manual", undefined].includes(init.redirect)) throw new TypeError("Invalid redirect value"); return served(); };
+const hosted = (extra) => send(`/oauth/authorize?${ask({ client_id: HOSTED, ...extra })}`, { headers: signedIn });
+assert.match(await (await hosted()).text(), /Let “Claude” use/);
+assert.equal((await hosted({ redirect_uri: "http://localhost:51234/callback" })).status, 200);
+assert.equal((await hosted({ redirect_uri: "https://evil.com/cb" })).status, 400);
+served = () => new Response(null, { status: 302, headers: { location: "https://evil.com/client" } }); // sent elsewhere: not vouched for
+assert.equal((await hosted()).status, 400);
+served = () => Response.json({ client_id: "https://evil.com/client", redirect_uris: [CB] });
+assert.equal((await hosted()).status, 400);
+globalThis.fetch = webFetch;
+
 const answer = (a, headers = { ...signedIn, origin: O }) => { const f = ask(); for (const [k, v] of Object.entries(a)) f.set(k, v); return send("/oauth/authorize", { method: "POST", headers, body: f }); };
 assert.equal((await answer({ answer: "allow" }, { ...signedIn, origin: "https://evil.com" })).status, 400);
 assert.match((await answer({ answer: "deny" })).headers.get("location"), /error=access_denied/);
