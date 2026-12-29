@@ -16,7 +16,7 @@ bucket_name = "docsource"
 [vars]
 GITHUB_REPO = "govindplal/docsource"
 # Signing in with Google (lib/signin.js). Not a secret. Empty: only the password works
-GOOGLE_CLIENT_ID = ""
+GOOGLE_CLIENT_ID = "912059921176-pooi3uaarag7ubkvf5n6jlmi7k4negf7.apps.googleusercontent.com"
 
 # Workers AI, used by functions/api/sort-ai.js to sort new posts within the free daily allowance
 [ai]
