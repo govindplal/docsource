@@ -6,6 +6,7 @@ import { refuseUnlessSync, usedUp } from "../../lib/sync-key.js";
 import { oneAtATime, run } from "../../lib/actions.js";
 import { syncSoon } from "../../lib/github.js";
 import { think } from "../../lib/memory.js";
+import { libraryOf } from "../../lib/people.js";
 import { about, forget, near, words } from "../../lib/search-index.js";
 
 const EMBED_MODEL = "@cf/google/embeddinggemma-2";
@@ -13,9 +14,11 @@ const FULL_DIMS = 768; // the sync keeps these in R2 and puts the first 256 into
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
 
-export async function onRequestPost({ request, env }) {
-  const refused = await refuseUnlessSync(request, env);
+export async function onRequestPost({ request, data: { env: site } }) {
+  const refused = await refuseUnlessSync(request, site);
   if (refused) return refused;
+  const env = await libraryOf(site, request.headers.get("x-docsource-who")); // whose library it's about
+  if (!env) return json({ error: "There's nobody like that" }, 404);
   let body;
   try { body = await request.json(); } catch { return json({ error: "Send JSON" }, 400); }
 

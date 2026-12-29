@@ -6,7 +6,7 @@ import { esc, page } from "../lib/page.js";
 import { startSync } from "../lib/github.js";
 import { saveLinks } from "../lib/pages.js";
 
-export async function onRequestGet({ request, env, waitUntil }) {
+export async function onRequestGet({ request, data: { env }, waitUntil }) {
   const url = new URL(request.url);
   const get = (k) => (url.searchParams.get(k) || "").slice(0, 4000);
   // A share comes from the phone itself. A link on another website mustn't save things by being tapped

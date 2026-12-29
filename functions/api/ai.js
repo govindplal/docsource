@@ -8,7 +8,7 @@ const MAX_BYTES = 300_000;
 const keyFor = (id) => `ai/${id.replace(":", "_")}.json`;
 
 // GET: ids that already have a result waiting, so a second tab or a reload skips them
-export async function onRequestGet({ env }) {
+export async function onRequestGet({ data: { env } }) {
   const pending = [];
   let cursor;
   do {
@@ -23,7 +23,7 @@ export async function onRequestGet({ env }) {
 }
 
 // POST {id, ai}: keep one post's result
-export async function onRequestPost({ request, env }) {
+export async function onRequestPost({ request, data: { env } }) {
   const text = await request.text();
   if (text.length > MAX_BYTES) return Response.json({ error: "Result is too large" }, { status: 413 });
   let body;

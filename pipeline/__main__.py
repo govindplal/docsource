@@ -135,8 +135,8 @@ def main() -> None:
     args = sys.argv[1:]
     cmd = args[0] if args else "help"
     if cmd == "sync":
-        from .run import sync
-        sync()
+        from .run import sync_everyone
+        sync_everyone()
     elif cmd == "add" and len(args) > 1:
         cmd_add(args[1:])
     elif cmd == "smoke":

@@ -17,9 +17,9 @@ const tried = async (does) => {
   }
 };
 
-export const onRequestGet = ({ request, env }) => tried(() => page(env, (new URL(request.url).searchParams.get("q") || "").trim().slice(0, 300)));
+export const onRequestGet = ({ request, data: { env } }) => tried(() => page(env, (new URL(request.url).searchParams.get("q") || "").trim().slice(0, 300)));
 
-export async function onRequestPost({ request, env }) {
+export async function onRequestPost({ request, data: { env } }) {
   const b = await request.json().catch(() => ({}));
   return tried(() => {
     if (b.add) return remember(env, String(b.add).split("\n").map((l) => l.replace(/^\s*[-*•]\s+/, "")).slice(0, 500), "you");

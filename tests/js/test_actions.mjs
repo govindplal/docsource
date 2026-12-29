@@ -56,7 +56,7 @@ assert.equal(rule.check, "category");
 assert.equal(rule.example.title, "Athirappilly falls"); // the post it came from, to compare others with
 
 // act.js: restore, empty, rule toggles, unlist
-const call = async (body) => (await act({ request: new Request("https://x/api/act", { method: "POST", body: JSON.stringify(body) }), env })).json();
+const call = async (body) => (await act({ request: new Request("https://x/api/act", { method: "POST", body: JSON.stringify(body) }), data: { env } })).json();
 let res = await call({ op: "run", post: { ...post, id: "x:1" }, actions: [{ type: "bin" }], rule: { name: "r", categories: ["Just for fun"], condition: "", check: "category" }, instruction: "bin memes" });
 assert.ok(res.ok && res.rule);
 assert.equal(B.json("data/rules.json").rules.length, 1);

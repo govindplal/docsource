@@ -7,7 +7,7 @@ import { saveLinks, stamp } from "../../lib/pages.js";
 
 const MAX_BYTES = 90 * 1024 * 1024;
 
-export async function onRequestPost({ request, env }) {
+export async function onRequestPost({ request, data: { env } }) {
   let form;
   try { form = await request.formData(); } catch { return Response.json({ error: "Send a form" }, { status: 400 }); }
 
@@ -37,6 +37,7 @@ export async function onRequestPost({ request, env }) {
   if (!added.length) return Response.json({ error: "Nothing to add: paste a link or choose a file" }, { status: 400 });
 
   let dispatched = false;
-  try { dispatched = await startSync(env); } catch { dispatched = false; }
+  // More files are on their way (site/app.js sends them one by one): the last one starts it
+  if (!form.has("more")) try { dispatched = await startSync(env); } catch { dispatched = false; }
   return Response.json({ ok: true, added, dispatched, ...(note ? { note: note.id } : {}) });
 }

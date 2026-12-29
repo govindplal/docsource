@@ -1,7 +1,7 @@
 // The extension's full list of what's saved on X or Instagram, sent after "All saves" finishes.
 // The sync compares it with the library and hides posts that aren't saved (liked ones, say).
 
-export async function onRequestPost({ request, env }) {
+export async function onRequestPost({ request, data: { env } }) {
   const text = await request.text();
   if (text.length > 2_000_000) return Response.json({ error: "List is too large" }, { status: 413 });
   let body;

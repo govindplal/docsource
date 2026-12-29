@@ -4,7 +4,7 @@
 import { waiting } from "../../lib/memory.js";
 import { readJSON } from "../../lib/actions.js";
 
-export async function onRequestGet({ env }) {
+export async function onRequestGet({ data: { env } }) {
   const [overrides, keep, groups, deleted, notSaved, state, queue, inbox, aiJob, search, searchJob,
     tags, bin, lists, rules, activity, rulesState, settings, docsInbox, docsFailed, connections, chat, memory] = await Promise.all([
     readJSON(env.MEDIA, "data/overrides.json", {}),
@@ -51,6 +51,7 @@ export async function onRequestGet({ env }) {
       // Who can answer in the chat (functions/api/chat.js): docsource's own AI, and Claude (null: not on Modal yet;
       // until: when its limit ends)
       chat: { free: !!(env.AI && env.DB), claude: chat && { ready: !!chat.ready, problem: chat.problem || "", until: chat.until || 0 } },
+      me: { owner: !env.WHO, email: env.EMAIL || "" },
       memory, // how many lines about you wait for you to look at them (lib/memory.js)
       settings, // away_minutes: how long you're away before rules do older posts
       status: {

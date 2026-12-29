@@ -17,7 +17,7 @@ import { ID } from "../../lib/ids.js";
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
 
-export async function onRequestPost({ request, env }) {
+export async function onRequestPost({ request, data: { env } }) {
   let body;
   try { body = await request.json(); } catch { return json({ error: "Send JSON" }, 400); }
   if (body?.op === "here") return act(env, body);

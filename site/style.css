@@ -662,7 +662,8 @@ dialog::backdrop { background: rgb(10 12 14 / .72); }
 .failed { margin: 0; padding-left: 1.2em; font-size: 14.5px; color: var(--muted); overflow-wrap: anywhere; }
 #token-form fieldset { border: 0; padding: 0; margin: 0 0 6px; }
 #token-form legend { font-size: 14px; color: var(--muted); margin-bottom: 8px; padding: 0; }
-#token-form input[name="name"] { width: 100%; height: 42px; padding: 0 12px; border: 1px solid var(--rule); border-radius: var(--r-control); background: var(--table); color: var(--ink); font: inherit; font-size: 16px; }
+.field input:is([type="email"], [name="name"]), #notion-form input { width: 100%; height: 44px; padding: 0 12px; border: 1px solid var(--rule); border-radius: var(--r-control); background: var(--table); color: var(--ink); font: inherit; font-size: 16px; }
+#notion-form { display: grid; gap: 10px; justify-items: start; margin: 8px 0; }
 
 /* Memory */
 .lines .t { font: 400 16px/1.5 var(--read); overflow-wrap: anywhere; }

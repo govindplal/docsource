@@ -8,6 +8,7 @@ Layout (same in both):
   data/state.json           last run, failures
   data/overrides.json       your manual "show as media / text" choices (written by the site)
   media/<platform>/<id>/... videos, images, posters, thumbnails
+  people/<who>/...          the same again for each person the owner let in (lib/people.js)
 """
 from __future__ import annotations
 
@@ -133,7 +134,41 @@ class R2Store(Store):
         self.s3.delete_object(Bucket=self.bucket, Key=key)
 
 
+class Within(Store):
+    """One person's part of the store, which looks like a whole one."""
+
+    def __init__(self, store: Store, who: str):
+        self.store, self.at = store, f"people/{who}/"
+
+    def get_bytes(self, key):
+        return self.store.get_bytes(self.at + key)
+
+    def put_bytes(self, key, data, content_type=None):
+        self.store.put_bytes(self.at + key, data, content_type or _guess_type(key))
+
+    def put_file(self, key, path, content_type=None):
+        self.store.put_file(self.at + key, path, content_type or _guess_type(key))
+
+    def list(self, prefix):
+        return [key[len(self.at):] for key in self.store.list(self.at + prefix)]
+
+    def delete(self, key):
+        self.store.delete(self.at + key)
+
+
+def others(root) -> list[str]:
+    """Everyone the owner let in. `root`: the whole store, not someone's part."""
+    people = (root.get_json("auth/people.json", None) or {}).get("people") or {}
+    return [who for who, p in people.items() if not p.get("out")]
+
+
 def open_store() -> Store:
+    """The library this run is about."""
+    root = open_root()
+    return Within(root, config.PERSON) if config.PERSON else root
+
+
+def open_root() -> Store:
     if config.LOCAL_STORE:
         return LocalStore(config.LOCAL_STORE)
     missing = [

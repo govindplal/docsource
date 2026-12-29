@@ -5,7 +5,7 @@ import { idsOf } from "../../lib/library.js";
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
 
-export async function onRequestGet({ request, env }) {
+export async function onRequestGet({ request, data: { env } }) {
   if (!env.DB) return json({ error: "Search isn't set up yet" }, 503);
   try {
     return json({ ids: await idsOf(env, Object.fromEntries(new URL(request.url).searchParams)) });

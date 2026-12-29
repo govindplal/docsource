@@ -70,6 +70,16 @@ Agents read from D1, where the sync keeps a short card for each thing: the whole
 - **What's kept:** `data/chats/<id>.json` is what you see, `<id>.jsonl` is what Claude Code needs to carry on. Deleting a chat deletes both
 - **The model** is Sonnet. Set the GitHub variable `CHAT_MODEL` to `opus` or `haiku` and run **Chat with Claude (Modal)** again to change it
 
+## People
+
+The owner's library is where it always was. Everyone they let in (`auth/people.json`, **⋯ → People**) has one of their own in the same storage, and the code that works with a library doesn't know there are several.
+
+- **One place decides whose.** The gate (`functions/_middleware.js`) checks who's signed in and gives everything after it a library as `data.env`. For anyone but the owner that's a view made by `lib/people.js`: files under `people/<who>/`, tables with names of their own, and vectors with ids and namespaces of their own. Nothing else may read the site's own `env`, and `tests/js/test_people.mjs` fails if something does, or if a new table isn't on its list
+- **Agents and the Drive script** have a token that says whose library it opens. The sync and Modal say whose with each request
+- **Signing in** (`lib/signin.js`): Google sends a signed answer to `/login`. Its signature, that it's for this site and this browser, and that the address is confirmed are all checked, and then whether that address was let in. There's no Google secret to keep
+- **The sync** does the owner's library first, then the others', each in a process of its own (`sync_everyone` in `pipeline/run.py`). With several people, the owner's part stops after 2 hours and goes on in the next run
+- **What's shared:** the free AI, storage, search index, GitHub's machines and Modal's credits. When the index is full, people other than the owner are found by words only. Claude in the chat and in the memory is on the owner's plan, so only the owner gets it. The free AI does it for the others
+
 ## Opening fast
 
 The library is one file, newest first, and it's big. `library()` in `site/app.js` reads it as it arrives, shows the newest from the first 300 KB (`arrived` in `site/loading.js`), and fills in the rest in place. Your choices from last time are kept in the browser, so opening it again doesn't wait for them. Anything still on its way has a skeleton (`bones`), which holds still if motion is turned off on your device
@@ -128,6 +138,7 @@ Tests: `python -m unittest discover -s tests`, and `node tests/js/test_mcp.mjs` 
 
 ## Limits worth knowing
 
+- Everyone in one docsource shares the free plan: 10,000 neurons of AI a day, 10 GB of files and about 19,500 vectors
 - GitHub pauses scheduled workflows in public repos after 60 days without commits. Re-enable it in the Actions tab
 - Instagram sometimes refuses logged-out requests from GitHub's machines. Those posts wait for the next run
 - Vectorize's free plan holds about 19,500 vectors at 256 numbers each. Documents get up to 40 each while there's room

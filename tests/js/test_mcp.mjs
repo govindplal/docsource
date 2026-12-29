@@ -22,7 +22,7 @@ const routes = { "/mcp": mcp, "/api/ingest": ingest, "/oauth/token": token, "/oa
 const waits = [];
 const send = async (path, init = {}) => {
   const request = new Request(path.startsWith("http") ? path : O + path, { redirect: "manual", ...init });
-  const ctx = { request, env, waitUntil: (p) => waits.push(p) };
+  const ctx = { request, env, data: {}, waitUntil: (p) => waits.push(p) };
   const res = await gate({ ...ctx, next: () => routes[new URL(request.url).pathname]?.(ctx) ?? new Response("page") });
   await Promise.all(waits.splice(0));
   return res;
@@ -296,7 +296,7 @@ assert.deepEqual(await near(env, "ig:abc"), []);
 // Your clicks and a rule at the same moment: neither is lost
 import { onRequestPost as override } from "../../functions/api/override.js";
 import { onRequestPost as remove } from "../../functions/api/delete.js";
-const post = (fn, body) => fn({ request: new Request(O, { method: "POST", body: JSON.stringify(body) }), env });
+const post = (fn, body) => fn({ request: new Request(O, { method: "POST", body: JSON.stringify(body) }), data: { env } });
 await Promise.all([post(override, { id: "ig:abc", keep: false }), post(override, { id: "x:9", keep: true }), post(override, { id: "x:10", group: "Later" }), post(remove, { ids: ["x:1"] }), post(remove, { ids: ["x:2"] })]);
 assert.deepEqual(env.MEDIA.json("data/keep.json"), { "ig:abc": false, "x:9": true });
 assert.deepEqual(env.MEDIA.json("data/groups.json"), { "x:10": "Later" });

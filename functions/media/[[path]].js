@@ -1,6 +1,6 @@
 // Streams a video or image from the private R2 bucket, with range requests so videos can seek.
 
-export async function onRequestGet({ request, env, params }) {
+export async function onRequestGet({ request, data: { env }, params }) {
   const parts = Array.isArray(params.path) ? params.path : [params.path];
   const key = "media/" + parts.map(decodeURIComponent).join("/");
   if (key.includes("..")) return new Response("Bad path", { status: 400 });

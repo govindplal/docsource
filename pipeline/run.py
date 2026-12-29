@@ -1,7 +1,10 @@
 """One sync run: read new links from the inbox, fetch posts, store media, ask the AI, update the index."""
 from __future__ import annotations
 
+import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import time
 import traceback
@@ -12,7 +15,7 @@ from pathlib import Path
 from . import analyze, config, docs, instagram, media as mediautil, notion, web, x
 from .errors import FetchError
 from .links import Link, extract
-from .store import Store, open_store
+from .store import Store, open_root, open_store, others
 
 REFERER = {"x": "https://x.com/", "ig": "https://www.instagram.com/"}
 
@@ -274,6 +277,29 @@ def update_not_saved(store: Store, items: dict[str, dict]) -> int:
     return len(hidden)
 
 
+def _vectors_elsewhere() -> int:
+    """How much of the search index everyone else's libraries take up."""
+    root = open_root()
+    at = ["" if not who else f"people/{who}/" for who in ["", *others(root)] if who != config.PERSON]
+    return sum((root.get_json(f"{a}search/status.json", None) or {}).get("vectors") or 0 for a in at)
+
+
+def sync_everyone() -> None:
+    """The owner's library, then everyone else's, each in a process of its own so nothing of one is left for the next."""
+    rest = [] if config.PERSON else others(open_root())
+    if rest:  # a long first import mustn't keep the others waiting all day: it goes on in the next run
+        config.RUN_MINUTES = min(config.RUN_MINUTES, 120)
+    try:
+        sync()
+    finally:
+        for who in rest:
+            log(f"--- someone else's library ({who})")
+            code = subprocess.run([sys.executable, "-m", "pipeline", "sync"], check=False, env={
+                **os.environ, "PERSON": who, "RUN_MINUTES": str(min(config.RUN_MINUTES, 60, 180 / len(rest)))}).returncode
+            if code:
+                log(f"::warning::that one stopped with {code}")
+
+
 def sync() -> dict:
     store = open_store()
     index = store.get_json("data/index.json", {"items": []})
@@ -338,9 +364,10 @@ def sync() -> dict:
     except Exception as e:
         log(f"docs: skipped this run ({type(e).__name__}: {str(e)[:200]})")
     save()
-    if config.NOTION_TOKEN:
+    notion_token = config.NOTION_TOKEN or (store.get_json("config/notion.json", None) or {}).get("token")
+    if notion_token:
         try:
-            notion_counts = notion.pull(store, items, gone, config.NOTION_TOKEN,
+            notion_counts = notion.pull(store, items, gone, notion_token,
                                         min(deadline, time.time() + config.NOTION_MINUTES * 60))
         except Exception as e:
             log(f"notion: skipped this run ({type(e).__name__}: {str(e)[:200]})")
@@ -482,7 +509,7 @@ def sync() -> dict:
 
             can_listen = analyze.enabled() and not analyze.exhausted()
             search_counts = search.index(store, items, min(deadline, time.time() + config.SEARCH_MINUTES * 60),
-                                         analyze._site_proof, transcribe=transcribe if can_listen else None)
+                                         analyze._site_proof, transcribe=transcribe if can_listen else None, elsewhere=_vectors_elsewhere())
         except Exception as e:
             log(f"search: skipped this run ({type(e).__name__}: {str(e)[:200]})")
 

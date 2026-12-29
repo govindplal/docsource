@@ -23,6 +23,9 @@ def env(name: str, default: str | None = None) -> str | None:
     return value if value not in (None, "") else default
 
 
+# Whose library this run is about (lib/people.js): empty is the owner's. `sync` starts a run for each person
+PERSON = env("PERSON", "")
+
 # AI: Cloudflare Workers AI, free daily allowance. Through the site's own AI binding by default
 # (no token needed: the sync proves itself with a key in R2), or straight to the API if CF_AI_TOKEN is set
 SITE_URL = env("SITE_URL", "https://docsource.pages.dev").rstrip("/")
@@ -33,7 +36,8 @@ CF_VISION_MODEL = env("CF_VISION_MODEL", "@cf/google/gemma-4-26b-a4b-it")
 MAX_AUDIO_MINUTES = float(env("MAX_AUDIO_MINUTES", "8"))
 
 # Notion pages come in when this is set: a personal access token (or an internal connection's, for some pages only)
-NOTION_TOKEN = env("NOTION_TOKEN")
+# It's the owner's: anyone else's is with their library (config/notion.json)
+NOTION_TOKEN = None if PERSON else env("NOTION_TOKEN")
 NOTION_MINUTES = float(env("NOTION_MINUTES", "30"))  # at most this long a run, the rest next time
 
 R2_ACCOUNT_ID = env("R2_ACCOUNT_ID")

@@ -242,6 +242,7 @@ function absorbMeta(meta) {
     connections: { pairs: meta.connections || {} }, rules: { rules: meta.rules || [] }, activity: { events: meta.activity || [] }, settings: meta.settings || {} });
   state.ruleState = meta.rule_state || {};
   state.memory = meta.memory; // lines about you that wait for you
+  state.me = meta.me || { owner: true }; // whose library this is: the owner's, or someone they let in
   state.chat = meta.chat; // { free, claude: { ready, problem } }, claude null when it isn't on Modal
   chat.sync();
 }
@@ -935,7 +936,7 @@ function renderEmpty(total, n) {
   el.innerHTML = total ?
     `<h2>Nothing matches</h2><p>${state.q ? "Try fewer words, or say it another way" : "Nothing here fits all the filters you've set"}</p><button class="btn" type="button" data-clear>Clear filters</button>` :
     `<h2>Your library is empty</h2>
-     <p>Paste a few X or Instagram links, or upload your Instagram export, and the next sync fetches them with their videos, images and text</p>
+     <p>Add photos and screenshots, notes, files, links to posts and pages, or your Instagram export. They show up here in a few minutes, sorted by the AI</p>
      <button class="btn primary" type="button" data-open-add>Add something</button>`;
 }
 
@@ -1925,6 +1926,31 @@ function openPanel(kind) {
   if (kind === "activity") { markSeen(); renderNotice(); }
   if (kind === "agents") loadAgents();
   if (kind === "memory") memory.load();
+  if (kind === "people") { state.people = null; people(); }
+}
+
+// ---------- people ----------
+// Loads who's let in, or changes it
+async function people(change) {
+  try { state.people = change ? await postJSON("/api/people", change) : await getJSON("/api/people"); } catch (e) {
+    if (change) return trouble("That didn't work", e);
+    state.people = { error: e.message };
+  }
+  if (state.panel === "people") renderPanel();
+  return true;
+}
+function peopleHTML() {
+  const p = state.people;
+  if (!p) return bones(4);
+  if (p.error) return `<p>Couldn't load this (${esc(p.error)})</p>`;
+  const form = (id, label, verb, value = "") => `<form id="${id}"><label class="field"><span>${label}</span><input name="email" type="email" value="${esc(value)}" autocomplete="off" ${id === "people-add" ? "required" : ""}></label><button class="btn">${verb}</button></form>`;
+  return `${p.google ? "" : "<p>Signing in with Google isn't set up yet, so nobody you add can get in. The README says how</p>"}
+    <section><h3>Who you let in</h3>
+      <p>Each person gets a docsource of their own at this address, and signs in with Google. They can't see your library, and you don't see theirs here. It's all kept in your Cloudflare account, and they share its free storage and AI with you</p>
+      ${p.people.length ? `<ol class="rules">${p.people.map((x) => `<li><div class="rule-top"><p class="t">${esc(x.email)}</p><button class="linkish danger" type="button" data-let-out="${esc(x.who)}">Remove</button></div><p class="d">Added ${ago(x.added_at / 1000)}</p></li>`).join("")}</ol>` : "<p>Nobody yet</p>"}
+      ${form("people-add", "Their Google address", "Let them in")}
+    </section>
+    <section><h3>You</h3><p>Add your own Google address to sign in with it too. The password keeps working</p>${form("people-me", "Your Google address", "Save", p.owner)}</section>`;
 }
 
 // ---------- agents and sources ----------
@@ -1944,7 +1970,7 @@ function agentsHTML() {
   const others = a.agents.filter((c) => !isDrive(c)); // Drive has its own section, further down
   const failed = Object.values(state.status?.docs_failed || {});
   const seen = (s) => (s.updated_at ? `, last checked ${ago(s.updated_at)}` : "");
-  return `${chatSetup({ chat: state.chat, esc, checking: state.chatChecking, tried: state.chatTried })}
+  return `${state.me.owner ? chatSetup({ chat: state.chat, esc, checking: state.chatChecking, tried: state.chatTried }) : ""}
     <section><h3>Connect an agent</h3>
       <p>Claude and other AI apps can search and read your library, and add to it if you allow it. Add this address as a custom connector (an MCP server) in the app: it sends you back here to sign in and choose what it may do</p>
       ${copy(a.address, "the address")}
@@ -1969,15 +1995,17 @@ function agentsHTML() {
         <li>In Chrome's ⋮ menu, choose Add to Home screen, then Install</li><li>On any page, tap Share and pick docsource</li></ol></details>
       <details><summary>From an iPhone</summary><ol class="steps"><li>Open this site in Safari and sign in</li>
         <li>In the Shortcuts app, make a shortcut that shows in the share sheet and takes URLs</li>
-        <li>Give it one action, Open URLs, with <code>${esc(location.origin)}/share?url=</code> followed by the Shortcut Input</li><li>On any page, tap Share and pick your shortcut</li></ol></details>
+        <li>Give it one action, Open URLs, with <code>${esc(location.origin)}/share?url=</code> followed by the Shortcut Input</li><li>On any page or post, tap Share and pick your shortcut</li></ol>
+        <p>For photos and screenshots, open <b>Add</b> here, tap the file button, then Photo Library, and pick as many as you like</p></details>
     </section>
-    <section><h3>Notion</h3>
-      ${nt ? `<p>${nt.docs.toLocaleString()} ${nt.docs === 1 ? "page" : "pages"} read${seen(nt)}${nt.error ? `. The last check stopped: ${/^401/.test(nt.error) ? "Notion turned the token down, so it has expired or was removed. Make a new one" : esc(nt.error)}` : ""}</p>` : "<p>Not connected</p>"}
-      <details${nt && !nt.error ? "" : " open"}><summary>${nt ? "Change the token" : "Set it up"}</summary>
+    <section><div class="rule-top"><h3>Notion</h3>${a.sources.notion_token ? '<button class="linkish danger" type="button" data-notion-off>Disconnect</button>' : ""}</div>
+      ${nt ? `<p>${nt.docs.toLocaleString()} ${nt.docs === 1 ? "page" : "pages"} read${seen(nt)}${nt.error ? `. The last check stopped: ${/^401/.test(nt.error) ? "Notion turned the token down, so it has expired or was removed. Make a new one" : esc(nt.error)}` : ""}</p>` : `<p>${a.sources.notion_token ? "Connected. Your pages come in at the next sync" : "Not connected"}</p>`}
+      <details${nt && !nt.error ? "" : " open"}><summary>${nt || a.sources.notion_token ? "Change the token" : "Set it up"}</summary>
         <p>With a personal access token, docsource reads every page you can open in that workspace, new ones included. It only reads, and never changes anything in Notion</p>
         <ol class="steps"><li>In <a href="https://www.notion.so/developers/tokens" target="_blank" rel="noopener">Notion's personal access tokens</a>, make a new token. Reading content is the only thing it has to be able to do</li>
         <li>Choose the longest expiry, and note the date: after it, no more edits come in until you make a new one</li>
-        <li>Copy it and <a href="https://github.com/govindplal/docsource/settings/secrets/actions" target="_blank" rel="noopener">save it as a secret on GitHub</a> named <code>NOTION_TOKEN</code></li>
+        <li>${state.me.owner ? 'Copy it and <a href="https://github.com/govindplal/docsource/settings/secrets/actions" target="_blank" rel="noopener">save it as a secret on GitHub</a> named <code>NOTION_TOKEN</code>' : `Copy it and save it here
+          <form id="notion-form"><input name="token" type="password" autocomplete="off" aria-label="Notion token" required><button class="btn">Connect Notion</button></form>`}</li>
         <li>The next sync starts bringing your pages in, and edits follow every hour</li></ol>
         <p>To share only some pages, use the token of an internal connection instead, and choose its pages in Notion</p></details>
     </section>
@@ -2045,6 +2073,9 @@ function renderPanel() {
   } else if (state.panel === "memory") {
     $("#panel-title").textContent = "Memory";
     body.innerHTML = memory.html();
+  } else if (state.panel === "people") {
+    $("#panel-title").textContent = "People";
+    body.innerHTML = peopleHTML();
   } else if (state.panel === "agents") {
     $("#panel-title").textContent = "Agents and sources";
     body.innerHTML = agentsHTML();
@@ -2116,13 +2147,17 @@ function openMoreMenu(b) {
     { label: "What was done", value: "activity", n: state.activity.length || null },
     { label: "Rules the AI learned", value: "rules", n: state.rules.length || null },
     { label: "Agents and sources", value: "agents" },
+    ...(state.me.owner ? [{ label: "People", value: "people" }] : []),
     ...(matchMedia("(pointer: fine)").matches ? [{ label: "Keyboard shortcuts", value: "keys" }] : []),
     { head: "Theme" },
     { label: "System", value: "theme:system", on: t === "system" },
     { label: "Light", value: "theme:light", on: t === "light" },
     { label: "Dark", value: "theme:dark", on: t === "dark" },
+    { sep: true },
+    ...(state.me.email ? [{ head: state.me.email }] : []),
+    { label: "Sign out", value: "out" },
     ...(matchMedia("(max-width: 720px)").matches ? [{ sep: true }, { head: $("#status").textContent }] : []),
-  ], (v) => (v.startsWith("theme:") ? setTheme(v.slice(6)) : openPanel(v)));
+  ], (v) => (v === "out" ? location.assign("/logout") : v.startsWith("theme:") ? setTheme(v.slice(6)) : openPanel(v)));
 }
 
 // Redraw after a choice: the open post or entry in place, the grid when it closes
@@ -2202,21 +2237,36 @@ async function submitAdd(e) {
   e.preventDefault();
   const form = $("#add-form"), msg = $("#add-msg");
   const say = (text, bad) => { msg.textContent = text; msg.className = `add-msg${bad ? " err" : ""}`; };
-  const data = new FormData();
-  data.set("links", form.links.value);
-  for (const f of form.doc.files) data.append(/\.(zip|jsonl?)$/i.test(f.name) ? "file" : "doc", f); // an export, or a document
-  if (!form.links.value.trim() && !form.doc.files.length) { form.links.focus(); return say("Paste a link, write something or choose a file first", true); }
+  const files = [...form.doc.files], text = form.links.value.trim();
+  if (!text && !files.length) { form.links.focus(); return say("Paste a link, write something or choose a file first", true); }
   const btn = $("#add-submit");
   btn.disabled = true;
   say("Adding…");
+  // One at a time: a phone's worth of photos is too much for one go
+  const parts = [...(text ? [["links", text]] : []), ...files.map((f) => [/\.(zip|jsonl?)$/i.test(f.name) ? "file" : "doc", f])]; // an export, or a document
+  let sent = 0;
   try {
-    const r = await getJSON("/api/add", { method: "POST", body: data });
+    let r = null;
+    for (const [kind, what] of parts) {
+      if (parts.length > 1) say(`Adding ${sent + 1} of ${parts.length}…`);
+      const data = new FormData();
+      data.append(kind, what);
+      if (++sent < parts.length) data.set("more", "1");
+      try { r = await getJSON("/api/add", { method: "POST", body: data }); } catch (err) { sent--; throw err; }
+    }
     form.reset();
     $("#add").close();
-    toast(r.note ? "Note kept. It shows up here after the next sync, within the hour" : r.dispatched ? "Added, and a sync has started: it shows up here in a few minutes" : "Added: it comes in on the next sync, within the hour");
+    toast(r.note && !r.dispatched ? "Note kept. It shows up here after the next sync, within the hour" : r.dispatched ? "Added, and a sync has started: it shows up here in a few minutes" : "Added: it comes in on the next sync, within the hour");
     refreshMeta();
   } catch (err) {
-    say(`Couldn't add (${err.message})`, true);
+    if (sent) { // what went in is taken off, so Add carries on with the rest
+      const rest = new DataTransfer();
+      parts.slice(sent).forEach(([, f]) => rest.items.add(f));
+      form.doc.files = rest.files;
+      form.links.value = "";
+      refreshMeta();
+    }
+    say(sent ? `${sent} of ${parts.length} added, then it stopped (${err.message}). Press Add for the rest` : `Couldn't add (${err.message})`, true);
   } finally {
     btn.disabled = false;
   }
@@ -2324,6 +2374,13 @@ document.addEventListener("click", (e) => {
     navigator.clipboard.writeText(copyBtn.dataset.copy).then(() => { copyBtn.textContent = "Copied"; }, () => { copyBtn.textContent = "Select it instead"; });
     return;
   }
+  const letOut = e.target.closest("[data-let-out]");
+  if (letOut) {
+    const { email } = state.people.people.find((x) => x.who === letOut.dataset.letOut);
+    people({ remove: letOut.dataset.letOut }).then((done) => done && toast(`${email} can't get in any more. Their library is kept`, { undo: () => people({ add: email }) }));
+    return;
+  }
+  if (e.target.closest("[data-notion-off]")) return void agentsPost({ notion: "" }).then(loadAgents);
   const revoke = e.target.closest("[data-revoke]");
   if (revoke) {
     const ids = revoke.dataset.revoke.split(" "), c = state.agents?.agents.find((x) => x.id === ids[0]);
@@ -2361,9 +2418,12 @@ $("#close").addEventListener("click", () => $("#detail").close());
 $("#panel-close").addEventListener("click", () => $("#panel").close());
 $("#panel").addEventListener("close", () => { state.newToken = null; state.agents = null; });
 $("#panel").addEventListener("submit", (e) => {
-  if (e.target.id !== "token-form") return;
+  if (!["token-form", "notion-form", "people-add", "people-me"].includes(e.target.id)) return;
   e.preventDefault();
   const f = new FormData(e.target);
+  if (e.target.id === "people-add") return void people({ add: f.get("email") }).then((done) => done && toast(`Now send ${f.get("email")} this address: ${location.host}`));
+  if (e.target.id === "people-me") return void people({ owner: f.get("email") }).then((done) => done && toast("Saved"));
+  if (e.target.id === "notion-form") return void agentsPost({ notion: f.get("token") }).then(loadAgents);
   agentsPost({ name: f.get("name"), scopes: String(f.get("may")).split(" ") });
 });
 $("#panel").addEventListener("click", (e) => { if (e.target === e.currentTarget) e.currentTarget.close(); });

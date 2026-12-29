@@ -14,8 +14,8 @@ const env = { MEDIA: new FakeBucket({}), DB: new FakeD1(), AI: { async run(model
   if (a instanceof Error) throw a;
   return { choices: [{ message: { content: JSON.stringify(a) } }] };
 } } };
-const post = async (body) => (await onRequestPost({ env, request: new Request("https://d/api/memory", { method: "POST", body: JSON.stringify(body) }) })).json();
-const get = async (q = "") => (await onRequestGet({ env, request: new Request(`https://d/api/memory?q=${encodeURIComponent(q)}`) })).json();
+const post = async (body) => (await onRequestPost({ data: { env }, request: new Request("https://d/api/memory", { method: "POST", body: JSON.stringify(body) }) })).json();
+const get = async (q = "") => (await onRequestGet({ data: { env }, request: new Request(`https://d/api/memory?q=${encodeURIComponent(q)}`) })).json();
 const think = async (e, o) => { let r, thought = 0; do { r = await round(e, o); thought += r.thought; } while (r.more); return { ...r, thought }; };
 const ago = (days) => new Date(Date.now() - days * 86400e3).toISOString().slice(0, 10);
 const thing = (n, more = {}) => ({ n, keep: true, lasts: "always", until: "", replaces: [], same_as: 0, ...more });

@@ -5,7 +5,7 @@
 import { oneAtATime, readJSON, writeJSON } from "../../lib/actions.js";
 import { ID } from "../../lib/ids.js";
 
-export async function onRequestPost({ request, env }) {
+export async function onRequestPost({ request, data: { env } }) {
   let body;
   try { body = await request.json(); } catch { return Response.json({ error: "Send JSON" }, { status: 400 }); }
   const ids = Array.isArray(body.ids) ? body.ids.map(String) : [String(body.id || "")];

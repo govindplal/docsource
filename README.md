@@ -112,6 +112,19 @@ The chat works without this, on docsource's own free AI. With this, Claude answe
 
 Your token stays in your own Modal account, and is for your own use: don't put someone else's in, or share your copy's password so others can chat on your plan. The chat uses the same limits as Claude itself. The small machine it runs on stops 5 minutes after your last message
 
+### Let other people in
+
+Everyone you let in gets a docsource of their own at your address, with everything except Claude in the chat, which is on your own plan. They sign in with Google, so you set that up once:
+
+1. In [Google Cloud](https://console.cloud.google.com/auth/clients), make a project, and choose **External** when it asks who it's for
+2. Create a client of the type **Web application**, with `https://docsource.pages.dev/login` as its authorised redirect URI. Use your own address if yours is another
+3. Under **Audience**, press **Publish app**, so other people can sign in
+4. Copy the **client ID** (not the secret, it isn't needed) into `GOOGLE_CLIENT_ID` in `wrangler.toml`
+
+Then open **⋯ → People** on the site, add their Google address, and send them the site's address. You can add your own there too, to sign in without the password
+
+They can't see your library, and the site doesn't show you theirs. It's all in your Cloudflare account though, so you share its free 10 GB and its daily AI, and whoever can open that account could look. Someone you remove can't get in any more, but their library is kept, and it's there again if you let them back in
+
 ## If something isn't working
 
 | What you see | What to do |
@@ -122,12 +135,13 @@ Your token stays in your own Modal account, and is for your own use: don't put s
 | "Today's free answers are used up" | The free AI is shared between the chat and sorting what you save, and starts again each day at midnight UTC (5:30 in the morning in India). Search still works |
 | "Waiting for AI" for a long time | The free AI allowance for the day is used up. It carries on tomorrow |
 | Nothing has synced for days | On GitHub, open the **Actions** tab. If it says the workflow is paused, switch it on again |
-| Edits in Notion stopped arriving | The Notion token has expired. Make a new one and replace the `NOTION_TOKEN` secret |
+| Edits in Notion stopped arriving | The Notion token has expired. Make a new one and replace the `NOTION_TOKEN` secret, or, if someone let you in, change it in **⋯ → Agents and sources** |
+| Google signs someone in, but docsource says they aren't on the list | Add the exact address they chose at Google, in **⋯ → People** |
 | A new version of the extension is out | Download the ZIP again, replace the folder, and press the reload arrow on its card in `chrome://extensions` |
 
 ## Is it private?
 
-Yes. The site opens only with your password, and your library sits in your own Cloudflare storage. This repo holds only the code. To read and sort what you save, it's processed by Cloudflare's AI, and by Modal if you use rules. The chat's own AI runs on Cloudflare too. If you choose Claude there, what it looks up to answer you goes to Anthropic, through your Modal account. AI apps see your library only if you connect them, and you can disconnect them at any time
+Yes. The site opens only with your password, or to people you let in, who each see only their own library. Yours sits in your own Cloudflare storage. This repo holds only the code. To read and sort what you save, it's processed by Cloudflare's AI, and by Modal if you use rules. The chat's own AI runs on Cloudflare too. If you choose Claude there, what it looks up to answer you goes to Anthropic, through your Modal account. AI apps see your library only if you connect them, and you can disconnect them at any time
 
 Curious how it works inside? See [How docsource works](docs/how-it-works.md)
 

@@ -145,15 +145,15 @@ createServer(async (req, res) => {
       else {
         const mod = await handler(`api/${name}.js`).catch(() => null);
         const fn = mod && (mod.onRequest || (req.method === "POST" ? mod.onRequestPost : mod.onRequestGet));
-        response = fn ? await fn({ request, env, params: {}, waitUntil: () => {} }) : new Response("Not found", { status: 404 });
+        response = fn ? await fn({ request, data: { env }, params: {}, waitUntil: () => {} }) : new Response("Not found", { status: 404 });
       }
     } else if (url.pathname === "/mcp" || url.pathname.startsWith("/oauth/")) {
       const mod = await handler(`${url.pathname.slice(1).replace(/[^a-z/]/g, "")}.js`);
       const fn = mod.onRequest || (req.method === "POST" ? mod.onRequestPost : mod.onRequestGet);
-      response = await fn({ request, env, params: {}, waitUntil: () => {} });
+      response = await fn({ request, data: { env }, params: {}, waitUntil: () => {} });
     } else if (url.pathname.startsWith("/media/")) {
       const mod = await handler("media/[[path]].js");
-      response = await mod.onRequestGet({ request, env, params: { path: url.pathname.slice(7).split("/") } });
+      response = await mod.onRequestGet({ request, data: { env }, params: { path: url.pathname.slice(7).split("/") } });
     } else {
       const file = path.join(ROOT, "site", url.pathname === "/" ? "index.html" : url.pathname.replace(/^\/+/, ""));
       if (!file.startsWith(path.join(ROOT, "site"))) throw new Error("bad path");

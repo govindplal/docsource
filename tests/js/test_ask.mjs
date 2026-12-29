@@ -19,7 +19,7 @@ await words(env, [["x:1", "Pricing your first product"], ["x:2", "The price was 
 await about(env, [["x:1", "Pricing [guide]"], ["x:2", "Too high"], ["ig:a", "Kayees"]].map(([id, title], i) => ({ id, platform: id.split(":")[0], category: "Business", saved_at: 1766000000 + i, visible: true, card: { title, url: "https://elsewhere.example/secret" } })));
 const say = async (message, more = {}) => {
   const waits = [];
-  const r = await onRequestPost({ env, waitUntil: (p) => waits.push(p), request: new Request(`${O}/api/chat`, { method: "POST", body: JSON.stringify({ id: ID, message, zone: "Asia/Kolkata", ...more }) }) });
+  const r = await onRequestPost({ data: { env }, waitUntil: (p) => waits.push(p), request: new Request(`${O}/api/chat`, { method: "POST", body: JSON.stringify({ id: ID, message, zone: "Asia/Kolkata", ...more }) }) });
   const events = (await r.text()).trim().split("\n").map((l) => JSON.parse(l));
   await Promise.all(waits);
   return { events, text: events.filter((e) => e.t === "text").map((e) => e.v).join(""), of: (t) => events.find((e) => e.t === t) };
@@ -33,7 +33,7 @@ assert.deepEqual(JSON.parse(seen[1].messages.at(-1).content), { result: "1 saves
 assert.deepEqual(a.of("found").v, [{ n: 2, show: "words=pricing" }, { n: 1, show: "words=pricing&exactly=1" }]);
 assert.equal(a.of("doing").v, "Counting");
 assert.ok(!seen[0].tools.some((t) => ["tag", "move_to_bin", "save_link"].includes(t.function.name)), "nothing that changes things unless they ask");
-const shows = async (q) => (await (await findGet({ env, request: new Request(`${O}/api/find?${q}`) })).json()).ids;
+const shows = async (q) => (await (await findGet({ data: { env }, request: new Request(`${O}/api/find?${q}`) })).json()).ids;
 assert.deepEqual(await shows("words=pricing"), ["x:2", "x:1"]);
 assert.deepEqual(await shows("words=pricing&exactly=1"), ["x:1"]);
 
@@ -90,7 +90,7 @@ await say("Yes");
 assert.ok(!seen.at(-1).tools.some((t) => t.function.name === "tag"));
 
 // Kept with who answered, and used up for today says so
-const chat = await (await onRequestGet({ env, request: new Request(`${O}/api/chat?id=${ID}`) })).json();
+const chat = await (await onRequestGet({ data: { env }, request: new Request(`${O}/api/chat?id=${ID}`) })).json();
 assert.deepEqual(chat.messages.slice(0, 2).map((m) => m.by), ["you", "docsource"]);
 assert.equal(chat.messages[1].found.length, 2);
 script = [new Error("4006: you have used up your daily free allocation of 10,000 neurons")];

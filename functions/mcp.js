@@ -5,6 +5,7 @@
 
 import { verify } from "../lib/agents.js";
 import { summary } from "../lib/memory.js";
+import { libraryOf } from "../lib/people.js";
 import { callTool, clean, toolList } from "../lib/tools.js";
 
 const MODERN = "2026-07-28";
@@ -76,13 +77,14 @@ async function legacy(ctx, msg) {
   }
 }
 
-export async function onRequest({ request, env, waitUntil }) {
+export async function onRequest({ request, data: { env: site }, waitUntil }) {
   const { origin } = new URL(request.url);
   const from = request.headers.get("origin");
   if (from && ![origin, "https://claude.ai", "https://claude.com"].includes(from)) return reply({ error: "This page may not use docsource" }, 403);
   const later = (p) => (waitUntil ? waitUntil(p) : p);
-  const conn = await verify(request, env, waitUntil && later);
-  if (!conn || !conn.scopes.includes("read")) {
+  const conn = await verify(request, site, waitUntil && later);
+  const env = conn && (await libraryOf(site, conn.who));
+  if (!env || !conn.scopes.includes("read")) {
     const expired = request.headers.has("authorization") ? 'error="invalid_token", ' : "";
     return reply({ error: "Sign in to docsource to use this" }, 401, {
       "www-authenticate": `Bearer ${expired}resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="read write"` });

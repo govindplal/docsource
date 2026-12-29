@@ -65,9 +65,9 @@ def _site_proof() -> str:
     if _site_key[0] is None:
         import secrets
 
-        from .store import open_store
+        from .store import open_root
 
-        store = open_store()
+        store = open_root()
         key = secrets.token_hex(32)
         store.put_json(f"auth/sort-ai/{key}.json", {"created": int(time.time())})
         for old in store.list("auth/sort-ai/"):  # tidy keys left by runs that stopped early

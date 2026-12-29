@@ -11,7 +11,7 @@ import { syncSoon } from "../../lib/github.js";
 
 const O = "https://docsource.example", ID = "11111111-2222-4333-8444-555555555555";
 const env = { MEDIA: new FakeBucket({}), DB: new FakeD1(), GITHUB_TOKEN: "t", GITHUB_REPO: "a/b" };
-const post = (body) => onRequestPost({ env, request: new Request(`${O}/api/chat`, { method: "POST", body: JSON.stringify(body) }) });
+const post = (body) => onRequestPost({ data: { env }, request: new Request(`${O}/api/chat`, { method: "POST", body: JSON.stringify(body) }) });
 const calls = [];
 let claude = null; // what Claude's side says
 globalThis.fetch = async (url, init) => {
@@ -82,10 +82,10 @@ claude = null;
 // Your chats: listed, opened, deleted
 await env.MEDIA.put(`data/chats/${ID}.json`, JSON.stringify({ id: ID, title: "First", updated_at: 5, messages: [{ by: "you", text: "Hi" }] }));
 await env.MEDIA.put(`data/chats/${ID}.jsonl`, "{}");
-const get = (q = "") => onRequestGet({ env, request: new Request(`${O}/api/chat${q}`) }).then((x) => x.json());
+const get = (q = "") => onRequestGet({ data: { env }, request: new Request(`${O}/api/chat${q}`) }).then((x) => x.json());
 assert.deepEqual(await get(), { chats: [{ id: ID, title: "First", updated_at: 5 }] });
 assert.equal((await get(`?id=${ID}`)).messages.length, 1);
-await onRequestDelete({ env, request: new Request(`${O}/api/chat?id=${ID}`, { method: "DELETE" }) });
+await onRequestDelete({ data: { env }, request: new Request(`${O}/api/chat?id=${ID}`, { method: "DELETE" }) });
 assert.deepEqual(await get(), { chats: [] });
 assert.equal(await env.MEDIA.head(`data/chats/${ID}.jsonl`), null);
 
@@ -93,7 +93,7 @@ assert.equal(await env.MEDIA.head(`data/chats/${ID}.jsonl`), null);
 const conn = "a".repeat(16), secret = "b".repeat(48);
 const letIn = (more) => env.MEDIA.put(`auth/agents/${conn}.json`, JSON.stringify({ id: conn, name: "Chat", kind: "chat", scopes: ["read", "write"], tools: ["search", "tag"],
   used_at: Date.now(), access: createHash("sha256").update(secret).digest("hex"), access_until: Date.now() + 1e5, ...more }));
-const ask = (method, params) => mcp({ env, waitUntil() {}, request: new Request(`${O}/mcp`, { method: "POST", headers: { authorization: `Bearer dsk_${conn}_${secret}`, "content-type": "application/json", accept: "application/json, text/event-stream" },
+const ask = (method, params) => mcp({ data: { env }, waitUntil() {}, request: new Request(`${O}/mcp`, { method: "POST", headers: { authorization: `Bearer dsk_${conn}_${secret}`, "content-type": "application/json", accept: "application/json, text/event-stream" },
   body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }) }) });
 await letIn();
 assert.deepEqual((await (await ask("tools/list")).json()).result.tools.map((t) => t.name).sort(), ["search", "tag"]);

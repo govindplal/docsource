@@ -9,7 +9,7 @@ const MODELS = {
   vision: "@cf/google/gemma-4-26b-a4b-it",
 };
 
-export async function onRequestPost({ request, env }) {
+export async function onRequestPost({ request, data: { env } }) {
   const refused = await refuseUnlessSync(request, env);
   if (refused) return refused;
   if (!env.AI) return Response.json({ success: false, errors: [{ message: "The site has no AI binding" }] }, { status: 500 });

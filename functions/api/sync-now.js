@@ -3,6 +3,6 @@
 // 30 minutes; the hourly sync carries on as before. Needs the site's GitHub token (see the README).
 import { syncSoon } from "../../lib/github.js";
 
-export async function onRequestPost({ env }) {
+export async function onRequestPost({ data: { env } }) {
   return Response.json(await syncSoon(env));
 }

@@ -18,7 +18,7 @@ const CHAT = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const SHOWN = 30;
 const json = (data, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
 
-export async function onRequestGet({ request, env }) {
+export async function onRequestGet({ request, data: { env } }) {
   const id = new URL(request.url).searchParams.get("id");
   if (id) {
     const chat = CHAT.test(id) && (await readJSON(env.MEDIA, `data/chats/${id}.json`, null));
@@ -94,11 +94,12 @@ function stream(env, what, signal) {
   });
 }
 
-export async function onRequestPost({ request, env, waitUntil }) {
+export async function onRequestPost({ request, data: { env }, waitUntil }) {
   let body;
   try { body = await request.json(); } catch { return json({ error: "Send JSON" }, 400); }
   try {
     if (body?.check) {
+      if (env.WHO) return json({ error: "Claude in the chat is on the owner's own plan" }, 403);
       const r = await callModal(env, CONFIG, "/check", {});
       return r ? json(await r.json()) : json({ error: "The chat isn't on Modal yet" }, 409);
     }
@@ -116,7 +117,7 @@ export async function onRequestPost({ request, env, waitUntil }) {
   }
 }
 
-export async function onRequestDelete({ request, env }) {
+export async function onRequestDelete({ request, data: { env } }) {
   const id = new URL(request.url).searchParams.get("id") || "";
   if (!CHAT.test(id)) return json({ error: "Unknown chat" }, 400);
   await env.MEDIA.delete([`data/chats/${id}.json`, `data/chats/${id}.jsonl`]);
