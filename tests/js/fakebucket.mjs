@@ -4,7 +4,7 @@ export class FakeBucket {
   async get(key) {
     if (!this.files.has(key)) return null;
     const v = this.files.get(key);
-    return { body: new Blob([v]).stream(), httpMetadata: { contentType: "x" }, json: async () => JSON.parse(v), text: async () => v, arrayBuffer: async () => new TextEncoder().encode(v).buffer };
+    return { size: v.length, httpEtag: '"e"', writeHttpMetadata() {}, body: new Blob([v]).stream(), httpMetadata: { contentType: "x" }, json: async () => JSON.parse(v), text: async () => v, arrayBuffer: async () => new TextEncoder().encode(v).buffer };
   }
   async head(key) { return this.files.has(key) ? { key, uploaded: new Date() } : null; }
   async put(key, value, opts = {}) {

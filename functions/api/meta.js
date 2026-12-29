@@ -51,7 +51,7 @@ export async function onRequestGet({ data: { env } }) {
       // Who can answer in the chat (functions/api/chat.js): docsource's own AI, and Claude (null: not on Modal yet;
       // until: when its limit ends)
       chat: { free: !!(env.AI && env.DB), claude: chat && { ready: !!chat.ready, problem: chat.problem || "", until: chat.until || 0 } },
-      me: { owner: !env.WHO, email: env.EMAIL || "" },
+      me: { owner: !env.WHO, email: env.EMAIL || "", own: !!env.KEY }, // own: on their own Cloudflare account
       memory, // how many lines about you wait for you to look at them (lib/memory.js)
       settings, // away_minutes: how long you're away before rules do older posts
       status: {

@@ -7,6 +7,7 @@ import { verify } from "../../lib/agents.js";
 import { MAX_FILE, extOf, sendRecord } from "../../lib/docs.js";
 import { readJSON } from "../../lib/actions.js";
 import { syncSoon } from "../../lib/github.js";
+import { forward } from "../../lib/cloud.js";
 import { libraryOf } from "../../lib/people.js";
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
@@ -15,6 +16,7 @@ export async function onRequest({ request, data: { env: site }, waitUntil }) {
   const conn = await verify(request, site, (p) => waitUntil(p));
   const env = conn && (await libraryOf(site, conn.who));
   if (!env || !conn.scopes.includes("docs")) return json({ error: "This token can't send documents" }, 401);
+  if (env.REMOTE) return forward(request, env, conn);
   if (request.method === "GET") {
     const [source, inbox] = await Promise.all([readJSON(env.MEDIA, "data/sources/gd.json", { docs: {} }), env.MEDIA.list({ prefix: "docs-inbox/gd_", limit: 1000 })]);
     return json({ docs: source.docs || {}, waiting: inbox.objects.map((o) => o.key.slice("docs-inbox/gd_".length).split(".")[0]) });

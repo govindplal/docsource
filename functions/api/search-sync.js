@@ -5,7 +5,8 @@
 import { refuseUnlessSync, usedUp } from "../../lib/sync-key.js";
 import { oneAtATime, run } from "../../lib/actions.js";
 import { syncSoon } from "../../lib/github.js";
-import { think } from "../../lib/memory.js";
+import { memories, think } from "../../lib/memory.js";
+import { forward } from "../../lib/cloud.js";
 import { libraryOf } from "../../lib/people.js";
 import { about, forget, near, words } from "../../lib/search-index.js";
 
@@ -19,6 +20,7 @@ export async function onRequestPost({ request, data: { env: site } }) {
   if (refused) return refused;
   const env = await libraryOf(site, request.headers.get("x-docsource-who")); // whose library it's about
   if (!env) return json({ error: "There's nobody like that" }, 404);
+  if (env.REMOTE) return forward(request, env);
   let body;
   try { body = await request.json(); } catch { return json({ error: "Send JSON" }, 400); }
 
@@ -35,6 +37,7 @@ export async function onRequestPost({ request, data: { env: site } }) {
       case "sync": return json({ success: true, ...(await syncSoon(env)) }); // the clock on Modal (cloud/brain.py)
       // The clock too. A failure is an answer, or it would be asked again at once
       case "think": return json({ success: true, ...(env.AI ? await think(env, { quiet: true }).catch((e) => ({ reason: String(e?.message || e).slice(0, 200) })) : {}) });
+      case "memories": return json({ success: true, ...(await memories(env, body.put)) }); // moving them to someone's own account
       case "forget": return json({ success: true, ...(await forget(env, body.ids, body.vectors)) });
       case "vectors": return await vectors(env, body.upsert, body.delete);
       // A rule the AI learned, done to a new post the sync found matching it

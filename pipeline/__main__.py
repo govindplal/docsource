@@ -3,6 +3,8 @@
   sync              read the inbox, fetch new posts, run the AI, update the index
   add FILE|LINK...  put an export file or links into the inbox (use - for stdin)
   smoke             fetch one X post and one Instagram reel into a temp folder (no AI, no R2)
+  rules             start your rules on Modal
+  connect, update   someone's own accounts (own.py): set them up, or give them the latest code
   check             test the R2 and AI settings without adding anything to the library
 """
 import sys
@@ -135,8 +137,13 @@ def main() -> None:
     args = sys.argv[1:]
     cmd = args[0] if args else "help"
     if cmd == "sync":
+        from . import own
         from .run import sync
+        own.become()
         sync()
+    elif cmd in ("connect", "update", "rules"):
+        from . import own
+        getattr(own, cmd)()
     elif cmd == "add" and len(args) > 1:
         cmd_add(args[1:])
     elif cmd == "smoke":

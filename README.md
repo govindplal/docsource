@@ -123,7 +123,13 @@ Everyone you let in gets a docsource of their own at your address, with everythi
 
 Then open **⋯ → People** on the site, add their Google address, and send them the site's address. You can add your own there too, to sign in without the password
 
-They can't see your library, and the site doesn't show you theirs. It's all in your Cloudflare account though, so you share its free 10 GB and its daily AI, and whoever can open that account could look. Someone you remove can't get in any more, but their library is kept, and it's there again if you let them back in
+They can't see your library, and the site doesn't show you theirs. At first theirs is kept in your Cloudflare account, and shares its free 10 GB and its daily AI
+
+**On their own free plan.** The first time they sign in, docsource offers to connect a Cloudflare account of their own (**⋯ → Your own accounts**, where they can also make one). Their library, search and AI are in that account from then on, on its free plan, and what they already saved moves over. After that they can connect their own [Modal](https://modal.com) too, so their rules run on their own GPU credits. Your GitHub still does the syncing, for each person apart, so nobody's sync waits for anyone else's
+
+To do that, docsource keeps the tokens they paste in your storage. They open only what docsource needs in their account, but whoever can open your Cloudflare account could use them, so let in people who trust you. They can cancel a token at Cloudflare or Modal at any time
+
+Someone you remove can't get in any more, but their library is kept, and it's there again if you let them back in
 
 ## If something isn't working
 

@@ -154,6 +154,5 @@ jobs:
           MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
           MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}
         run: |
-          if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then echo "No Modal token: rules skipped"; exit 0; fi
           pip install -q modal==1.7.1
-          python -c "import modal, os; modal.Cls.from_name('docsource-brain', 'Rules')(who=os.environ['PERSON']).run.spawn(); print('Rules job started on Modal')" || echo "::warning::Couldn't start the rules job on Modal"
+          python -m pipeline rules || echo "::warning::Couldn't start the rules job on Modal"

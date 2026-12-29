@@ -3,6 +3,7 @@
 // It hands everything after it the right library, as data.env. Nothing else may read the site's own env.
 
 import { resourceMetadata, serverMetadata } from "../lib/oauth.js";
+import { forward } from "../lib/cloud.js";
 import { esc } from "../lib/page.js";
 import { libraryOf, whoIs } from "../lib/people.js";
 import { fromGoogle, toGoogle } from "../lib/signin.js";
@@ -70,7 +71,20 @@ ${failed ? `<p role="alert">${esc(failed)}</p>` : ""}
   });
 }
 
+// In someone's own Worker (KEY is only there, lib/cloud.js): the site decided who this is, and proves it's the site with
+// the key. Their sync and Modal come straight here, and have proof in their own storage (lib/sync-key.js)
+function theirs({ request, env, next, data }) {
+  const { pathname, search } = new URL(request.url);
+  let said = {};
+  try { said = JSON.parse(decodeURIComponent(request.headers.get("x-docsource-site"))) || {}; } catch { /* not the site */ }
+  const site = sameString(said.key, env.KEY) && said.who === env.WHO;
+  if (!site && !["/api/sort-ai", "/api/search-sync"].includes(pathname)) return new Response("Not found", { status: 404 });
+  data.env = site ? { ...env, EMAIL: said.email, CONN: said.conn, CHECKED: true } : env;
+  return next(new Request(env.HOME + pathname + search, request)); // the address they know
+}
+
 export async function onRequest({ request, env, next, data }) {
+  if (env.KEY) return theirs({ request, env, next, data });
   const url = new URL(request.url);
   if (!env.SITE_PASSWORD) {
     return new Response("Set SITE_PASSWORD in the Cloudflare Pages settings, then redeploy", { status: 500 });
@@ -123,13 +137,17 @@ export async function onRequest({ request, env, next, data }) {
 
   // Agents and the Drive script have no password either: each of these checks its own token (lib/agents.js),
   // which says whose library it opens. /oauth/authorize isn't here: allowing an agent in takes someone signed in
-  if (["/mcp", "/api/ingest", "/oauth/token", "/oauth/register"].includes(url.pathname)) return next();
+  if (["/mcp", "/api/ingest", "/api/start", "/oauth/token", "/oauth/register"].includes(url.pathname)) return next();
 
   const cookie = readCookie(request, COOKIE) || "", who = cookie.match(/^([a-f0-9]{8})\./)?.[1] || "";
   const library = sameString(cookie, await sessionToken(env.SITE_PASSWORD, who)) ? await libraryOf(env, who) : null;
   if (library) {
     data.env = library;
-    const res = await next();
+    const about = /^\/(api|media)\/|^\/share$/.test(url.pathname) && !["/api/agents", "/api/cloud", "/api/people"].includes(url.pathname); // the library itself
+    if (about && library.MOVING && (request.method !== "GET" || url.pathname === "/share")) {
+      return Response.json({ error: "Your library is moving to your own account. Try again in a few minutes" }, { status: 503 });
+    }
+    const res = await (about && library.REMOTE ? forward(request, library) : next());
     const out = new Response(res.body, res);
     out.headers.set("x-robots-tag", "noindex");
     // The sort page runs its speech model on several CPU threads, which needs cross-origin isolation

@@ -91,16 +91,17 @@ class LocalStore(Store):
 
 
 class R2Store(Store):
-    def __init__(self):
+    def __init__(self, account=None, key=None, secret=None, bucket=None):
+        """The one in the settings, or someone's own (pipeline/own.py)."""
         import boto3
         from botocore.config import Config
 
-        self.bucket = config.R2_BUCKET
+        self.bucket = bucket or config.R2_BUCKET
         self.s3 = boto3.client(
             "s3",
-            endpoint_url=f"https://{config.R2_ACCOUNT_ID}.r2.cloudflarestorage.com",
-            aws_access_key_id=config.R2_ACCESS_KEY_ID,
-            aws_secret_access_key=config.R2_SECRET_ACCESS_KEY,
+            endpoint_url=f"https://{account or config.R2_ACCOUNT_ID}.r2.cloudflarestorage.com",
+            aws_access_key_id=key or config.R2_ACCESS_KEY_ID,
+            aws_secret_access_key=secret or config.R2_SECRET_ACCESS_KEY,
             region_name="auto",
             config=Config(retries={"max_attempts": 5, "mode": "standard"}),
         )

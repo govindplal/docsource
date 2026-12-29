@@ -78,7 +78,17 @@ The owner's library is where it always was. Everyone they let in (`auth/people.j
 - **Agents and the Drive script** have a token that says whose library it opens. The sync and Modal say whose with each request
 - **Signing in** (`lib/signin.js`): Google sends a signed answer to `/login`. Its signature, that it's for this site and this browser, and that the address is confirmed are all checked, and then whether that address was let in. There's no Google secret to keep
 - **Everyone's jobs are their own.** Each person has a sync of their own on GitHub, on its own machine, and their own rules and hourly thinking on Modal. They run side by side: nobody's waits for, or stops, anyone else's. Two of the same person's do wait for each other, because both would write the same library. The one thing they take turns at is Modal's GPU, a batch at a time
-- **What's shared:** the free AI, storage, search index, GitHub's machines and Modal's credits. When the index is full, people other than the owner are found by words only. Claude in the chat and in the memory is on the owner's plan, so only the owner gets it. The free AI does it for the others
+- **What's shared, until they have accounts of their own:** the free AI, storage, search index and Modal's credits. When the index is full, people other than the owner are found by words only. Claude in the chat and in the memory is on the owner's plan, so only the owner gets it. The free AI does it for the others
+
+### Accounts of their own
+
+Someone can connect their own Cloudflare account, and then their own Modal (`lib/cloud.js`, `functions/api/cloud.js`). They paste a token made with a form that's filled in for them, and the site checks it can do what's needed.
+
+- **Setting it up** is a job on GitHub (`.github/workflows/connect.yml`, `pipeline/own.py`). In their account it makes a bucket, a database, a search index and a Worker with this same code, compiled. Then it copies over what they had: files, memories, and the vectors' copies, so nothing is worked out twice. Nothing can change while it copies. What it copied from isn't deleted
+- **They keep using this site.** The gate passes what they ask on to their Worker, with a key only the two know, and it answers nobody else. So their requests, files, search and AI all count on their own free plan. Signing in and agents' connections stay here
+- **Their sync** still runs on this repo's GitHub, but works in their account from start to end (`become` in `pipeline/own.py`). So do rules, on the owner's Modal until they connect their own
+- **When the code changes**, the same job gives everyone's Worker the new one
+- **If something goes wrong**, they read why on the site. The log on GitHub is public, so it only has their id
 
 ## Opening fast
 

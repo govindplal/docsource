@@ -319,6 +319,11 @@ async function load() {
     const newest = changes ? await getJSON("/api/meta") : meta; // you changed something while it loaded
     show(all, newest);
     keepMeta(newest);
+    // The first time someone who was let in is here: their own account, before there's a library to move
+    if (!state.me.owner && !state.me.own && !all.length && !localStorage.getItem("plan-seen")) {
+      localStorage.setItem("plan-seen", "1");
+      openPanel("accounts");
+    }
   } catch (e) {
     state.partial = false;
     $("#grid").innerHTML = "";
@@ -1927,6 +1932,7 @@ function openPanel(kind) {
   if (kind === "agents") loadAgents();
   if (kind === "memory") memory.load();
   if (kind === "people") { state.people = null; people(); }
+  if (kind === "accounts") loadAccounts();
 }
 
 // ---------- people ----------
@@ -1946,11 +1952,69 @@ function peopleHTML() {
   const form = (id, label, verb, value = "") => `<form id="${id}"><label class="field"><span>${label}</span><input name="email" type="email" value="${esc(value)}" autocomplete="off" ${id === "people-add" ? "required" : ""}></label><button class="btn">${verb}</button></form>`;
   return `${p.google ? "" : "<p>Signing in with Google isn't set up yet, so nobody you add can get in. The README says how</p>"}
     <section><h3>Who you let in</h3>
-      <p>Each person gets a docsource of their own at this address, and signs in with Google. They can't see your library, and you don't see theirs here. It's all kept in your Cloudflare account, and they share its free storage and AI with you</p>
+      <p>Each person gets a docsource of their own at this address, and signs in with Google. They can't see your library, and you don't see theirs here. Until they connect a Cloudflare account of their own, their library is kept in yours and shares its free storage and AI</p>
       ${p.people.length ? `<ol class="rules">${p.people.map((x) => `<li><div class="rule-top"><p class="t">${esc(x.email)}</p><button class="linkish danger" type="button" data-let-out="${esc(x.who)}">Remove</button></div><p class="d">Added ${ago(x.added_at / 1000)}</p></li>`).join("")}</ol>` : "<p>Nobody yet</p>"}
       ${form("people-add", "Their Google address", "Let them in")}
     </section>
     <section><h3>You</h3><p>Add your own Google address to sign in with it too. The password keeps working</p>${form("people-me", "Your Google address", "Save", p.owner)}</section>`;
+}
+
+// ---------- your own Cloudflare and Modal ----------
+// Opens Cloudflare's own form for a new token, filled in with what docsource needs
+const TOKEN_FORM = `https://dash.cloudflare.com/?to=/:account/api-tokens&name=docsource&permissionGroupKeys=${encodeURIComponent(JSON.stringify(
+  [["workers_scripts", "edit"], ["workers_r2", "edit"], ["d1", "edit"], ["vectorize", "edit"], ["account_settings", "read"]].map(([key, type]) => ({ key, type }))))}`;
+const settingUp = (p) => p?.cloudflare?.state === "setting up" || p?.modal?.state === "setting up";
+let accountsTimer = null;
+async function loadAccounts() {
+  clearTimeout(accountsTimer);
+  const before = state.accounts;
+  try { state.accounts = await getJSON("/api/cloud"); } catch (e) { state.accounts = before || { error: e.message }; }
+  if (before?.cloudflare && !before.cloudflare.live && state.accounts.cloudflare?.live) { toast("Your library is in your own account now"); load(); }
+  if (state.panel !== "accounts" || !$("#panel").open) return;
+  // Not under someone's fingers: a form they're filling in stays as it is
+  if (!$("#panel-body").contains(document.activeElement) || !before || JSON.stringify(before) !== JSON.stringify(state.accounts)) renderPanel();
+  if (settingUp(state.accounts)) accountsTimer = setTimeout(loadAccounts, 6000);
+}
+async function connectOwn(form) {
+  const f = Object.fromEntries(new FormData(form)), btn = $("button", form), say = $(".form-msg", form);
+  btn.disabled = true;
+  say.textContent = "Checking…";
+  try {
+    const r = await fetch("/api/cloud", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(f) }), d = await r.json();
+    if (!r.ok) { if (d.need) $("[data-need]", form).hidden = false; throw new Error(d.error); }
+    state.accounts = d;
+    document.activeElement?.blur();
+    renderPanel();
+    accountsTimer = setTimeout(loadAccounts, 6000);
+  } catch (e) { say.textContent = e.message; btn.disabled = false; }
+}
+function ownHTML() {
+  const p = state.accounts;
+  if (!p) return bones(5);
+  if (p.error) return `<p>Couldn't load this (${esc(p.error)})</p>`;
+  const cf = p.cloudflare, md = p.modal;
+  const link = (href, text) => `<a href="${esc(href)}" target="_blank" rel="noopener">${text}</a>`;
+  const wrong = (x) => (x.state === "problem" ? `<p class="chat-problem" role="alert">${esc(x.why)}</p>` : "");
+  const paste = (id, name, label, verb, more = "") => `<form id="${id}" class="paste"><label class="field"><span>${label}</span><input name="${name}" type="password" autocomplete="off" required></label>${more}
+      <button class="btn">${verb}</button><p class="form-msg" role="status"></p></form>`;
+  const token = paste("own-cloudflare", "token", "The token", "Connect Cloudflare", '<label class="field" data-need hidden><span>Your account ID, from the address when you\'re at dash.cloudflare.com</span><input name="account" autocomplete="off"></label>');
+  const cfSteps = `<ol class="steps"><li>${link("https://dash.cloudflare.com/sign-up", "Create a free Cloudflare account")}, or ${link("https://dash.cloudflare.com/login", "sign in")} if you have one</li>
+        <li>${link("https://dash.cloudflare.com/?to=/:account/r2/overview", "Switch on storage")}. It asks for a payment card, and the first 10 GB are free. Past that Cloudflare charges the card</li>
+        <li>${link(TOKEN_FORM, "Make a token")}. The form is filled in for you: go through it, create the token and copy it. Check that Vectorize is in the list with Edit, and add it if it isn't</li>
+        <li>Paste it here${token}</li></ol>`;
+  const mdSteps = `<ol class="steps"><li>${link("https://modal.com/signup", "Create a Modal account")}, or sign in if you have one</li>
+        <li>${link("https://modal.com/settings/tokens", "Make a new token")} and copy everything it shows</li>
+        <li>Paste it here${paste("own-modal", "modal", "The token, both parts", "Connect Modal")}</li></ol>`;
+  return `<section><h3>Cloudflare</h3>
+      ${cf.state === "setting up" ? `<p role="status">${cf.moving ? "Moving your library to your account. You can look around, and change things again in a few minutes" : "Setting it up in your account. It takes about 5 minutes, and you can keep using docsource or close this"}</p>${bones(2)}`
+    : `<p>${cf.live ? "Connected. Your library is in your own account, on your own free plan: 10 GB of files, your own search and your own AI every day" : "With an account of your own, your library is kept in it, on your own free plan: 10 GB of files, your own search and your own AI every day. Until then you share the plan of whoever let you in"}</p>
+      ${wrong(cf)}${cf.live && cf.state !== "problem" ? `<details><summary>Change the token</summary>${cfSteps}</details>` : cfSteps}`}
+    </section>
+    ${cf.live ? `<section><h3>Modal</h3>
+      ${md.state === "setting up" ? `<p role="status">Setting it up. The first time takes about 10 minutes</p>${bones(2)}`
+    : `<p>${md.live ? "Connected. Your rules and plans run on your own GPU credits" : "Optional. Your rules, and what you tell the AI to do, run on a GPU at Modal. With an account of your own that's on your own monthly credits"}</p>
+      ${wrong(md)}${md.live && md.state !== "problem" ? `<details><summary>Change the token</summary>${mdSteps}</details>` : mdSteps}`}
+    </section>` : ""}`;
 }
 
 // ---------- agents and sources ----------
@@ -2076,6 +2140,9 @@ function renderPanel() {
   } else if (state.panel === "people") {
     $("#panel-title").textContent = "People";
     body.innerHTML = peopleHTML();
+  } else if (state.panel === "accounts") {
+    $("#panel-title").textContent = "Your own accounts";
+    body.innerHTML = ownHTML();
   } else if (state.panel === "agents") {
     $("#panel-title").textContent = "Agents and sources";
     body.innerHTML = agentsHTML();
@@ -2147,7 +2214,7 @@ function openMoreMenu(b) {
     { label: "What was done", value: "activity", n: state.activity.length || null },
     { label: "Rules the AI learned", value: "rules", n: state.rules.length || null },
     { label: "Agents and sources", value: "agents" },
-    ...(state.me.owner ? [{ label: "People", value: "people" }] : []),
+    state.me.owner ? { label: "People", value: "people" } : { label: "Your own accounts", value: "accounts" },
     ...(matchMedia("(pointer: fine)").matches ? [{ label: "Keyboard shortcuts", value: "keys" }] : []),
     { head: "Theme" },
     { label: "System", value: "theme:system", on: t === "system" },
@@ -2418,8 +2485,9 @@ $("#close").addEventListener("click", () => $("#detail").close());
 $("#panel-close").addEventListener("click", () => $("#panel").close());
 $("#panel").addEventListener("close", () => { state.newToken = null; state.agents = null; });
 $("#panel").addEventListener("submit", (e) => {
-  if (!["token-form", "notion-form", "people-add", "people-me"].includes(e.target.id)) return;
+  if (!["token-form", "notion-form", "people-add", "people-me", "own-cloudflare", "own-modal"].includes(e.target.id)) return;
   e.preventDefault();
+  if (e.target.id.startsWith("own-")) return void connectOwn(e.target);
   const f = new FormData(e.target);
   if (e.target.id === "people-add") return void people({ add: f.get("email") }).then((done) => done && toast(`Now send ${f.get("email")} this address: ${location.host}`));
   if (e.target.id === "people-me") return void people({ owner: f.get("email") }).then((done) => done && toast("Saved"));

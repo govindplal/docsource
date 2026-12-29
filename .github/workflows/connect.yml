@@ -1,0 +1,52 @@
+# Someone's own Cloudflare and Modal accounts (lib/cloud.js, pipeline/own.py). Sets them up when they connect one on the
+# site, and gives everyone's the latest code when it changes. This log is public, so it only says ids: what went wrong
+# is kept for them to read on the site.
+name: Own accounts
+
+on:
+  workflow_dispatch:
+    inputs:
+      who:
+        description: "Whose (their id)"
+        required: true
+  push:
+    branches: [main]
+    paths: ["functions/**", "lib/**", "site/chat.js", "cloud/brain.py", "pipeline/rules.py", ".github/workflows/connect.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: own-accounts-${{ inputs.who }}
+  cancel-in-progress: false
+
+jobs:
+  accounts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
+      R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
+      R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
+      R2_BUCKET: ${{ vars.R2_BUCKET || 'docsource' }}
+      SITE_URL: ${{ vars.SITE_URL || 'https://docsource.pages.dev' }}
+      PERSON: ${{ inputs.who }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+          cache: pip
+      - uses: actions/setup-node@v6
+        with:
+          node-version: "24"
+      - name: Install
+        run: pip install -q -r requirements.txt modal==1.7.1
+      - name: Compile the site's functions
+        run: npx --yes wrangler@4.177.0 pages functions build functions --outdir build --compatibility-date 2026-12-01
+      - name: Set up what they connected
+        if: inputs.who
+        run: python -m pipeline connect
+      - name: Give everyone the latest
+        if: ${{ !inputs.who }}
+        run: python -m pipeline update

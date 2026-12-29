@@ -14,6 +14,7 @@
 Deployed by .github/workflows/brain.yml, which also tells the site its address (config/modal.json).
 """
 
+import hashlib
 import json
 import os
 import re
@@ -145,9 +146,13 @@ class R2:
 
         self.who, self.at = who, f"people/{who}/" if who else ""
         self.bucket = os.environ.get("R2_BUCKET") or "docsource"
-        self.s3 = boto3.client("s3", endpoint_url=f"https://{os.environ['R2_ACCOUNT_ID']}.r2.cloudflarestorage.com",
-                               aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"],
-                               aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"], region_name="auto")
+        account, key, secret = (os.environ[f"R2_{k}"] for k in ("ACCOUNT_ID", "ACCESS_KEY_ID", "SECRET_ACCESS_KEY"))
+        own = R2().get_json(f"auth/cloud/{who}.json", None) or {} if who else {}
+        if own.get("live"):  # in a Cloudflare account of their own (lib/cloud.js)
+            self.at, self.bucket = "", "docsource"
+            account, key, secret = own["account"], own["id"], hashlib.sha256(own["token"].encode()).hexdigest()
+        self.s3 = boto3.client("s3", endpoint_url=f"https://{account}.r2.cloudflarestorage.com",
+                               aws_access_key_id=key, aws_secret_access_key=secret, region_name="auto")
 
     def get_json(self, key: str, default=None):
         try:
@@ -296,8 +301,10 @@ class Rules:
 def clock() -> None:
     from pipeline.store import others
 
-    for who in ["", *others(R2())]:
-        hour.spawn(who)  # side by side
+    store = R2()
+    for who in ["", *others(store)]:
+        if not ((store.get_json(f"auth/cloud/{who}.json", None) or {}).get("modal") or {}).get("live"):  # theirs has a clock of its own
+            hour.spawn(who)  # side by side
 
 
 @app.function(image=light_image, secrets=[r2_secret], timeout=1500)

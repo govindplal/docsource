@@ -14,3 +14,8 @@ for (let cut = 0; cut <= all.length; cut++) {
 assert.equal(most, 3);
 assert.deepEqual(arrived('{"items":[]}'), []);
 console.log("loading ok");
+
+// Every script of the site can be read as one (a name used twice stops the whole page)
+const { execFileSync } = await import("node:child_process"), { readdirSync, readFileSync } = await import("node:fs");
+const SITE = new URL("../../site/", import.meta.url);
+for (const f of readdirSync(SITE).filter((n) => n.endsWith(".js"))) execFileSync(process.execPath, ["--input-type=module", "--check"], { input: readFileSync(new URL(f, SITE)) });

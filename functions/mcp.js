@@ -5,6 +5,7 @@
 
 import { verify } from "../lib/agents.js";
 import { summary } from "../lib/memory.js";
+import { forward } from "../lib/cloud.js";
 import { libraryOf } from "../lib/people.js";
 import { callTool, clean, toolList } from "../lib/tools.js";
 
@@ -89,6 +90,7 @@ export async function onRequest({ request, data: { env: site }, waitUntil }) {
     return reply({ error: "Sign in to docsource to use this" }, 401, {
       "www-authenticate": `Bearer ${expired}resource_metadata="${origin}/.well-known/oauth-protected-resource/mcp", scope="read write"` });
   }
+  if (env.REMOTE) return forward(request, env, conn);
   if (request.method !== "POST") return reply({ error: "Send POST requests" }, 405, { allow: "POST" });
   if (!env.DB) return reply({ error: "Search isn't set up yet" }, 503);
   let body;
