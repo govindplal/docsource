@@ -178,6 +178,16 @@ await post(jane, "/api/agents", { notion: "ntn_x" });
 assert.deepEqual(env.MEDIA.json(`people/${janeId}/config/notion.json`), { token: "ntn_x" });
 assert.deepEqual([(await get(jane, "/api/agents")).sources.notion_token, (await get(sam, "/api/agents")).sources.notion_token], [true, false]);
 
+// ---------- their syncs ----------
+const started = [], before2 = globalThis.fetch;
+globalThis.fetch = async (url, init) => (String(url).includes("api.github.com") ? (started.push(JSON.parse(init.body).inputs.who), new Response(null, { status: 204 })) : before2(url, init));
+Object.assign(env, { GITHUB_TOKEN: "t", GITHUB_REPO: "a/b" });
+const { onRequestPost: hello } = routes["/api/sync-now"];
+env.MEDIA.files.set(`people/${janeId}/data/state.json`, JSON.stringify({ running: { updated_at: Date.now() / 1000 } })); // hers is running: his starts all the same
+for (const who of [janeId, "", samId]) await hello({ data: { env: { ...(await libraryOf(env, who)), GITHUB_TOKEN: "t", GITHUB_REPO: "a/b" } } });
+assert.deepEqual(started, ["owner", samId]);
+delete env.GITHUB_TOKEN; globalThis.fetch = before2;
+
 // ---------- leaving, and coming back to the same library ----------
 await post(owner, "/api/people", { remove: janeId });
 assert.equal((await send("/api/items", { cookie: jane })).status, 401);

@@ -1,10 +1,7 @@
 """One sync run: read new links from the inbox, fetch posts, store media, ask the AI, update the index."""
 from __future__ import annotations
 
-import os
 import shutil
-import subprocess
-import sys
 import tempfile
 import time
 import traceback
@@ -282,22 +279,6 @@ def _vectors_elsewhere() -> int:
     root = open_root()
     at = ["" if not who else f"people/{who}/" for who in ["", *others(root)] if who != config.PERSON]
     return sum((root.get_json(f"{a}search/status.json", None) or {}).get("vectors") or 0 for a in at)
-
-
-def sync_everyone() -> None:
-    """The owner's library, then everyone else's, each in a process of its own so nothing of one is left for the next."""
-    rest = [] if config.PERSON else others(open_root())
-    if rest:  # a long first import mustn't keep the others waiting all day: it goes on in the next run
-        config.RUN_MINUTES = min(config.RUN_MINUTES, 120)
-    try:
-        sync()
-    finally:
-        for who in rest:
-            log(f"--- someone else's library ({who})")
-            code = subprocess.run([sys.executable, "-m", "pipeline", "sync"], check=False, env={
-                **os.environ, "PERSON": who, "RUN_MINUTES": str(min(config.RUN_MINUTES, 60, 180 / len(rest)))}).returncode
-            if code:
-                log(f"::warning::that one stopped with {code}")
 
 
 def sync() -> dict:

@@ -23,7 +23,7 @@ def env(name: str, default: str | None = None) -> str | None:
     return value if value not in (None, "") else default
 
 
-# Whose library this run is about (lib/people.js): empty is the owner's. `sync` starts a run for each person
+# Whose library this run is about (lib/people.js): empty is the owner's. Everyone has a run of their own (.github/workflows/sync.yml)
 PERSON = env("PERSON", "")
 
 # AI: Cloudflare Workers AI, free daily allowance. Through the site's own AI binding by default

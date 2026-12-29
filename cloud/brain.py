@@ -5,7 +5,7 @@
 - web: what the site calls (functions/api/instruct.js). POST /plan starts a plan and answers with a
   call id at once; GET /result says when it's ready; POST /warm starts the GPU while you type.
   The site proves itself with a one-time key it writes to R2 (auth/modal-call/), so no new secret.
-- rules: started by the sync each time it finishes (.github/workflows/sync.yml). Does your rules to
+- Rules: started by the sync each time it finishes (.github/workflows/sync.yml). Does your rules to
   posts that fit (pipeline/rules.py): new posts in batches, and older posts once you've been away. It
   changes posts through the site's own code (lib/actions.js), with a key in R2 (auth/modal-rules/)
   that the site checks.
@@ -259,59 +259,56 @@ def web():
 
 # ---------- rules, after each sync ----------
 
-@app.function(image=light_image, secrets=[r2_secret], timeout=3600, max_containers=1)
-def rules() -> dict:
-    from pipeline.store import others
+@app.cls(image=light_image, secrets=[r2_secret], timeout=3600, max_containers=1)
+class Rules:
+    """Everyone has containers of their own (Modal gives each `who` a pool): one person's rules never wait for
+    another's, and two runs of the same person's never overlap."""
 
-    store = R2()
-    # Tidy one-time keys the site left (a call that never reached here)
-    for key in store.keys("auth/modal-call/"):
-        if (store.age(key) or 0) > 3600:
-            store.delete(key)
-    deadline, out = time.time() + 50 * 60, []
-    for who in ["", *others(store)]:
+    who: str = modal.parameter(default="")
+
+    @modal.method()
+    def run(self) -> dict:
+        from pipeline import rules as logic
+
+        root, store = R2(), R2(self.who)
+        # Tidy one-time keys the site left (a call that never reached here)
+        for key in root.keys("auth/modal-call/"):
+            if (root.age(key) or 0) > 3600:
+                root.delete(key)
+        if not [r for r in (store.get_json("data/rules.json", None) or {}).get("rules") or [] if r.get("enabled")]:
+            return {"rules": 0}
+        index = store.get_json("data/index.json", None) or {}
+        items = {it["id"]: it for it in index.get("items") or []}
+        todo = logic.work(store, items)
+        if not todo["pairs"] and not todo["backfill"]:
+            return {"waiting": True}
+        site = Site(root, self.who)
         try:
-            out.append(rules_of(who, deadline))
-        except Exception as e:  # one person's trouble isn't the others'
-            print(f"rules: {type(e).__name__}: {str(e)[:200]}", flush=True)
-    return {"libraries": out}
-
-
-def rules_of(who: str, deadline: float) -> dict:
-    from pipeline import rules as logic
-
-    store = R2(who)
-    if not [r for r in (store.get_json("data/rules.json", None) or {}).get("rules") or [] if r.get("enabled")]:
-        return {"rules": 0}
-    index = store.get_json("data/index.json", None) or {}
-    items = {it["id"]: it for it in index.get("items") or []}
-    todo = logic.work(store, items)
-    if not todo["pairs"] and not todo["backfill"]:
-        return {"waiting": True}
-    site = Site(R2(), who)
-    try:
-        return logic.run(store, items, site, check=lambda convs: Brain().check.remote(convs),
-                         deadline=deadline)
-    finally:
-        site.close()
+            return logic.run(store, items, site, check=lambda convs: Brain().check.remote(convs),
+                             deadline=time.time() + 50 * 60)
+        finally:
+            site.close()
 
 
 # ---------- the hourly sync ----------
 
-@app.function(image=light_image, secrets=[r2_secret], timeout=1500, schedule=modal.Cron("47 * * * *"))
-def clock() -> dict:
-    """The site starts it (lib/github.js), unless one is running or has just finished."""
+@app.function(image=light_image, secrets=[r2_secret], schedule=modal.Cron("47 * * * *"))
+def clock() -> None:
     from pipeline.store import others
 
-    store, started = R2(), time.time()
-    site = Site(store)
+    for who in ["", *others(R2())]:
+        hour.spawn(who)  # side by side
+
+
+@app.function(image=light_image, secrets=[r2_secret], timeout=1500)
+def hour(who: str) -> dict:
+    """One person's: the site starts their sync (lib/github.js), unless one is running or has just finished."""
+    site = Site(R2(), who)
     try:
-        said = site.call("sync")  # everyone's
-        for who in ["", *others(store)]:
-            site.who = who
-            for _ in range(10):  # think over what it was told since (lib/memory.js), a batch at a time
-                if time.time() - started > 1100 or not site.call("think").get("more"):
-                    break
+        said = site.call("sync")
+        for _ in range(10):  # think over what it was told since (lib/memory.js), a batch at a time
+            if not site.call("think").get("more"):
+                break
     finally:
         site.close()
     print(f"sync: {said.get('reason')}", flush=True)

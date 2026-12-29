@@ -70,8 +70,8 @@ def _site_proof() -> str:
         store = open_root()
         key = secrets.token_hex(32)
         store.put_json(f"auth/sort-ai/{key}.json", {"created": int(time.time())})
-        for old in store.list("auth/sort-ai/"):  # tidy keys left by runs that stopped early
-            if old != f"auth/sort-ai/{key}.json":
+        for old in store.list("auth/sort-ai/"):  # tidy keys left by runs that stopped early, not one that someone else's run is using
+            if (store.get_json(old, None) or {}).get("created", 0) < time.time() - 8 * 3600:
                 store.delete(old)
         _site_key[0] = (key, store)
     return _site_key[0][0]

@@ -5,13 +5,19 @@ name: sync
 # "Sort on this computer" page too. Runs hourly, when you press "Run workflow", and (if the site has a
 # GITHUB_TOKEN) right after you add links on the site and when your laptop comes on (the extension
 # asks). Each run ends by starting your rules on Modal.
+# Everyone you let in (lib/people.js) has a sync of their own, on a machine of its own: they run side by side, and
+# only two of the same person's ever wait for each other.
 on:
   schedule:
     - cron: "17 * * * *"
   workflow_dispatch:
     inputs:
+      who:
+        description: "Whose library: owner, or someone's id. Empty: everyone's"
+        required: false
+        default: ""
       links:
-        description: "Links to add before syncing (one per line or separated by spaces)"
+        description: "Links to add to the owner's library before syncing (one per line or separated by spaces)"
         required: false
         default: ""
       check:
@@ -27,18 +33,49 @@ on:
         required: false
         default: ""
 
-concurrency:
-  group: sync
-  cancel-in-progress: false
-
 permissions:
   contents: read
 
 jobs:
+  who:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      people: ${{ steps.list.outputs.people }}
+    steps:
+      - name: Whose libraries
+        id: list
+        env:
+          WHO: ${{ inputs.who }}
+          OWNER_ONLY: ${{ inputs.check || inputs.links != '' || inputs.eval != '' }}
+          PEOPLE: https://${{ secrets.R2_ACCOUNT_ID }}.r2.cloudflarestorage.com/${{ vars.R2_BUCKET || 'docsource' }}/auth/people.json
+          KEY: ${{ secrets.R2_ACCESS_KEY_ID }}:${{ secrets.R2_SECRET_ACCESS_KEY }}
+        run: |
+          # Only ids are printed: this log is public, and the file has addresses in it
+          people='["owner"]'
+          if [ "$OWNER_ONLY" = true ] || [ "$WHO" = owner ]; then :
+          elif [[ "$WHO" =~ ^[a-f0-9]{8}$ ]]; then people="[\"$WHO\"]"
+          elif [ -n "$WHO" ]; then echo "::error::who is owner, or someone's id"; exit 1
+          elif [ "$KEY" != ":" ]; then
+            code=$(curl -s --retry 3 --aws-sigv4 "aws:amz:auto:s3" --user "$KEY" -o people.json -w '%{http_code}' "$PEOPLE" || true)
+            if [ "$code" = 200 ]; then people=$(jq -c '["owner"] + [.people // {} | to_entries[] | select(.value.out | not) | .key | select(test("^[a-f0-9]{8}$"))]' people.json)
+            elif [ "$code" != 404 ]; then echo "::warning::Couldn't see who else is here ($code), so only the owner's library syncs this time"; fi
+          fi
+          echo "people=$people" >> "$GITHUB_OUTPUT"
+
   sync:
+    needs: who
+    strategy:
+      fail-fast: false
+      matrix:
+        who: ${{ fromJSON(needs.who.outputs.people) }}
+    concurrency:
+      group: sync-${{ matrix.who }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 355
     env:
+      PERSON: ${{ matrix.who != 'owner' && matrix.who || '' }}
       R2_ACCOUNT_ID: ${{ secrets.R2_ACCOUNT_ID }}
       R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID }}
       R2_SECRET_ACCESS_KEY: ${{ secrets.R2_SECRET_ACCESS_KEY }}
@@ -48,7 +85,7 @@ jobs:
       CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID || secrets.R2_ACCOUNT_ID }}
       CF_VISION_MODEL: ${{ vars.CF_VISION_MODEL || '@cf/google/gemma-4-26b-a4b-it' }}
       CF_SPEECH_MODEL: ${{ vars.CF_SPEECH_MODEL || '@cf/openai/whisper-large-v3-turbo' }}
-      NOTION_TOKEN: ${{ secrets.NOTION_TOKEN }}   # optional: brings in the Notion pages you share with it
+      NOTION_TOKEN: ${{ matrix.who == 'owner' && secrets.NOTION_TOKEN || '' }}   # optional: brings in the Notion pages you share with it. Anyone else's is with their library
       NOTION_MINUTES: ${{ vars.NOTION_MINUTES || '30' }}
       SEARCH_MINUTES: ${{ inputs.search_minutes || vars.SEARCH_MINUTES || '40' }}
     steps:
@@ -119,4 +156,4 @@ jobs:
         run: |
           if [ -z "$MODAL_TOKEN_ID" ] || [ -z "$MODAL_TOKEN_SECRET" ]; then echo "No Modal token: rules skipped"; exit 0; fi
           pip install -q modal==1.7.1
-          python -c "import modal; modal.Function.from_name('docsource-brain', 'rules').spawn(); print('Rules job started on Modal')" || echo "::warning::Couldn't start the rules job on Modal"
+          python -c "import modal, os; modal.Cls.from_name('docsource-brain', 'Rules')(who=os.environ['PERSON']).run.spawn(); print('Rules job started on Modal')" || echo "::warning::Couldn't start the rules job on Modal"

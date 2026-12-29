@@ -1,14 +1,15 @@
-"""Several people's libraries in one bucket: a sync does each of them, and none sees another's."""
+"""Several people's libraries in one bucket: each has a sync of its own, and none sees another's."""
 import json
 import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 from pathlib import Path
 
-from pipeline import config, search
+from pipeline import analyze, config, search
 from pipeline.store import LocalStore, Within, others
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -27,20 +28,36 @@ class People(unittest.TestCase):
         jane.delete("data/index.json")
         self.assertEqual(root.get_json("data/index.json"), {"items": ["owner"]})
 
-    def test_sync_does_everyone(self):
+    def test_syncs_run_side_by_side(self):
         root = LocalStore(tempfile.mkdtemp())
         root.put_json("auth/people.json", {"people": {"aaaaaaaa": {"email": "a@b.c"}, "bbbbbbbb": {"email": "b@b.c", "out": True}}})
         self.assertEqual(others(root), ["aaaaaaaa"])
-        for store, words in ((root, "owner"), (Within(root, "aaaaaaaa"), "jane"), (Within(root, "bbbbbbbb"), "gone")):
-            store.put_json("docs-inbox/nb_1.1.json", {"id": "nb:1", "title": words, "text": words, "type": "Note", "modified_at": 1})
         env = {k: v for k, v in os.environ.items() if not k.startswith(("R2_", "CF_", "NOTION_", "PERSON"))}
-        run = subprocess.run([sys.executable, "-m", "pipeline", "sync"], cwd=ROOT, env={**env, "LOCAL_STORE": str(root.root)}, capture_output=True, text=True)
-        self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertIn("owner", json.dumps(root.get_json("data/index.json")))
-        self.assertNotIn("jane", json.dumps(root.get_json("data/index.json")))
-        self.assertIn("jane", json.dumps(Within(root, "aaaaaaaa").get_json("data/index.json")))
-        self.assertIsNone(Within(root, "bbbbbbbb").get_json("data/index.json"))
-        self.assertNotIn("a@b.c", run.stdout)  # the log is public
+        whose = {"": (root, "owner"), "aaaaaaaa": (Within(root, "aaaaaaaa"), "jane")}
+        for store, words in whose.values():
+            for n in range(30):
+                store.put_json(f"docs-inbox/nb_{n}.1.json", {"id": f"nb:{n}", "title": words, "text": words, "type": "Note", "modified_at": 1})
+        runs = [subprocess.Popen([sys.executable, "-m", "pipeline", "sync"], cwd=ROOT, env={**env, "LOCAL_STORE": str(root.root), "PERSON": who},
+                                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True) for who in whose]
+        for run in runs:
+            said = run.communicate(timeout=120)[0]
+            self.assertEqual(run.returncode, 0, said)
+            self.assertNotIn("a@b.c", said)  # the log is public
+        for store, words in whose.values():
+            index = store.get_json("data/index.json")
+            self.assertEqual(len(index["items"]), 30)
+            self.assertNotIn({"owner": "jane", "jane": "owner"}[words], json.dumps(index))
+            self.assertEqual(store.list("docs-inbox/"), [])
+
+    def test_a_run_leaves_the_others_key_alone(self):
+        root = LocalStore(tempfile.mkdtemp())
+        root.put_json("auth/sort-ai/theirs.json", {"created": int(time.time()) - 3600})
+        root.put_json("auth/sort-ai/left.json", {"created": int(time.time()) - 9 * 3600})
+        with mock.patch.object(config, "LOCAL_STORE", str(root.root)), mock.patch.object(analyze, "_site_key", [None]):
+            key = analyze._site_proof()
+            self.assertEqual(root.list("auth/sort-ai/"), sorted([f"auth/sort-ai/{key}.json", "auth/sort-ai/theirs.json"]))
+            analyze.finish()
+        self.assertEqual(root.list("auth/sort-ai/"), ["auth/sort-ai/theirs.json"])
 
     def test_the_owners_notion_is_only_the_owners(self):
         said = subprocess.run([sys.executable, "-c", "from pipeline import config; print(config.NOTION_TOKEN)"], cwd=ROOT,
@@ -66,7 +83,8 @@ class People(unittest.TestCase):
         did = []
         with mock.patch.object(brain, "R2", R2), mock.patch("pipeline.rules.work", lambda store, items: {"pairs": 1, "backfill": []}), \
                 mock.patch("pipeline.rules.run", lambda store, items, site, **_: did.append((list(items), site.who, store.at))):
-            brain.rules.local()
+            for who in ("", "aaaaaaaa"):
+                brain.Rules(who=who).run.local()
         self.assertEqual(did, [(["x:owner"], "", ""), (["x:jane"], "aaaaaaaa", "people/aaaaaaaa/")])
         self.assertFalse([k for k in bucket if "modal" in k])  # no keys left, and none in anyone's own part
 
