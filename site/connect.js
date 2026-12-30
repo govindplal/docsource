@@ -31,7 +31,7 @@ function html({ cloudflare: cf, modal: md }) {
   if (cf.state === "setting up" && !cf.live) return `<h1>Setting up your library</h1><p class="lede" role="status">It's being made in your own account, which takes about 5 minutes. You can close this and come back</p>${bones(2)}`;
   if (!cf.live) return `<h1>Connect your Cloudflare account</h1><p class="lede">Your library lives in an account of your own, on its free plan: 10 GB of files, your own search and your own AI every day. docsource opens once it's connected</p>${wrong(cf)}${cloudflare()}`;
   const gpu = `<section><h2>Modal, if you like</h2>${md.state === "setting up" ? `<p role="status">Setting it up. The first time takes about 10 minutes, and you can use docsource meanwhile</p>${bones(2)}`
-    : `<p>${md.live ? "Connected. Your rules, and what you tell the AI to do, run on your own GPU credits" : "Your rules, and what you tell the AI to do, run on a GPU at Modal. With an account of your own that's on your own monthly credits. You can do this later, from the menu"}</p>
+    : `<p>${md.live ? "Connected. Your rules, and what you tell the AI to do, run on your own GPU credits" : "Rules sort new saves the way you showed the AI once. They need a GPU, so they wait until you connect Modal. Everything else works without it, and you can do this later, from the menu"}</p>
       ${wrong(md)}${md.live ? change(md, "Modal", modal) : `<details><summary>Connect Modal</summary>${modal()}</details>`}`}</section>`;
   const token = `<section>${wrong(cf)}${cf.state === "setting up" ? '<p role="status">Changing the Cloudflare token</p>' : change(cf, "Cloudflare", cloudflare)}</section>`;
   return `<h1>Your library is ready</h1><p class="lede">It's in your own Cloudflare account, on your own free plan</p>

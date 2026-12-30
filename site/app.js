@@ -241,6 +241,7 @@ function absorbMeta(meta) {
     connections: { pairs: meta.connections || {} }, rules: { rules: meta.rules || [] }, activity: { events: meta.activity || [] }, settings: meta.settings || {} });
   state.ruleState = meta.rule_state || {};
   state.memory = meta.memory; // lines about you that wait for you
+  state.modal = meta.modal ?? true; // whether rules can run
   state.me = meta.me || { owner: true }; // whose library this is: the owner's, or someone they let in
   state.chat = meta.chat; // { free, claude: { ready, problem } }, claude null when it isn't on Modal
   chat.sync();
@@ -1455,7 +1456,7 @@ function askHTML(it) {
 
 function planHTML(it) {
   const done = state.askDone?.id === it.id ? state.askDone : null;
-  if (done) return `<p class="done"><strong>Done:</strong> ${esc(done.did)}${done.rule ? ". New posts like it get the same from now on: see Rules the AI learned in the menu" : ""}</p>`;
+  if (done) return `<p class="done"><strong>Done:</strong> ${esc(done.did)}${!done.rule ? "" : state.modal ? ". New posts like it get the same from now on: see Rules the AI learned in the menu" : `. The rule is saved. ${noModal()}`}</p>`;
   const p = state.plan?.id === it.id ? state.plan : null;
   if (!p || p.busy || p.error || !p.understood) return "";
   const rule = p.rule || (it.ai?.category ? { name: it.ai.category, categories: [it.ai.category], condition: "", check: "category", suggested: false } : null);
@@ -1682,7 +1683,9 @@ function awayMinutes() {
   return Number.isFinite(m) && m >= 0 ? m : 30;
 }
 const awayWords = (m) => (m >= 60 ? `${m / 60} ${m === 60 ? "hour" : "hours"}` : `${m} minutes`);
+const noModal = () => (state.modal ? "" : `Rules wait until Modal is connected${state.me.owner ? "" : ", under Your own accounts in the menu"}`);
 function ruleScope(rule) {
+  if (!state.modal) return noModal();
   const away = awayMinutes();
   const which = rule.categories?.length ? `posts in ${joinWords(rule.categories, "or")} that are like this one` : `posts that fit “${rule.condition}”`;
   return `The AI checks ${which}: new ones as they come in${away ? `, older ones at the first sync after you've been away ${awayWords(away)}` : ""}. Ones it isn't sure about are left as they are`;
@@ -2096,7 +2099,7 @@ function renderPanel() {
     const uses = new Map();
     for (const e of state.activity) uses.set(e.by, (uses.get(e.by) || 0) + 1);
     const rules = [...state.rules].reverse();
-    body.innerHTML = !rules.length
+    body.innerHTML = (state.modal ? "" : `<p><strong>${noModal()}</strong></p>`) + (!rules.length
       ? `<p>No rules yet. Open a post, tell the AI what to do with it, and keep “Do the same to posts like it” ticked: the AI then does it to posts of the same kind, new ones as they come in and older ones once you've been away</p>`
       : `<p>The AI on Modal checks each post against the post a rule came from: when it's the same kind, the rule is done to it; when it's not, or the AI isn't sure, it's left as it is. It runs after each sync: new posts are checked a few times a day, older posts at the first sync after you've been away</p>
         <div class="row"><span id="away-label">Do rules to older posts once I've been away</span><button class="pick boxed" id="away-pick" type="button" aria-haspopup="menu" aria-expanded="false" aria-labelledby="away-label away-pick"><span>${esc(awayMinutes() ? awayWords(awayMinutes()) : "never")}</span>${CHEVRON}</button></div>
@@ -2112,7 +2115,7 @@ function renderPanel() {
           <p class="d">${esc(older)}. ${n ? `Done ${n} ${n === 1 ? "time" : "times"} lately` : "Not used yet"}</p>
           <p class="d">Learned ${day(r.created_at / 1000)}${r.instruction ? ` from “${esc(r.instruction)}”` : ""}</p>
           <button class="linkish danger" type="button" data-rule-delete="${esc(r.id)}">Delete this rule</button></li>`;
-      }).join("")}</ol>`;
+      }).join("")}</ol>`);
   }
 }
 

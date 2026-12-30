@@ -75,10 +75,10 @@ Agents read from D1, where the sync keeps a short card for each thing: the whole
 The owner's library is where it always was. Everyone they let in (`auth/people.json`, **⋯ → People**) has one in a Cloudflare account of their own, which they connect before anything opens.
 
 - **One place decides whose.** The gate (`functions/_middleware.js`) checks who's signed in. The owner gets the site's own storage as `data.env`. Anyone else gets no storage here at all (`lib/people.js`), only where to pass what they ask on to. Until that's set up, every page sends them to `/connect` and everything else is refused. Nothing but the gate may read the site's own `env`, and `tests/js/test_people.mjs` fails if something does
-- **Agents and the Drive script** have a token that says whose library it opens. The sync and Modal say whose with each request
+- **Agents and the Drive script** have a token that says whose library it opens
 - **Signing in** (`lib/signin.js`): Google sends a signed answer to `/login`. Its signature, that it's for this site and this browser, and that the address is confirmed are all checked, and then whether that address was let in. There's no Google secret to keep
-- **Everyone's jobs are their own.** Each person has a sync of their own on GitHub, on its own machine, and their own rules and hourly thinking on Modal. They run side by side: nobody's waits for, or stops, anyone else's. Two of the same person's do wait for each other, because both would write the same library. The one thing they take turns at is Modal's GPU, a batch at a time
-- **What's still the owner's:** GitHub's runs, and Modal's credits for someone who hasn't connected their own Modal. Claude in the chat and in the memory is on the owner's plan, so only the owner gets it. The free AI does it for the others
+- **Everyone's jobs are their own.** Each person has a sync of their own on GitHub, on its own machine, and their own rules and thinking. They run side by side: nobody's waits for, or stops, anyone else's. Two of the same person's do wait for each other, because both would write the same library.
+- **What's still the owner's:** GitHub's runs. The owner's Modal does nothing for anyone else. Claude in the chat and in the memory is on the owner's plan, so only the owner gets it. The free AI does it for the others
 
 ### Accounts of their own
 
@@ -86,7 +86,9 @@ They connect their Cloudflare account, and later their Modal if they like, on `/
 
 - **Setting it up** is a job on GitHub (`.github/workflows/connect.yml`, `pipeline/own.py`). In their account it makes a bucket, a database, a search index and a Worker with this same code, compiled
 - **They keep using this site.** The gate passes what they ask on to their Worker, with a key only the two know, and it answers nobody else. So their requests, files, search and AI all count on their own free plan. Signing in and agents' connections stay here
-- **Their sync** still runs on this repo's GitHub, but works in their account from start to end (`become` in `pipeline/own.py`). So do rules, on the owner's Modal until they connect their own
+- **Their sync** still runs on this repo's GitHub, but works in their account from start to end (`become` in `pipeline/own.py`)
+- **Their clock** is in their Worker (`lib/clock.js`): every 10 minutes it thinks over what it was told, and once an hour it asks for their sync
+- **Their rules** need a GPU, so they wait until they connect their own Modal, and the site says so. "Tell the AI" uses their own Workers AI until then
 - **When the code changes**, the same job gives everyone's Worker the new one
 - **If something goes wrong**, they read why on the site. The log on GitHub is public, so it only has their id
 
@@ -99,7 +101,7 @@ The library is one file, newest first, and it's big. `library()` in `site/app.js
 `lib/memory.js`, in three D1 tables the site makes itself, apart from what you saved. **⋯ → Memory** is `site/memory.js`
 
 - **What goes in:** what agents send with `remember`, what you type on the Memory page, and what you say about yourself in the chat. From the chat it only takes your own messages, never an answer or a saved page. An outside agent is told the same, but that part is up to the agent. Anything that looks like a password, key or card number is refused
-- **Thinking it over:** the hourly clock on Modal asks for it once you've been quiet for 10 minutes. Claude does it if it's connected, else Gemma 4 on Workers AI. It decides what's always true, true now or past, what ends on a day, and what replaces what. A replaced memory stays as history, and an older one can't replace a newer one
+- **Thinking it over:** a clock (on Modal, or in someone's own Worker) asks for it once you've been quiet for 10 minutes. Claude does it if it's connected, else Gemma 4 on Workers AI. It decides what's always true, true now or past, what ends on a day, and what replaces what. A replaced memory stays as history, and an older one can't replace a newer one
 - **The summary** is about 1,000 tokens. "Right now" comes straight from the memories. New "always" lines and conclusions wait for you, and each names the memories behind it: the code drops a line without real ones (two for a conclusion), and takes it out when one of them changes. One you call wrong isn't worked out again
 - **Reading it:** the summary is in the chat's instructions and in what an agent gets when it connects, so nobody has to ask for it. `recall` finds the rest by words and meaning, with what each replaced. `forget` is for good
 

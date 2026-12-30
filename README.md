@@ -125,7 +125,7 @@ Then open **⋯ → People** on the site, add their Google address, and send the
 
 **What they do first.** docsource opens for them once they've connected a Cloudflare account of their own. After signing in they get a page that takes them through it: make a free account, switch on storage (Cloudflare asks for a payment card, and the first 10 GB are free), make a token and paste it. Setting up takes about 5 minutes. Their library, search and AI are in that account, on its free plan, and nothing they save is ever kept in yours. They can't see your library, and the site doesn't show you theirs
 
-**Modal, if they like.** From the same page, later under **⋯ → Your own accounts**, they can connect their own [Modal](https://modal.com), so their rules run on their own GPU credits. Until then those run on yours. Your GitHub does the syncing, for each person apart, so nobody's sync waits for anyone else's
+**Modal, if they like.** From the same page, later under **⋯ → Your own accounts**, they can connect their own [Modal](https://modal.com), so their rules run on their own GPU credits. Until they do, their rules wait and everything else works: nothing of theirs ever runs on your Modal. Your GitHub does the syncing, for each person apart, so nobody's sync waits for anyone else's
 
 docsource keeps the tokens they paste in your storage. They open only what docsource needs in their account, but whoever can open your Cloudflare account could use them, so let in people who trust you. They can cancel a token at Cloudflare or Modal at any time
 

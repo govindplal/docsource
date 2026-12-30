@@ -46,33 +46,5 @@ class People(unittest.TestCase):
                               env={**os.environ, "NOTION_TOKEN": "owners", "PERSON": "aaaaaaaa"}, capture_output=True, text=True).stdout
         self.assertEqual(said.strip(), "None")
 
-    def test_modals_rules_and_clock_do_each_library(self):
-        from cloud import brain
-        whose = {"": {"auth/people.json": {"people": {"aaaaaaaa": {}, "bbbbbbbb": {}, "cccccccc": {}}}, "auth/modal-call/1.json": {},
-                      "auth/cloud/aaaaaaaa.json": {"live": True}, "auth/cloud/bbbbbbbb.json": {"live": True, "modal": {"live": True}}}, "aaaaaaaa": {}}  # c hasn't connected
-        for who, name in (("", "owner"), ("aaaaaaaa", "jane")):
-            whose[who].update({"data/rules.json": {"rules": [{"id": "r", "enabled": True}]}, "data/index.json": {"items": [{"id": f"x:{name}"}]}})
-
-        class R2(brain.R2):
-            def __init__(self, who=""):
-                self.has = whose[who]
-
-            get_json = lambda self, key, default=None: self.has.get(key, default)
-            put_json = lambda self, key, data: self.has.__setitem__(key, data)
-            delete = lambda self, key: self.has.pop(key, None)
-            keys = lambda self, prefix: [k for k in list(self.has) if k.startswith(prefix)]
-            age = lambda self, key: 9999
-        did, hours = [], []
-        with mock.patch.object(brain, "R2", R2), mock.patch("pipeline.rules.work", lambda store, items: {"pairs": 1, "backfill": []}), \
-                mock.patch("pipeline.rules.run", lambda store, items, site, **_: did.append((list(items), site.who, store.has is whose[site.who]))), \
-                mock.patch.object(brain, "hour", mock.Mock(spawn=hours.append)):
-            for who in ("", "aaaaaaaa"):
-                brain.Rules(who=who).run.local()
-            brain.clock.local()
-        self.assertEqual(did, [(["x:owner"], "", True), (["x:jane"], "aaaaaaaa", True)])
-        self.assertEqual(hours, ["", "aaaaaaaa"])  # b's own Modal has a clock
-        self.assertFalse([k for has in whose.values() for k in has if "modal" in k])  # no keys left
-
-
 if __name__ == "__main__":
     unittest.main()

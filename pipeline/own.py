@@ -108,13 +108,15 @@ class Cloudflare:
 
     def deploy(self, who: str, key: str, db: str | None = None) -> None:
         db = db or next(d["uuid"] for d in self.ask("GET", f"/d1/database?name={NAME}") if d["name"] == NAME)
-        about = {"main_module": "index.js", "compatibility_date": "2026-12-01", "bindings": [
+        about = {"main_module": "clock.js", "compatibility_date": "2026-12-01", "bindings": [
             {"type": "r2_bucket", "name": "MEDIA", "bucket_name": NAME}, {"type": "d1", "name": "DB", "id": db},
             {"type": "vectorize", "name": "VECTORS", "index_name": INDEX}, {"type": "ai", "name": "AI"},
             {"type": "secret_text", "name": "KEY", "text": key}, {"type": "plain_text", "name": "WHO", "text": who},
             {"type": "plain_text", "name": "HOME", "text": config.SITE_URL}]}
         self.ask("PUT", f"/workers/scripts/{NAME}", files={"metadata": (None, json.dumps(about), "application/json"),
-                                                          "index.js": ("index.js", CODE.read_bytes(), "application/javascript+module")})
+                                                          "index.js": ("index.js", CODE.read_bytes(), "application/javascript+module"),
+                                                          "clock.js": ("clock.js", (ROOT / "lib/clock.js").read_bytes(), "application/javascript+module")})
+        self.ask("PUT", f"/workers/scripts/{NAME}/schedules", json=[{"cron": "7-59/10 * * * *"}])
 
 
 def _call(own: dict, who: str, method: str, path: str, **body) -> requests.Response:
@@ -203,17 +205,15 @@ def update() -> None:
 
 
 def rules() -> None:
-    """Starts them and returns at once."""
-    who = config.PERSON
-    own = (open_store().get_json(file_of(who), None) or {}) if who else {}
-    if who and not own.get("live"):
-        return print("No account yet, so no rules")
-    if (own.get("modal") or {}).get("live"):
-        os.environ.update(MODAL_TOKEN_ID=own["modal"]["id"], MODAL_TOKEN_SECRET=own["modal"]["secret"])
-        who = ""  # on their own Modal, theirs is the only library
+    """Starts them and returns at once. Someone's run on their own Modal, and never on the owner's."""
+    if config.PERSON:
+        theirs = (open_store().get_json(file_of(config.PERSON), None) or {}).get("modal") or {}
+        if not theirs.get("live"):
+            return print("Rules wait until they connect a Modal account of their own")
+        os.environ.update(MODAL_TOKEN_ID=theirs["id"], MODAL_TOKEN_SECRET=theirs["secret"])
     if not os.environ.get("MODAL_TOKEN_ID"):
         return print("No Modal token: rules skipped")
     import modal
 
-    modal.Cls.from_name("docsource-brain", "Rules")(who=who).run.spawn()
+    modal.Function.from_name("docsource-brain", "rules").spawn()
     print("Rules job started on Modal")

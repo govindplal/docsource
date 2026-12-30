@@ -6,7 +6,7 @@ import { readJSON } from "../../lib/actions.js";
 
 export async function onRequestGet({ data: { env } }) {
   const [overrides, keep, groups, deleted, notSaved, state, queue, inbox, aiJob, search, searchJob,
-    tags, bin, lists, rules, activity, rulesState, settings, docsInbox, docsFailed, connections, chat, memory] = await Promise.all([
+    tags, bin, lists, rules, activity, rulesState, settings, docsInbox, docsFailed, connections, chat, memory, modal] = await Promise.all([
     readJSON(env.MEDIA, "data/overrides.json", {}),
     readJSON(env.MEDIA, "data/keep.json", {}),
     readJSON(env.MEDIA, "data/groups.json", {}),
@@ -30,6 +30,7 @@ export async function onRequestGet({ data: { env } }) {
     readJSON(env.MEDIA, "data/connections.json", { pairs: {} }),
     readJSON(env.MEDIA, "config/chat.json", null),
     waiting(env),
+    env.MEDIA.head("config/modal.json"),
   ]);
   // How far each rule has got, without the long lists of posts it has asked about
   const ruleState = Object.fromEntries(Object.entries(rulesState).map(([id, { seen, retry, ...st }]) => [id, st]));
@@ -52,6 +53,7 @@ export async function onRequestGet({ data: { env } }) {
       // until: when its limit ends)
       chat: { free: !!(env.AI && env.DB), claude: chat && { ready: !!chat.ready, problem: chat.problem || "", until: chat.until || 0 } },
       me: { owner: !env.WHO, email: env.EMAIL || "" }, // whose library this is
+      modal: !!modal, // rules need the GPU there (cloud/brain.py): until it's connected they wait
       memory, // how many lines about you wait for you to look at them (lib/memory.js)
       settings, // away_minutes: how long you're away before rules do older posts
       status: {

@@ -1,5 +1,6 @@
 """Setting up someone's own account, with stand-ins for Cloudflare and Modal."""
 import json
+import os
 import tempfile
 import time
 import unittest
@@ -36,7 +37,7 @@ class Account:
                 return Answer(200, {"success": True, "result": [{"name": "docsource", "uuid": "db1"}] if "d1/database" in self.made else []})
             found = self.made.get(path)
             return Answer(200, {"success": True, "result": found}) if found else Answer(404, {"success": False, "errors": [{"message": "none"}]})
-        name = (body.get("json") or {}).get("name")
+        name = isinstance(body.get("json"), dict) and body["json"].get("name")
         self.made[f"{path}/{name}" if name and method == "POST" and "d1" not in path else path] = {"uuid": "db1", "subdomain": "docsource-x", **body}
         return Answer(200, {"success": True, "result": self.made.get(path) or {}})
 
@@ -77,6 +78,10 @@ class Own(unittest.TestCase):
         about = json.loads(account.made["workers/scripts/docsource"]["files"]["metadata"][1])
         self.assertEqual({b["name"]: b["type"] for b in about["bindings"]}, {"MEDIA": "r2_bucket", "DB": "d1", "VECTORS": "vectorize", "AI": "ai", "KEY": "secret_text", "WHO": "plain_text", "HOME": "plain_text"})
         self.assertEqual(account.made["vectorize/v2/indexes/docsource-search"]["json"]["config"], {"dimensions": 256, "metric": "cosine"})
+        code = account.made["workers/scripts/docsource"]["files"]
+        self.assertIn(about["main_module"], code)
+        self.assertIn('from "./index.js"', code[about["main_module"]][1].decode())  # the clock, around the site's functions
+        self.assertEqual(account.made["workers/scripts/docsource/schedules"]["json"], [{"cron": "7-59/10 * * * *"}])
         self.assertTrue(self.calls[-1][1].endswith("/api/start"))
         for secret in (TOKEN, now["key"], "acc", "workers.dev"):
             self.assertNotIn(secret, "\n".join(self.said))  # the log is public
@@ -88,7 +93,7 @@ class Own(unittest.TestCase):
             self.root.put_json("auth/people.json", {"people": {WHO: {"email": "a@b.c"}}})
             account.asked.clear()
             own.update()
-        self.assertEqual(account.asked, ["GET d1/database?name=docsource", "PUT workers/scripts/docsource"])
+        self.assertEqual(account.asked, ["GET d1/database?name=docsource", "PUT workers/scripts/docsource", "PUT workers/scripts/docsource/schedules"])
 
     def test_a_problem_is_told_and_can_be_mended(self):
         with self.assertRaises(SystemExit) as stopped:
@@ -111,26 +116,21 @@ class Own(unittest.TestCase):
         self.assertEqual((now["state"], now["live"]), ("problem", True))
         self.assertIn("Make a new one", now["why"])
 
-    def test_the_owners_modal_works_in_their_account(self):
-        from cloud import brain
-        opened = []
-
-        def client(_, endpoint_url, aws_access_key_id, aws_secret_access_key, region_name):
-            opened.append((endpoint_url, aws_access_key_id, aws_secret_access_key))
-            body = mock.Mock(read=lambda: json.dumps({"live": True, "account": "acc", "id": "tid", "token": TOKEN}))
-            return mock.Mock(get_object=mock.Mock(return_value={"Body": body}))
-        with mock.patch("boto3.client", client), mock.patch.dict("os.environ", {"R2_ACCOUNT_ID": "mine", "R2_ACCESS_KEY_ID": "k", "R2_SECRET_ACCESS_KEY": "s"}):
-            theirs, _ = brain.R2(WHO), brain.R2()
-        self.assertEqual(theirs.bucket, "docsource")
-        self.assertEqual(opened, [("https://mine.r2.cloudflarestorage.com", "k", "s"), ("https://acc.r2.cloudflarestorage.com", "tid", own.secret_of(TOKEN)), ("https://mine.r2.cloudflarestorage.com", "k", "s")])
-
-    def test_rules_wait_for_their_account(self):
-        with mock.patch.dict("os.environ", {"MODAL_TOKEN_ID": "owners"}), mock.patch("modal.Cls.from_name") as job:
-            own.rules()
-            job.assert_not_called()
-            self.root.put_json(own.file_of(WHO), {"live": True})
-            own.rules()
-            job.return_value.assert_called_once_with(who=WHO)
+    def test_the_owners_modal_is_never_used_for_them(self):
+        def started(**env):
+            with mock.patch.dict("os.environ", env, clear=True), mock.patch("modal.Function.from_name") as job:
+                own.rules()
+                return job.return_value.spawn.called and os.environ["MODAL_TOKEN_ID"]
+        mine = {"MODAL_TOKEN_ID": "owners", "MODAL_TOKEN_SECRET": "s"}
+        for state in (None, {"live": True}, {"live": True, "modal": {"id": "ak", "secret": "as", "state": "setting up"}}):
+            if state:
+                self.root.put_json(own.file_of(WHO), state)
+            self.assertFalse(started(**mine))
+        self.root.put_json(own.file_of(WHO), {"live": True, "modal": {"id": "ak", "secret": "as", "state": "ready", "live": True}})
+        self.assertEqual(started(**mine), "ak")
+        with mock.patch.object(config, "PERSON", ""):
+            self.assertEqual(started(**mine), "owners")  # the owner's own
+            self.assertFalse(started())
 
     def test_modal_gets_only_their_own_keys(self):
         self.root.put_json(own.file_of(WHO), {"account": "acc", "id": "tid", "token": TOKEN, "state": "ready", "live": True, "url": "https://w", "key": "k", "modal": {"id": "ak-1", "secret": "as-1", "state": "setting up"}})

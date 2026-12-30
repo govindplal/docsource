@@ -6,8 +6,6 @@ import { refuseUnlessSync, usedUp } from "../../lib/sync-key.js";
 import { oneAtATime, run } from "../../lib/actions.js";
 import { syncSoon } from "../../lib/github.js";
 import { think } from "../../lib/memory.js";
-import { forward } from "../../lib/cloud.js";
-import { libraryOf } from "../../lib/people.js";
 import { about, forget, near, words } from "../../lib/search-index.js";
 
 const EMBED_MODEL = "@cf/google/embeddinggemma-2";
@@ -15,12 +13,9 @@ const FULL_DIMS = 768; // the sync keeps these in R2 and puts the first 256 into
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
 
-export async function onRequestPost({ request, data: { env: site } }) {
-  const refused = await refuseUnlessSync(request, site);
+export async function onRequestPost({ request, data: { env } }) {
+  const refused = await refuseUnlessSync(request, env);
   if (refused) return refused;
-  const env = await libraryOf(site, request.headers.get("x-docsource-who")); // whose library it's about
-  if (!env) return json({ error: "There's nobody like that" }, 404);
-  if (env.REMOTE) return forward(request, env);
   let body;
   try { body = await request.json(); } catch { return json({ error: "Send JSON" }, 400); }
 
@@ -34,7 +29,7 @@ export async function onRequestPost({ request, data: { env: site } }) {
       case "words": return json({ success: true, ...(await words(env, body.posts)) });
       case "about": return json({ success: true, ...(await about(env, body.posts)) });
       case "near": return json({ success: true, ...(await near(env, body.rows)) });
-      case "sync": return json({ success: true, ...(await syncSoon(env)) }); // the clock on Modal (cloud/brain.py)
+      case "sync": return json({ success: true, ...(await syncSoon(env)) }); // the clock: on Modal (cloud/brain.py), or lib/clock.js
       // The clock too. A failure is an answer, or it would be asked again at once
       case "think": return json({ success: true, ...(env.AI ? await think(env, { quiet: true }).catch((e) => ({ reason: String(e?.message || e).slice(0, 200) })) : {}) });
       case "forget": return json({ success: true, ...(await forget(env, body.ids, body.vectors)) });

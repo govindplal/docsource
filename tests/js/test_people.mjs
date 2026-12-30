@@ -11,7 +11,7 @@ const O = "https://docsource.example", FN = new URL("../../functions/", import.m
 
 // Only the gate may touch the site's own env. Everything else gets a library from it, and the doors with their own
 // tokens and keys look up whose
-const doors = ["mcp.js", "api/ingest.js", "api/search-sync.js"];
+const doors = ["mcp.js", "api/ingest.js"];
 const routes = {};
 for (const f of readdirSync(FN, { recursive: true }).filter((n) => n.endsWith(".js") && n !== "_middleware.js")) {
   const code = readFileSync(new URL(f, FN), "utf8");
@@ -173,10 +173,11 @@ assert.deepEqual((await get(jane, "/api/meta")).me, { owner: false, email: "jane
 assert.equal((await post(jane, "/api/people", { add: "eve@work.example" })).error, "Only the owner can do this");
 
 // ---------- a library each ----------
-const syncAs = async (who, op, body) => {
-  env.MEDIA.files.set(`auth/sort-ai/${"a".repeat(64)}.json`, "{}");
-  const r = await (await send("/api/search-sync", { method: "POST", body: JSON.stringify({ op, ...body }), headers: { "x-docsource-key": "a".repeat(64), "x-docsource-who": who } })).json();
-  env.MEDIA.files.delete(`auth/sort-ai/${"a".repeat(64)}.json`);
+const syncAs = async (who, op, body) => { // each sync goes straight to the library it's about
+  const w = { [janeId]: J, [samId]: S }[who], files = (w?.env || env).MEDIA.files, how = { method: "POST", body: JSON.stringify({ op, ...body }), headers: { "x-docsource-key": "a".repeat(64) } };
+  files.set(`auth/sort-ai/${"a".repeat(64)}.json`, "{}");
+  const r = await (await (w ? w.answer(new Request(`${w.url}/api/search-sync`, how)) : send("/api/search-sync", how))).json();
+  files.delete(`auth/sort-ai/${"a".repeat(64)}.json`);
   return r;
 };
 const fill = async (who, words) => { // the same save, in different libraries
@@ -192,7 +193,6 @@ env.MEDIA.files.set(`data/chats/${CHAT}.json`, "{}");
 const before = kept();
 await fill(janeId, "janesword");
 await fill(samId, "samsword");
-assert.equal((await syncAs("ffffffff", "words", { posts: [] })).error, "There's nobody like that");
 
 for (const [who, word] of [[jane, "janesword"], [sam, "samsword"], [owner, "ownersword"]]) {
   for (const w of ["ownersword", "janesword", "samsword"]) assert.equal((await get(who, `/api/find?words=${w}`)).ids.length, w === word ? 1 : 0, `${word} looking for ${w}`);
@@ -277,6 +277,23 @@ S.env.MEDIA.files.set(`auth/sort-ai/${"b".repeat(64)}.json`, "{}");
 assert.equal((await door("b".repeat(64))).status, 200);
 for (const [w, k] of [[samId, "x"], [janeId, S.key], ["", S.key]]) assert.equal((await send("/api/start", { method: "POST", headers: { "x-docsource-who": w, "x-docsource-key": k } })).status, 403);
 assert.ok(S.heads.length > 5 && S.heads.every((h) => !h.has("cookie") && !h.has("authorization")), "what signs them in here stays here");
+// Their own clock: thinks each time, and starts their sync once an hour. Nothing of the owner's rings for them
+const clockCode = readFileSync(new URL("../../lib/clock.js", import.meta.url), "utf8").replace('import site from "./index.js";', "const site = { fetch: (...a) => globalThis.theirSite(...a) };");
+const clock = (await import(`data:text/javascript,${encodeURIComponent(clockCode)}`)).default;
+globalThis.theirSite = S.answer;
+S.env.MEDIA.files.delete("data/sync_asked.json");
+const ring = async (minute, e = S.env) => { S.asked = []; runs = []; await clock.scheduled({ scheduledTime: Date.UTC(2026, 0, 1, 5, minute) }, e, {}); return [S.asked.length, runs]; };
+assert.deepEqual(await ring(17), [1, []]);
+assert.deepEqual(await ring(7), [2, [["sync.yml", samId]]]);
+assert.deepEqual(await ring(7), [2, []], "one was just asked for");
+S.env.MEDIA.files.delete("data/sync_asked.json");
+const log = console.log, heard = []; console.log = (m) => heard.push(m);
+await ring(7, { ...S.env, KEY: "x".repeat(64) });
+console.log = log;
+assert.deepEqual([heard, runs], [["sync answered 403", "think answered 403"], []], "nothing for a clock without the key");
+assert.equal((await get(sam, "/api/meta")).modal, false);
+S.env.MEDIA.files.set("config/modal.json", JSON.stringify({ url: "https://sams.modal.run" }));
+assert.equal((await get(sam, "/api/meta")).modal, true);
 // Another account can't take over a library, and Modal comes after
 cf["/accounts"] = [{ id: "b".repeat(32) }];
 assert.match((await wants({ token: TOKEN })).error, /another Cloudflare account/);

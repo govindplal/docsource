@@ -5,7 +5,7 @@
 - web: what the site calls (functions/api/instruct.js). POST /plan starts a plan and answers with a
   call id at once; GET /result says when it's ready; POST /warm starts the GPU while you type.
   The site proves itself with a one-time key it writes to R2 (auth/modal-call/), so no new secret.
-- Rules: started by the sync each time it finishes (.github/workflows/sync.yml). Does your rules to
+- rules: started by the sync each time it finishes (.github/workflows/sync.yml). Does your rules to
   posts that fit (pipeline/rules.py): new posts in batches, and older posts once you've been away. It
   changes posts through the site's own code (lib/actions.js), with a key in R2 (auth/modal-rules/)
   that the site checks.
@@ -14,7 +14,6 @@
 Deployed by .github/workflows/brain.yml, which also tells the site its address (config/modal.json).
 """
 
-import hashlib
 import json
 import os
 import re
@@ -29,7 +28,7 @@ except ImportError:
     FastAPI = HTTPException = Request = None
 
 APP_NAME = "docsource-brain"
-VERSION = "8"  # bump to see a deploy has taken over (GET /version)
+VERSION = "9"  # bump to see a deploy has taken over (GET /version)
 MODEL = "google/gemma-4-26B-A4B-it"
 IDLE_SECONDS = 300  # the GPU stops 5 minutes after its last job
 SITE_URL = os.environ.get("SITE_URL", "https://docsource.pages.dev").rstrip("/")
@@ -139,19 +138,13 @@ def parts_missing(plan: dict) -> int:
 # ---------- R2 and the site ----------
 
 class R2:
-    """The owner's bucket, or the one in someone's own account (lib/cloud.js)."""
-
-    def __init__(self, who: str = ""):
+    def __init__(self):
         import boto3
 
         self.bucket = os.environ.get("R2_BUCKET") or "docsource"
-        account, key, secret = (os.environ[f"R2_{k}"] for k in ("ACCOUNT_ID", "ACCESS_KEY_ID", "SECRET_ACCESS_KEY"))
-        if who:
-            own = R2().get_json(f"auth/cloud/{who}.json")
-            self.bucket = "docsource"
-            account, key, secret = own["account"], own["id"], hashlib.sha256(own["token"].encode()).hexdigest()
-        self.s3 = boto3.client("s3", endpoint_url=f"https://{account}.r2.cloudflarestorage.com",
-                               aws_access_key_id=key, aws_secret_access_key=secret, region_name="auto")
+        self.s3 = boto3.client("s3", endpoint_url=f"https://{os.environ['R2_ACCOUNT_ID']}.r2.cloudflarestorage.com",
+                               aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"],
+                               aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"], region_name="auto")
 
     def get_json(self, key: str, default=None):
         try:
@@ -184,8 +177,8 @@ class R2:
 class Site:
     """The site's /api/search-sync, with a key in R2 that lets this job change posts (lib/sync-key.js)."""
 
-    def __init__(self, store: R2, who: str = ""):
-        self.store, self.who = store, who  # the owner's bucket, and whose library it's about
+    def __init__(self, store: R2):
+        self.store = store
         self.key = secrets.token_hex(32)
         store.put_json(f"auth/modal-rules/{self.key}.json", {"created": int(time.time())})
 
@@ -194,7 +187,7 @@ class Site:
 
         for attempt in range(3):
             r = requests.post(f"{SITE_URL}/api/search-sync", json={"op": op, **body},
-                              headers={"x-docsource-key": self.key, "x-docsource-who": self.who}, timeout=300)  # thinking takes a while
+                              headers={"x-docsource-key": self.key}, timeout=300)  # thinking takes a while
             if r.status_code < 500 or attempt == 2:
                 break
             time.sleep(5 * (attempt + 1))
@@ -263,54 +256,36 @@ def web():
 
 # ---------- rules, after each sync ----------
 
-@app.cls(image=light_image, secrets=[r2_secret], timeout=3600, max_containers=1)
-class Rules:
-    """Everyone has containers of their own (Modal gives each `who` a pool): one person's rules never wait for
-    another's, and two runs of the same person's never overlap."""
+@app.function(image=light_image, secrets=[r2_secret], timeout=3600, max_containers=1)
+def rules() -> dict:
+    from pipeline import rules as logic
 
-    who: str = modal.parameter(default="")
-
-    @modal.method()
-    def run(self) -> dict:
-        from pipeline import rules as logic
-
-        root, store = R2(), R2(self.who)
-        # Tidy one-time keys the site left (a call that never reached here)
-        for key in root.keys("auth/modal-call/"):
-            if (root.age(key) or 0) > 3600:
-                root.delete(key)
-        if not [r for r in (store.get_json("data/rules.json", None) or {}).get("rules") or [] if r.get("enabled")]:
-            return {"rules": 0}
-        index = store.get_json("data/index.json", None) or {}
-        items = {it["id"]: it for it in index.get("items") or []}
-        todo = logic.work(store, items)
-        if not todo["pairs"] and not todo["backfill"]:
-            return {"waiting": True}
-        site = Site(root, self.who)
-        try:
-            return logic.run(store, items, site, check=lambda convs: Brain().check.remote(convs),
-                             deadline=time.time() + 50 * 60)
-        finally:
-            site.close()
+    store = R2()
+    # Tidy one-time keys the site left (a call that never reached here)
+    for key in store.keys("auth/modal-call/"):
+        if (store.age(key) or 0) > 3600:
+            store.delete(key)
+    if not [r for r in (store.get_json("data/rules.json", None) or {}).get("rules") or [] if r.get("enabled")]:
+        return {"rules": 0}
+    index = store.get_json("data/index.json", None) or {}
+    items = {it["id"]: it for it in index.get("items") or []}
+    todo = logic.work(store, items)
+    if not todo["pairs"] and not todo["backfill"]:
+        return {"waiting": True}
+    site = Site(store)
+    try:
+        return logic.run(store, items, site, check=lambda convs: Brain().check.remote(convs),
+                         deadline=time.time() + 50 * 60)
+    finally:
+        site.close()
 
 
 # ---------- the hourly sync ----------
 
-@app.function(image=light_image, secrets=[r2_secret], schedule=modal.Cron("47 * * * *"))
-def clock() -> None:
-    from pipeline.store import others
-
-    store = R2()
-    for who in ["", *others(store)]:
-        own = store.get_json(f"auth/cloud/{who}.json", None) or {} if who else {"live": True}
-        if own.get("live") and not (own.get("modal") or {}).get("live"):  # their own Modal has a clock of its own
-            hour.spawn(who)  # side by side
-
-
-@app.function(image=light_image, secrets=[r2_secret], timeout=1500)
-def hour(who: str) -> dict:
-    """One person's: the site starts their sync (lib/github.js), unless one is running or has just finished."""
-    site = Site(R2(), who)
+@app.function(image=light_image, secrets=[r2_secret], timeout=1500, schedule=modal.Cron("47 * * * *"))
+def clock() -> dict:
+    """The site starts it (lib/github.js), unless one is running or has just finished."""
+    site = Site(R2())
     try:
         said = site.call("sync")
         for _ in range(10):  # think over what it was told since (lib/memory.js), a batch at a time
