@@ -149,7 +149,7 @@ const failed = (message) => json({
 export async function onRequestGet({ request, data: { env } }) {
   const call = new URL(request.url).searchParams.get("call") || "";
   if (!/^fc-[A-Za-z0-9]{10,40}$/.test(call)) return json({ error: "Unknown call" }, 400);
-  const config = await readJSON((env.ROOT || env).MEDIA, "config/modal.json", null);
+  const config = await readJSON(env.MEDIA, "config/modal.json", null);
   if (!config?.url) return json({ error: "Modal isn't set up" }, 500);
   try {
     const r = await fetch(`${config.url}/result?call=${encodeURIComponent(call)}`);

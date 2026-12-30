@@ -5,7 +5,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { FakeBucket } from "./fakebucket.mjs";
 import { FakeD1 } from "./faked1.mjs";
 import { onRequest as gate } from "../../functions/_middleware.js";
-import { libraryOf, TABLES } from "../../lib/people.js";
+import { libraryOf, personOf } from "../../lib/people.js";
 
 const O = "https://docsource.example", FN = new URL("../../functions/", import.meta.url);
 
@@ -23,17 +23,12 @@ for (const f of readdirSync(FN, { recursive: true }).filter((n) => n.endsWith(".
   if (!f.startsWith("media")) routes[`/${f.slice(0, -3)}`] = await import(new URL(f, FN));
 }
 const media = await import(new URL("media/[[path]].js", FN));
-for (const f of readdirSync(new URL("../../lib/", import.meta.url)).concat("../schema/search.sql")) {
-  for (const [, name] of readFileSync(new URL(f, new URL("../../lib/", import.meta.url)), "utf8").matchAll(/CREATE (?:VIRTUAL TABLE|TABLE|INDEX) IF NOT EXISTS (\w+)/g)) {
-    assert.ok(TABLES.includes(name), `${name} isn't in TABLES (lib/people.js), so everyone would share it`);
-  }
-}
-
-class FakeVectors { // like Vectorize: one set of ids for everyone, searched by namespace
+class FakeVectors { // like Vectorize, searched by namespace
   all = new Map();
   async upsert(list) { for (const v of list) { assert.ok(v.id.length <= 64 && v.namespace); this.all.set(v.id, v); } }
   async deleteByIds(ids) { for (const id of ids) this.all.delete(id); }
   async query(_, { namespace }) { return { matches: [...this.all.values()].filter((v) => v.namespace === namespace).map((v) => ({ id: v.id, score: 0.9 })) }; }
+  describe() { return { vectorCount: this.all.size }; }
   async queryById(id, how) { return this.query(null, how); }
 }
 const vector = Buffer.from(new Float32Array(768).fill(0.1).buffer).toString("base64");
@@ -93,12 +88,91 @@ for (const [what, res] of Object.entries({
 assert.match(await (await send("/login", form({ error: "access_denied" }))).text(), /Google didn&#39;t sign you in/);
 const janeId = jane.match(/=([a-f0-9]{8})\./)[1], samId = sam.match(/=([a-f0-9]{8})\./)[1];
 for (const bad of [jane.replace(janeId, samId), `ds_session=${janeId}.`, `ds_session=${janeId}`, owner.replace("=", `=${janeId}.`)]) assert.equal((await send("/api/items", { cookie: bad })).status, 401, "a made-up session");
+
+// ---------- nothing opens without an account of their own ----------
+const kept = () => JSON.stringify([...env.MEDIA.files].filter(([k]) => !k.startsWith("auth/")).sort()) + JSON.stringify(["posts", "passages", "near", "memories", "about_you"].map((t) => { try { return env.DB.db.prepare(`SELECT * FROM ${t}`).all(); } catch { return []; } }))
+  + JSON.stringify([...env.VECTORS.all]);
+const empty = kept(), site = ["/", "/index.html", "/app.js", "/sort", "/share?url=https://a.example/", "/oauth/authorize?client_id=x"];
+for (const path of site) { const r = await send(path, { cookie: jane }); assert.deepEqual([r.status, r.headers.get("location")], [303, "/connect"], path); }
+for (const path of [...Object.keys(routes).filter((r) => r.startsWith("/api/") && !["/api/cloud", "/api/start", "/api/ingest", "/api/sort-ai", "/api/search-sync"].includes(r)), "/media/up/1/0.jpg"]) {
+  for (const method of ["GET", "POST"]) {
+    const r = await send(path, { cookie: jane, method, ...(method === "POST" ? { body: "{}" } : {}) });
+    assert.deepEqual([r.status, (await r.json()).error], [403, "Connect your Cloudflare account first"], `${method} ${path}`);
+  }
+}
+for (const path of ["/connect", "/connect.js", "/loading.js", "/style.css"]) assert.equal((await send(path, { cookie: jane })).status, 200, path);
+assert.deepEqual(await get(jane, "/api/cloud"), { cloudflare: { state: "none" }, modal: { state: "none" } });
+assert.match(await (await send("/connect")).text(), /Sign in with Google/);
+assert.equal(kept(), empty);
+
+// ---------- connecting it ----------
+// Their Cloudflare accounts: the same functions, in a Worker with its own storage. Whatever the site passes on goes there
+const workers = {};
+const worker = (name, who) => {
+  const w = { url: `https://docsource.${name}.workers.dev`, key: name.padEnd(64, "k"), asked: [], heads: [] };
+  w.env = { KEY: w.key, WHO: who, HOME: O, MEDIA: new FakeBucket(), DB: new FakeD1(), VECTORS: new FakeVectors(), AI };
+  w.answer = async (request) => {
+    const waits = [], ctx = { request, env: w.env, data: {}, waitUntil: (p) => waits.push(p) };
+    const res = await gate({ ...ctx, next: async (r) => {
+      ctx.request = r || request;
+      const at = new URL(ctx.request.url).pathname, m = routes[at], verb = r.method[0] + r.method.slice(1).toLowerCase();
+      w.asked.push(at);
+      if (at.startsWith("/media/")) return media.onRequestGet({ ...ctx, params: { path: at.slice(7).split("/") } });
+      return m ? (m[`onRequest${verb}`] || m.onRequest)(ctx) : new Response("nothing", { status: 404 });
+    } });
+    await Promise.all(waits);
+    return res;
+  };
+  return (workers[w.url] = w);
+};
+const J = worker("jane", janeId), S = worker("sams", samId);
+const cf = { "/accounts": [{ id: "a".repeat(32) }], "/tokens/verify": { id: "tokenid" }, "/r2/buckets": {}, "/d1/database": [], "/vectorize/v2/indexes": [], "/workers/scripts": [] };
+let refuse = {}, runs = [];
+const before2 = globalThis.fetch;
+globalThis.fetch = async (input, init) => {
+  const request = new Request(input, init), url = new URL(request.url), w = workers[url.origin];
+  if (w) { w.heads.push(request.headers); return w.answer(request); }
+  if (url.origin === O) return send(url.pathname, { method: request.method, headers: Object.fromEntries(request.headers), body: request.method === "GET" ? undefined : await request.text() });
+  if (url.hostname === "api.github.com") { runs.push([url.pathname.split("/").at(-2), (await request.json()).inputs.who]); return new Response(null, { status: 204 }); }
+  if (url.hostname === "api.cloudflare.com") {
+    const end = Object.keys(cf).filter((k) => url.pathname.endsWith(k)).sort((a, b) => b.length - a.length)[0];
+    return refuse[end] ? Response.json({ success: false, errors: [{ code: refuse[end] }] }, { status: 403 }) : Response.json({ success: true, result: cf[end] });
+  }
+  return before2(input, init);
+};
+Object.assign(env, { GITHUB_TOKEN: "t", GITHUB_REPO: "a/b" });
+const wants = (body, who = sam) => post(who, "/api/cloud", body), TOKEN = "cfat_".padEnd(45, "x");
+assert.equal((await wants({ token: "nope" })).error, "That doesn't look like a Cloudflare token. Copy the whole of it");
+refuse = { "/r2/buckets": 10042 };
+assert.match((await wants({ token: TOKEN })).error, /Storage isn't switched on yet/);
+refuse = { "/vectorize/v2/indexes": 10000 };
+assert.match((await wants({ token: TOKEN })).error, /can't use Vectorize\. Edit it/);
+refuse = { "/accounts": 9109 };
+assert.equal((await wants({ token: TOKEN })).need, "account");
+refuse = {};
+assert.match((await wants({ modal: "ak-aaaaaaaaaaaa as-bbbbbbbbbbbb" })).error, /Connect Cloudflare first/);
+assert.deepEqual(runs, []);
+const begun = await wants({ token: TOKEN });
+assert.equal(begun.cloudflare.state, "setting up");
+assert.ok(!JSON.stringify(begun).includes(TOKEN));
+assert.deepEqual(runs, [["connect.yml", samId]]);
+assert.equal((await wants({ token: TOKEN }, owner)).error, "The owner's plan is this site's own");
+assert.equal((await get(jane, "/api/cloud")).cloudflare.state, "none");
+const fileOf = (id) => `auth/cloud/${id}.json`, mark = (id, o) => env.MEDIA.files.set(fileOf(id), JSON.stringify({ ...env.MEDIA.json(fileOf(id)), ...o }));
+assert.equal((await send("/", { cookie: sam })).headers.get("location"), "/connect", "still closed while it's being set up");
+assert.equal(await libraryOf(env, samId), null, "to agents and the sync too");
+mark(samId, { state: "problem", why: "no" });
+assert.equal((await send("/api/items", { cookie: sam })).status, 403);
+mark(samId, { live: true, state: "ready", url: S.url, key: S.key });
+await wants({ token: TOKEN }, jane);
+mark(janeId, { live: true, state: "ready", url: J.url, key: J.key });
+assert.equal((await send("/", { cookie: sam })).status, 200);
+assert.equal(kept(), empty);
+for (const box of ["MEDIA", "DB", "VECTORS", "AI"]) assert.equal((await personOf(env, janeId))[box], undefined, `the owner's ${box} is out of reach`);
+assert.deepEqual((await get(jane, "/api/meta")).me, { owner: false, email: "jane.doe@gmail.com" });
 assert.equal((await post(jane, "/api/people", { add: "eve@work.example" })).error, "Only the owner can do this");
-assert.deepEqual((await get(jane, "/api/meta")).me, { owner: false, email: "jane.doe@gmail.com", own: false });
 
 // ---------- a library each ----------
-const mine = () => JSON.stringify([...env.MEDIA.files].filter(([k]) => !k.startsWith("people/") && !k.startsWith("auth/")).sort()) + JSON.stringify(TABLES.filter((t) => t !== "posts_saved").map((t) => env.DB.db.prepare(`SELECT * FROM ${t}`).all()))
-  + JSON.stringify([...env.VECTORS.all].filter(([id]) => !/^[a-f0-9]{8}:/.test(id)));
 const syncAs = async (who, op, body) => {
   env.MEDIA.files.set(`auth/sort-ai/${"a".repeat(64)}.json`, "{}");
   const r = await (await send("/api/search-sync", { method: "POST", body: JSON.stringify({ op, ...body }), headers: { "x-docsource-key": "a".repeat(64), "x-docsource-who": who } })).json();
@@ -115,7 +189,7 @@ await fill("", "ownersword");
 await post(owner, "/api/memory", { add: "I live in Kochi" });
 const CHAT = "00000000-0000-0000-0000-000000000000";
 env.MEDIA.files.set(`data/chats/${CHAT}.json`, "{}");
-const before = mine();
+const before = kept();
 await fill(janeId, "janesword");
 await fill(samId, "samsword");
 assert.equal((await syncAs("ffffffff", "words", { posts: [] })).error, "There's nobody like that");
@@ -126,8 +200,7 @@ for (const [who, word] of [[jane, "janesword"], [sam, "samsword"], [owner, "owne
   assert.ok(found.includes(word) && !/[a-f0-9]{8}[:-]/.test(found) && ["ownersword", "janesword", "samsword"].filter((w) => found.includes(w)).length === 1, found);
   assert.equal((await get(who, "/api/related?id=ig:abc")).near[0].id, `x:${word}`);
 }
-assert.equal(env.VECTORS.all.size, 4); // a memory's too
-assert.equal(new Set([...env.VECTORS.all.values()].map((v) => v.namespace)).size, 4, "each is searched apart");
+assert.deepEqual([env, J.env, S.env].map((e) => e.VECTORS.all.size), [2, 1, 1]); // the owner's memory too
 
 await post(jane, "/api/act", { op: "run", post: { id: "ig:abc" }, actions: [{ type: "tag", add: ["janes tag"], remove: [] }] });
 await post(jane, "/api/act", { op: "bin", ids: ["ig:abc"] });
@@ -139,7 +212,9 @@ photos.append("links", "https://x.com/a/status/1"); photos.append("doc", new Fil
 await post(jane, "/api/add", photos);
 await syncAs(janeId, "forget", { ids: ["ig:abc"], vectors: ["ig:abc#p"] });
 await send(`/api/chat?id=${CHAT}`, { method: "DELETE", cookie: jane });
-assert.equal(mine(), before, "nothing of the owner's changed");
+assert.equal(kept(), before, "nothing of the owner's changed");
+assert.ok(![...env.MEDIA.files.keys()].some((k) => k.startsWith("people/")), "and nothing of theirs is kept with the owner");
+assert.ok([...J.env.MEDIA.files.keys()].some((k) => k.startsWith("docs-files/")));
 
 const janes = await get(jane, "/api/meta"), sams = await get(sam, "/api/meta"), owners = await get(owner, "/api/meta");
 assert.deepEqual([janes.deleted, sams.deleted, owners.deleted], [["ig:abc"], [], []]);
@@ -175,120 +250,39 @@ assert.match(await recall(signed.access_token, "live"), /Lisbon/);
 
 // ---------- their Notion ----------
 await post(jane, "/api/agents", { notion: "ntn_x" });
-assert.deepEqual(env.MEDIA.json(`people/${janeId}/config/notion.json`), { token: "ntn_x" });
+assert.deepEqual(J.env.MEDIA.json("config/notion.json"), { token: "ntn_x" });
 assert.deepEqual([(await get(jane, "/api/agents")).sources.notion_token, (await get(sam, "/api/agents")).sources.notion_token], [true, false]);
 
 // ---------- their syncs ----------
-const started = [], before2 = globalThis.fetch;
-globalThis.fetch = async (url, init) => (String(url).includes("api.github.com") ? (started.push(JSON.parse(init.body).inputs.who), new Response(null, { status: 204 })) : before2(url, init));
-Object.assign(env, { GITHUB_TOKEN: "t", GITHUB_REPO: "a/b" });
-const { onRequestPost: hello } = routes["/api/sync-now"];
-env.MEDIA.files.set(`people/${janeId}/data/state.json`, JSON.stringify({ running: { updated_at: Date.now() / 1000 } })); // hers is running: his starts all the same
-for (const who of [janeId, "", samId]) await hello({ data: { env: { ...(await libraryOf(env, who)), GITHUB_TOKEN: "t", GITHUB_REPO: "a/b" } } });
-assert.deepEqual(started, ["owner", samId]);
-delete env.GITHUB_TOKEN; globalThis.fetch = before2;
+// Hers is running: his start all the same. Theirs start through the site: their Workers can't do it themselves
+J.env.MEDIA.files.set("data/state.json", JSON.stringify({ running: { updated_at: Date.now() / 1000 } }));
+for (const e of [J.env, S.env]) e.MEDIA.files.delete("data/sync_asked.json");
+runs = [];
+for (const who of [jane, owner, sam]) await send("/api/sync-now", { cookie: who, method: "POST", body: "{}" });
+assert.deepEqual(runs, [["sync.yml", "owner"], ["sync.yml", samId]]);
 
-// ---------- an account of their own ----------
-// Sam's Cloudflare: the same functions, in a Worker with its own storage. Whatever the site passes on goes there
-const URL2 = "https://docsource.sams.workers.dev", KEY = "k".repeat(64);
-const theirs = { KEY, WHO: samId, HOME: O, MEDIA: new FakeBucket(), DB: new FakeD1(), VECTORS: new FakeVectors(), AI };
-let asked = [], heads = [];
-const their = async (request) => {
-  const waits = [], ctx = { request, env: theirs, data: {}, waitUntil: (p) => waits.push(p) };
-  const res = await gate({ ...ctx, next: async (r) => {
-    ctx.request = r || request;
-    const at = new URL(ctx.request.url).pathname, m = routes[at], verb = r.method[0] + r.method.slice(1).toLowerCase();
-    asked.push(at);
-    if (at.startsWith("/media/")) return media.onRequestGet({ ...ctx, params: { path: at.slice(7).split("/") } });
-    return m ? (m[`onRequest${verb}`] || m.onRequest)(ctx) : new Response("nothing", { status: 404 });
-  } });
-  await Promise.all(waits);
-  return res;
-};
-const cf = { "/accounts": [{ id: "a".repeat(32) }], "/tokens/verify": { id: "tokenid" }, "/r2/buckets": {}, "/d1/database": [], "/vectorize/v2/indexes": [], "/workers/scripts": [] };
-let refuse = {}, runs = [];
-globalThis.fetch = async (input, init) => {
-  const request = new Request(input, init), url = new URL(request.url);
-  if (url.origin === URL2) { heads.push(request.headers); return their(request); }
-  if (url.origin === O) return send(url.pathname, { method: request.method, headers: Object.fromEntries(request.headers), body: request.method === "GET" ? undefined : await request.text() });
-  if (url.hostname === "api.github.com") { runs.push([url.pathname.split("/").at(-2), (await request.json()).inputs.who]); return new Response(null, { status: 204 }); }
-  if (url.hostname === "api.cloudflare.com") {
-    const end = Object.keys(cf).filter((k) => url.pathname.endsWith(k)).sort((a, b) => b.length - a.length)[0];
-    return refuse[end] ? Response.json({ success: false, errors: [{ code: refuse[end] }] }, { status: 403 }) : Response.json({ success: true, result: cf[end] });
-  }
-  return before2(input, init);
-};
-Object.assign(env, { GITHUB_TOKEN: "t", GITHUB_REPO: "a/b" });
-const wants = (body, who = sam) => post(who, "/api/cloud", body), TOKEN = "cfat_".padEnd(45, "x");
-assert.equal((await wants({ token: "nope" })).error, "That doesn't look like a Cloudflare token. Copy the whole of it");
-refuse = { "/r2/buckets": 10042 };
-assert.match((await wants({ token: TOKEN })).error, /Storage isn't switched on yet/);
-refuse = { "/vectorize/v2/indexes": 10000 };
-assert.match((await wants({ token: TOKEN })).error, /can't use Vectorize\. Edit it/);
-refuse = { "/accounts": 9109 };
-assert.equal((await wants({ token: TOKEN })).need, "account");
-refuse = {};
-assert.match((await wants({ modal: "ak-aaaaaaaaaaaa as-bbbbbbbbbbbb" })).error, /Connect Cloudflare first/);
-assert.deepEqual(runs, []);
-const begun = await wants({ token: TOKEN });
-assert.equal(begun.cloudflare.state, "setting up");
-assert.ok(!JSON.stringify(begun).includes(TOKEN));
-assert.deepEqual(runs, [["connect.yml", samId]]);
-assert.equal((await wants({ token: TOKEN }, owner)).error, "The owner's plan is this site's own");
-assert.equal((await get(jane, "/api/cloud")).cloudflare.state, "none");
-
-// While it moves, nothing can change. Then everything of Sam's is there, and nothing more is written with the owner
-const at = `auth/cloud/${samId}.json`, mark = (o) => env.MEDIA.files.set(at, JSON.stringify({ ...env.MEDIA.json(at), ...o }));
-await post(sam, "/api/memory", { add: "Sam likes tea" });
-mark({ moving: true });
-assert.equal((await send("/api/override", { method: "POST", cookie: sam, body: "{}" })).status, 503);
-assert.equal((await send("/share?url=https://a.example/", { cookie: sam })).status, 503);
-assert.equal((await send("/api/meta", { cookie: sam })).status, 200);
-const moved = await syncAs(samId, "memories");
-mark({ moving: false, live: true, state: "ready", url: URL2, key: KEY });
-await syncAs(samId, "memories", { put: moved });
-const mineNow = mine(), rootNow = () => JSON.stringify([...env.MEDIA.files].filter(([k]) => k.startsWith(`people/${samId}/`)).sort()), sams2 = rootNow();
-await fill(samId, "samsnewword");
-assert.equal((await get(sam, "/api/find?words=samsnewword")).ids.length, 1);
-assert.equal((await get(jane, "/api/find?words=samsnewword")).ids.length + (await get(owner, "/api/find?words=samsnewword")).ids.length, 0);
-await post(sam, "/api/add", (() => { const f = new FormData(); f.append("doc", new File(["PHOTO"], "cat.jpg", { type: "image/jpeg" })); return f; })());
-assert.ok([...theirs.MEDIA.files.keys()].some((k) => k.startsWith("docs-files/")));
-assert.deepEqual(runs.at(-1), ["sync.yml", samId]); // through the site: their Worker can't start one itself
-assert.match(await said(sam), /likes tea/);
-await post(sam, "/api/memory", { add: "Sam likes coffee" });
-assert.deepEqual((await get(sam, "/api/meta")).me, { owner: false, email: "sam@work.example", own: true });
-theirs.MEDIA.files.set("media/x/9/0.jpg", "SAMS");
+// ---------- their Workers ----------
+S.env.MEDIA.files.set("media/x/9/0.jpg", "SAMS");
 assert.equal(await (await send("/media/x/9/0.jpg", { cookie: sam })).text(), "SAMS");
 assert.equal((await send("/media/x/9/0.jpg", { cookie: jane })).status, 404);
-assert.deepEqual([mine(), rootNow()], [mineNow, sams2], "it's all in their own account");
-// Their agents still come in at the site, and Notion's token is kept with their library
-const samsAgent = await post(sam, "/api/agents", { name: "Sam’s Claude", scopes: ["read", "write"] });
-assert.match(await recall(samsAgent.token, "likes"), /coffee/);
-assert.doesNotMatch(await recall(agent.token, "likes"), /coffee/);
-assert.deepEqual((await get(sam, "/api/agents")).agents.map((a) => a.name), ["Sam’s Claude"]);
 assert.equal((await get(sam, "/api/agents")).address, `${O}/mcp`);
-await post(sam, "/api/agents", { notion: "ntn_sam" });
-assert.deepEqual([theirs.MEDIA.json("config/notion.json"), (await get(sam, "/api/agents")).sources.notion_token], [{ token: "ntn_sam" }, true]);
-// Their Worker answers the site, or someone with proof in its storage, and nobody else
-asked = [];
+// One answers the site, or someone with proof in its storage, and nobody else
+S.asked = [];
 const pass = (o) => ({ "x-docsource-site": encodeURIComponent(JSON.stringify(o)) });
-for (const headers of [{}, pass({ key: "x".repeat(64), who: samId }), pass({ key: KEY, who: janeId }), { "x-docsource-site": "%%%" }, { cookie: owner }]) assert.equal((await their(new Request(`${URL2}/api/meta`, { headers }))).status, 404);
-assert.deepEqual(asked, []);
-const door = (key) => their(new Request(`${URL2}/api/search-sync`, { method: "POST", headers: { "x-docsource-key": key }, body: JSON.stringify({ op: "memories" }) }));
+for (const headers of [{}, pass({ key: "x".repeat(64), who: samId }), pass({ key: S.key, who: janeId }), pass({ key: J.key, who: samId }), { "x-docsource-site": "%%%" }, { cookie: owner }]) assert.equal((await S.answer(new Request(`${S.url}/api/meta`, { headers }))).status, 404);
+assert.deepEqual(S.asked, []);
+const door = (key) => S.answer(new Request(`${S.url}/api/search-sync`, { method: "POST", headers: { "x-docsource-key": key }, body: JSON.stringify({ op: "status" }) }));
 assert.equal((await door("b".repeat(64))).status, 403);
-theirs.MEDIA.files.set(`auth/sort-ai/${"b".repeat(64)}.json`, "{}");
+S.env.MEDIA.files.set(`auth/sort-ai/${"b".repeat(64)}.json`, "{}");
 assert.equal((await door("b".repeat(64))).status, 200);
-for (const [w, k] of [[samId, "x"], [janeId, KEY], ["", KEY]]) assert.equal((await send("/api/start", { method: "POST", headers: { "x-docsource-who": w, "x-docsource-key": k } })).status, 403);
-assert.ok(heads.length > 5 && heads.every((h) => !h.has("cookie") && !h.has("authorization")), "what signs them in here stays here");
+for (const [w, k] of [[samId, "x"], [janeId, S.key], ["", S.key]]) assert.equal((await send("/api/start", { method: "POST", headers: { "x-docsource-who": w, "x-docsource-key": k } })).status, 403);
+assert.ok(S.heads.length > 5 && S.heads.every((h) => !h.has("cookie") && !h.has("authorization")), "what signs them in here stays here");
 // Another account can't take over a library, and Modal comes after
 cf["/accounts"] = [{ id: "b".repeat(32) }];
 assert.match((await wants({ token: TOKEN })).error, /another Cloudflare account/);
 assert.equal((await wants({ modal: "modal token set --token-id ak-aaaaaaaaaaaa --token-secret as-bbbbbbbbbbbb" })).modal.state, "setting up");
 assert.deepEqual(runs.at(-1), ["connect.yml", samId]);
-await post(owner, "/api/people", { remove: samId });
-assert.equal((await send("/api/items", { cookie: sam })).status, 401);
-await post(owner, "/api/people", { add: "sam@work.example" });
-delete env.GITHUB_TOKEN; globalThis.fetch = before2;
+assert.equal((await send("/", { cookie: sam })).status, 200, "docsource stays open meanwhile");
 
 // ---------- leaving, and coming back to the same library ----------
 await post(owner, "/api/people", { remove: janeId });

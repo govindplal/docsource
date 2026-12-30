@@ -1,5 +1,5 @@
-// Your own plan, for someone the owner let in (lib/cloud.js).
-//   GET    { cloudflare: { state, why, live, moving }, modal: { state, why, live } }
+// The accounts of someone the owner let in (lib/cloud.js), for site/connect.js.
+//   GET    { cloudflare: { state, why, live }, modal: { state, why, live } }
 //   POST   { token, account? }   connects their Cloudflare account; { need: "account" } when it has to know which
 //   POST   { modal: "ak-… as-…" } connects their Modal
 

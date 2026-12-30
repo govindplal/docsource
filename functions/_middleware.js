@@ -5,11 +5,12 @@
 import { resourceMetadata, serverMetadata } from "../lib/oauth.js";
 import { forward } from "../lib/cloud.js";
 import { esc } from "../lib/page.js";
-import { libraryOf, whoIs } from "../lib/people.js";
+import { personOf, whoIs } from "../lib/people.js";
 import { fromGoogle, toGoogle } from "../lib/signin.js";
 
 const COOKIE = "ds_session";
 const YEAR = 60 * 60 * 24 * 365;
+const CONNECT = ["/connect", "/connect.js", "/loading.js", "/style.css", "/api/cloud"]; // the page that connects their account
 
 // The owner's, or someone else's: "<who>.<signature>"
 async function sessionToken(secret, who = "") {
@@ -140,13 +141,16 @@ export async function onRequest({ request, env, next, data }) {
   if (["/mcp", "/api/ingest", "/api/start", "/oauth/token", "/oauth/register"].includes(url.pathname)) return next();
 
   const cookie = readCookie(request, COOKIE) || "", who = cookie.match(/^([a-f0-9]{8})\./)?.[1] || "";
-  const library = sameString(cookie, await sessionToken(env.SITE_PASSWORD, who)) ? await libraryOf(env, who) : null;
+  const library = !sameString(cookie, await sessionToken(env.SITE_PASSWORD, who)) ? null : who ? await personOf(env, who) : env;
   if (library) {
     data.env = library;
-    const about = /^\/(api|media)\/|^\/share$/.test(url.pathname) && !["/api/agents", "/api/cloud", "/api/people"].includes(url.pathname); // the library itself
-    if (about && library.MOVING && (request.method !== "GET" || url.pathname === "/share")) {
-      return Response.json({ error: "Your library is moving to your own account. Try again in a few minutes" }, { status: 503 });
+    const asks = url.pathname.startsWith("/api/") || url.pathname.startsWith("/media/");
+    // Nobody the owner let in gets any further without a Cloudflare account of their own
+    if (who && !library.REMOTE && !CONNECT.includes(url.pathname)) {
+      return asks ? Response.json({ error: "Connect your Cloudflare account first" }, { status: 403 })
+        : new Response(null, { status: 303, headers: { location: "/connect", "cache-control": "no-store" } });
     }
+    const about = (asks || url.pathname === "/share") && !["/api/agents", "/api/cloud", "/api/people"].includes(url.pathname); // the library itself
     const res = await (about && library.REMOTE ? forward(request, library) : next());
     const out = new Response(res.body, res);
     out.headers.set("x-robots-tag", "noindex");

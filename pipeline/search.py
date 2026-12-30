@@ -47,7 +47,6 @@ def namespace_of(tag: str) -> str:
     return "about" if tag == "p" or tag.startswith("c") else "looks"
 
 
-INDEX_LIMIT = 19400        # and past this, someone the owner let in is found by words only
 DOC_VECTORS_LIMIT = 18000  # Vectorize's free plan holds about 19,500 of these: past this, documents get one each
 FULL_DIMS = 768       # what's kept in R2
 INDEX_DIMS = 256      # what goes into Vectorize (Matryoshka: the first 256, renormalised)
@@ -370,7 +369,7 @@ class Site:
         for attempt in range(5):
             try:
                 r = requests.post(self.url, json={"op": op, **body}, timeout=180,
-                                  headers={"x-docsource-key": self.proof(), "x-docsource-who": config.PERSON})
+                                  headers={"x-docsource-key": self.proof()})
             except requests.RequestException as e:
                 if attempt == 4:
                     raise RuntimeError(f"search-sync {op}: {e}") from None
@@ -425,10 +424,9 @@ def plan_vectors(item: dict, st: dict) -> list[tuple[str, str, str]]:
 
 
 def index(store: Store, items: dict[str, dict], deadline: float, proof, transcribe=None,
-          workers: int = 4, site: Site | None = None, elsewhere: int = 0) -> dict:
+          workers: int = 4, site: Site | None = None) -> dict:
     """Bring the search index up to date, library first, until `deadline`.
-    `transcribe(video_path, workdir)` gives a video's segments (the site's Whisper), or None to skip.
-    `elsewhere`: how many vectors other people's libraries have in the same index."""
+    `transcribe(video_path, workdir)` gives a video's segments (the site's Whisper), or None to skip."""
     site = site or Site(proof)
     st = site_state(store)
     state = store.get_json("search/state.json", None) or {}
@@ -442,9 +440,7 @@ def index(store: Store, items: dict[str, dict], deadline: float, proof, transcri
         log("search: the site has no search database yet (D1 binding), skipped")
         return counts
     vectors_ready = bool(ready.get("vectors") and ready.get("ai"))
-    room = DOC_VECTORS_LIMIT - elsewhere - sum(len(p.get("vids") or []) for p in known.values())
-    if config.PERSON and room < DOC_VECTORS_LIMIT - INDEX_LIMIT:
-        vectors_ready = False
+    room = DOC_VECTORS_LIMIT - sum(len(p.get("vids") or []) for p in known.values())
     if not vectors_ready:
         log("search: no vector index on the site yet, so words only for now")
 

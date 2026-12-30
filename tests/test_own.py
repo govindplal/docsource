@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest import mock
 
 from pipeline import config, own
-from pipeline.store import LocalStore, Within
+from pipeline.store import LocalStore
 
 WHO, TOKEN = "aaaaaaaa", "cfat_secret"
 
@@ -43,7 +43,7 @@ class Account:
 
 class Own(unittest.TestCase):
     def setUp(self):
-        self.dir, self.hers, self.said = tempfile.mkdtemp(), LocalStore(tempfile.mkdtemp()), []
+        self.dir, self.said = tempfile.mkdtemp(), []
         self.root = LocalStore(self.dir)
         self.root.put_json(own.file_of(WHO), {"account": "acc", "id": "tid", "token": TOKEN, "state": "setting up", "at": time.time() * 1000})
         code = Path(tempfile.mkdtemp()) / "index.js"
@@ -52,7 +52,7 @@ class Own(unittest.TestCase):
         self.addCleanup(lambda: [setattr(config, n, v) for n, v in had.items()])
         config.PERSON, config.LOCAL_STORE = WHO, self.dir
         for p in (mock.patch.object(own, "CODE", code), mock.patch.object(own.time, "sleep"), mock.patch("builtins.print", lambda *a, **_: self.said.append(" ".join(map(str, a)))),
-                  mock.patch.object(own, "R2Store", lambda *a: self.hers), mock.patch.object(own.requests, "request", self.ask), mock.patch.object(own.requests, "post", self.ask_site)):
+                  mock.patch.object(own.requests, "request", self.ask), mock.patch.object(own.requests, "post", self.ask_site)):
             p.start()
             self.addCleanup(p.stop)
         self.calls = []
@@ -63,28 +63,20 @@ class Own(unittest.TestCase):
 
     def ask_site(self, url, json=None, headers=None, timeout=0):
         self.calls.append(("POST", url, {"json": json, "headers": headers}))
-        return Answer(200, {"success": True, "memories": [{"n": 1, "id": "m_1", "text": "likes tea"}], "about_you": []})
+        return Answer(200, {"success": True})
 
     def connect(self, account):
         with mock.patch.object(own.requests, "Session", lambda: mock.Mock(headers={}, request=account.request)):
             own.connect()
         return self.root.get_json(own.file_of(WHO))
 
-    def test_sets_it_up_and_moves_what_was_there(self):
-        old = Within(self.root, WHO)
-        old.put_json("data/index.json", {"items": [1]})
-        old.put_bytes("media/up/1/0.jpg", b"PHOTO")
-        old.put_json("search/state.json", {"posts": {}})
+    def test_sets_it_up(self):
         account = Account()
         now = self.connect(account)
-        self.assertEqual((now["state"], now["live"], now["moving"], now["url"]), ("ready", True, False, "https://docsource.docsource-x.workers.dev"))
+        self.assertEqual((now["state"], now["live"], now["url"]), ("ready", True, "https://docsource.docsource-x.workers.dev"))
         about = json.loads(account.made["workers/scripts/docsource"]["files"]["metadata"][1])
         self.assertEqual({b["name"]: b["type"] for b in about["bindings"]}, {"MEDIA": "r2_bucket", "DB": "d1", "VECTORS": "vectorize", "AI": "ai", "KEY": "secret_text", "WHO": "plain_text", "HOME": "plain_text"})
         self.assertEqual(account.made["vectorize/v2/indexes/docsource-search"]["json"]["config"], {"dimensions": 256, "metric": "cosine"})
-        self.assertEqual(self.hers.get_bytes("media/up/1/0.jpg"), b"PHOTO")
-        self.assertIsNone(self.hers.get_bytes("search/state.json"))  # so everything is indexed again, there
-        self.assertEqual(old.get_bytes("media/up/1/0.jpg"), b"PHOTO")  # nothing is deleted
-        self.assertTrue(any(c[2].get("json", {}) and c[2]["json"].get("put", {}).get("memories") for c in self.calls if c[2].get("json")))
         self.assertTrue(self.calls[-1][1].endswith("/api/start"))
         for secret in (TOKEN, now["key"], "acc", "workers.dev"):
             self.assertNotIn(secret, "\n".join(self.said))  # the log is public
@@ -98,35 +90,21 @@ class Own(unittest.TestCase):
             own.update()
         self.assertEqual(account.asked, ["GET d1/database?name=docsource", "PUT workers/scripts/docsource"])
 
-    def test_a_problem_is_told_and_nothing_is_lost(self):
-        Within(self.root, WHO).put_json("data/index.json", {"items": [1]})
+    def test_a_problem_is_told_and_can_be_mended(self):
         with self.assertRaises(SystemExit) as stopped:
             self.connect(Account(broken="vectorize"))
         now = self.root.get_json(own.file_of(WHO))
         self.assertEqual((now["state"], now.get("live")), ("problem", None))
         self.assertIn("not allowed", now["why"])
         self.assertNotIn("not allowed", str(stopped.exception))
-        own.become()
-        self.assertEqual(config.PERSON, WHO)  # still with the owner
         self.root.put_json(own.file_of(WHO), {**now, "state": "setting up"})
         self.assertEqual(self.connect(Account())["state"], "ready")  # and again, once it's mended
-
-    def test_no_sync_while_its_being_set_up(self):
-        with self.assertRaises(SystemExit) as stopped:
-            own.become()
-        self.assertEqual(stopped.exception.code, 0)
-        old = Within(self.root, WHO)
-        old.put_json("data/state.json", {"running": {"updated_at": time.time()}})
-        naps = []
-        with mock.patch.object(own.time, "sleep", lambda s: (naps.append(s), len(naps) == 3 and old.put_json("data/state.json", {}))):
-            own._wait_for_sync(old)
-        self.assertEqual(len(naps), 3)
 
     def test_a_cancelled_token_is_told_and_isnt_a_failure(self):
         self.root.put_json(own.file_of(WHO), {"account": "acc", "id": "tid", "token": TOKEN, "state": "ready", "live": True, "url": "https://w", "key": "k"})
         gone = Exception("no")
         gone.response = {"Error": {"Code": "AccessDenied"}}
-        with mock.patch.object(own, "open_root", mock.Mock(side_effect=[self.root, mock.Mock(get_json=mock.Mock(side_effect=gone))])), self.assertRaises(SystemExit) as stopped:
+        with mock.patch.object(own, "open_store", mock.Mock(side_effect=[self.root, mock.Mock(get_json=mock.Mock(side_effect=gone))])), self.assertRaises(SystemExit) as stopped:
             own.become()
         self.assertEqual(stopped.exception.code, 0)
         now = self.root.get_json(own.file_of(WHO))
@@ -142,9 +120,17 @@ class Own(unittest.TestCase):
             body = mock.Mock(read=lambda: json.dumps({"live": True, "account": "acc", "id": "tid", "token": TOKEN}))
             return mock.Mock(get_object=mock.Mock(return_value={"Body": body}))
         with mock.patch("boto3.client", client), mock.patch.dict("os.environ", {"R2_ACCOUNT_ID": "mine", "R2_ACCESS_KEY_ID": "k", "R2_SECRET_ACCESS_KEY": "s"}):
-            theirs, mine = brain.R2(WHO), brain.R2()
-        self.assertEqual((theirs.at, theirs.bucket, mine.at), ("", "docsource", ""))
+            theirs, _ = brain.R2(WHO), brain.R2()
+        self.assertEqual(theirs.bucket, "docsource")
         self.assertEqual(opened, [("https://mine.r2.cloudflarestorage.com", "k", "s"), ("https://acc.r2.cloudflarestorage.com", "tid", own.secret_of(TOKEN)), ("https://mine.r2.cloudflarestorage.com", "k", "s")])
+
+    def test_rules_wait_for_their_account(self):
+        with mock.patch.dict("os.environ", {"MODAL_TOKEN_ID": "owners"}), mock.patch("modal.Cls.from_name") as job:
+            own.rules()
+            job.assert_not_called()
+            self.root.put_json(own.file_of(WHO), {"live": True})
+            own.rules()
+            job.return_value.assert_called_once_with(who=WHO)
 
     def test_modal_gets_only_their_own_keys(self):
         self.root.put_json(own.file_of(WHO), {"account": "acc", "id": "tid", "token": TOKEN, "state": "ready", "live": True, "url": "https://w", "key": "k", "modal": {"id": "ak-1", "secret": "as-1", "state": "setting up"}})

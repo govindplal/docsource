@@ -12,7 +12,7 @@ from pathlib import Path
 from . import analyze, config, docs, instagram, media as mediautil, notion, web, x
 from .errors import FetchError
 from .links import Link, extract
-from .store import Store, open_root, open_store, others
+from .store import Store, open_store
 
 REFERER = {"x": "https://x.com/", "ig": "https://www.instagram.com/"}
 
@@ -274,13 +274,6 @@ def update_not_saved(store: Store, items: dict[str, dict]) -> int:
     return len(hidden)
 
 
-def _vectors_elsewhere() -> int:
-    """How much of the search index everyone else's libraries take up."""
-    root = open_root()
-    at = ["" if not who else f"people/{who}/" for who in ["", *others(root)] if who != config.PERSON]
-    return sum((root.get_json(f"{a}search/status.json", None) or {}).get("vectors") or 0 for a in at)
-
-
 def sync() -> dict:
     store = open_store()
     index = store.get_json("data/index.json", {"items": []})
@@ -490,7 +483,7 @@ def sync() -> dict:
 
             can_listen = analyze.enabled() and not analyze.exhausted()
             search_counts = search.index(store, items, min(deadline, time.time() + config.SEARCH_MINUTES * 60),
-                                         analyze._site_proof, transcribe=transcribe if can_listen else None, elsewhere=_vectors_elsewhere())
+                                         analyze._site_proof, transcribe=transcribe if can_listen else None)
         except Exception as e:
             log(f"search: skipped this run ({type(e).__name__}: {str(e)[:200]})")
 

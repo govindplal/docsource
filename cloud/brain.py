@@ -139,46 +139,45 @@ def parts_missing(plan: dict) -> int:
 # ---------- R2 and the site ----------
 
 class R2:
-    """The bucket, or one person's part of it (lib/people.js)."""
+    """The owner's bucket, or the one in someone's own account (lib/cloud.js)."""
 
     def __init__(self, who: str = ""):
         import boto3
 
-        self.who, self.at = who, f"people/{who}/" if who else ""
         self.bucket = os.environ.get("R2_BUCKET") or "docsource"
         account, key, secret = (os.environ[f"R2_{k}"] for k in ("ACCOUNT_ID", "ACCESS_KEY_ID", "SECRET_ACCESS_KEY"))
-        own = R2().get_json(f"auth/cloud/{who}.json", None) or {} if who else {}
-        if own.get("live"):  # in a Cloudflare account of their own (lib/cloud.js)
-            self.at, self.bucket = "", "docsource"
+        if who:
+            own = R2().get_json(f"auth/cloud/{who}.json")
+            self.bucket = "docsource"
             account, key, secret = own["account"], own["id"], hashlib.sha256(own["token"].encode()).hexdigest()
         self.s3 = boto3.client("s3", endpoint_url=f"https://{account}.r2.cloudflarestorage.com",
                                aws_access_key_id=key, aws_secret_access_key=secret, region_name="auto")
 
     def get_json(self, key: str, default=None):
         try:
-            return json.loads(self.s3.get_object(Bucket=self.bucket, Key=self.at + key)["Body"].read())
+            return json.loads(self.s3.get_object(Bucket=self.bucket, Key=key)["Body"].read())
         except self.s3.exceptions.NoSuchKey:
             return default
 
     def put_json(self, key: str, data) -> None:
-        self.s3.put_object(Bucket=self.bucket, Key=self.at + key, Body=json.dumps(data, ensure_ascii=False).encode(),
+        self.s3.put_object(Bucket=self.bucket, Key=key, Body=json.dumps(data, ensure_ascii=False).encode(),
                            ContentType="application/json")
 
     def age(self, key: str) -> float | None:
         """Seconds since the file was written, or None if there's no such file."""
         try:
-            head = self.s3.head_object(Bucket=self.bucket, Key=self.at + key)
+            head = self.s3.head_object(Bucket=self.bucket, Key=key)
         except Exception:
             return None
         return time.time() - head["LastModified"].timestamp()
 
     def delete(self, key: str) -> None:
-        self.s3.delete_object(Bucket=self.bucket, Key=self.at + key)
+        self.s3.delete_object(Bucket=self.bucket, Key=key)
 
     def keys(self, prefix: str) -> list[str]:
         out = []
-        for page in self.s3.get_paginator("list_objects_v2").paginate(Bucket=self.bucket, Prefix=self.at + prefix):
-            out += [o["Key"][len(self.at):] for o in page.get("Contents", [])]
+        for page in self.s3.get_paginator("list_objects_v2").paginate(Bucket=self.bucket, Prefix=prefix):
+            out += [o["Key"] for o in page.get("Contents", [])]
         return out
 
 
@@ -186,7 +185,7 @@ class Site:
     """The site's /api/search-sync, with a key in R2 that lets this job change posts (lib/sync-key.js)."""
 
     def __init__(self, store: R2, who: str = ""):
-        self.store, self.who = store, who  # the whole bucket, and whose library it's about
+        self.store, self.who = store, who  # the owner's bucket, and whose library it's about
         self.key = secrets.token_hex(32)
         store.put_json(f"auth/modal-rules/{self.key}.json", {"created": int(time.time())})
 
@@ -303,7 +302,8 @@ def clock() -> None:
 
     store = R2()
     for who in ["", *others(store)]:
-        if not ((store.get_json(f"auth/cloud/{who}.json", None) or {}).get("modal") or {}).get("live"):  # theirs has a clock of its own
+        own = store.get_json(f"auth/cloud/{who}.json", None) or {} if who else {"live": True}
+        if own.get("live") and not (own.get("modal") or {}).get("live"):  # their own Modal has a clock of its own
             hour.spawn(who)  # side by side
 
 

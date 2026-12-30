@@ -1,7 +1,7 @@
 """Someone's own accounts (lib/cloud.js): their Cloudflare one, where their library lives, and their Modal one.
 
-  become()    from here on this run is about the library in PERSON's own account, if they have one
-  connect()   sets up what they connected, moves over what they had, and says how it went (auth/cloud/<who>.json)
+  become()    from here on this run is about the library in PERSON's own account
+  connect()   sets up what they connected, and says how it went (auth/cloud/<who>.json)
   update()    gives everyone's Worker (and Modal) the latest code
   rules()     starts their rules, on their own Modal if they connected it
 
@@ -16,13 +16,12 @@ import secrets
 import subprocess
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import requests
 
-from . import analyze, config
-from .store import R2Store, Within, open_root, others
+from . import config
+from .store import open_store, others
 
 NAME, INDEX = "docsource", "docsource-search"  # the bucket, database and Worker; and the search index
 CODE = Path("build/index.js")  # functions/, compiled (.github/workflows/connect.yml)
@@ -46,21 +45,20 @@ def secret_of(token: str) -> str:  # a Cloudflare token's storage key: its id, a
 def become() -> None:
     if not config.PERSON:
         return
-    root, who = open_root(), config.PERSON
+    root, who = open_store(), config.PERSON
     own = root.get_json(file_of(who), None) or {}
-    if own.get("live"):
-        _be(own)
-        try:
-            open_root().get_json("data/state.json", None)
-        except Exception as e:
-            if (getattr(e, "response", None) or {}).get("Error", {}).get("Code") not in ("401", "403", "AccessDenied", "Unauthorized", "InvalidAccessKeyId", "SignatureDoesNotMatch"):
-                raise
-            root.put_json(file_of(who), {**own, "state": "problem", "why": "Cloudflare doesn't accept the token any more, so nothing new comes in. Make a new one and paste it here"})
-            print("Their token doesn't work any more: they can read that on the site")
-            sys.exit(0)
-    elif own.get("state") == "setting up" and time.time() * 1000 - own.get("at", 0) < 2 * 3600e3:
-        print("Their own account is being set up: the next sync does this")
-        sys.exit(0)  # connect() is about to copy the library
+    if not own.get("live"):
+        print("They haven't connected an account yet, so there's no library to sync")
+        sys.exit(0)
+    _be(own)
+    try:
+        open_store().get_json("data/state.json", None)
+    except Exception as e:
+        if (getattr(e, "response", None) or {}).get("Error", {}).get("Code") not in ("401", "403", "AccessDenied", "Unauthorized", "InvalidAccessKeyId", "SignatureDoesNotMatch"):
+            raise
+        root.put_json(file_of(who), {**own, "state": "problem", "why": "Cloudflare doesn't accept the token any more, so nothing new comes in. Make a new one and paste it here"})
+        print("Their token doesn't work any more: they can read that on the site")
+        sys.exit(0)
 
 
 def _be(own: dict) -> None:
@@ -137,42 +135,6 @@ def _awake(own: dict, who: str) -> None:
     raise Trouble("Your part of docsource is there, but it doesn't answer yet. Press Connect again in a few minutes")
 
 
-def _wait_for_sync(old) -> None:
-    """One that's writing to the library. No new one starts meanwhile (become)."""
-    for _ in range(180):
-        running = (old.get_json("data/state.json", None) or {}).get("running")
-        if not running or time.time() - running.get("updated_at", 0) > 2 * 3600:
-            return
-        time.sleep(20)
-
-
-def move(root, who: str, own: dict, new) -> int:
-    """Copies what they had with the owner to their own account. What was copied stays where it was, too."""
-    from . import search
-
-    old = Within(root, who)
-    keys = [k for k in old.list("") if k not in ("data/lock.json", "data/sync_asked.json", "search/state.json", "search/status.json")]
-
-    def copy(key: str) -> None:
-        new.put_bytes(key, old.get_bytes(key))
-
-    with ThreadPoolExecutor(4) as pool:
-        list(pool.map(copy, keys))
-    missing = set(keys) - set(new.list(""))
-    if missing:
-        raise Trouble(f"{len(missing)} files couldn't be copied. Press Connect again")
-    try:
-        kept = search.Site(analyze._site_proof).call("memories")
-    finally:
-        analyze.finish()
-    rows = kept["memories"]
-    for i in range(0, max(len(rows), 1), 50):
-        r = _call(own, who, "POST", "/api/search-sync", json={"op": "memories", "put": {"memories": rows[i:i + 50], "about_you": kept["about_you"] if i == 0 else []}})
-        if not r.ok:
-            raise Trouble("What it remembers about you couldn't be copied. Press Connect again")
-    return len(keys)
-
-
 def _modal(own: dict) -> None:
     """The GPU's jobs (cloud/brain.py) in their Modal account, which find everything in their Cloudflare one."""
     env = {**{k: v for k, v in os.environ.items() if not k.startswith(("R2_", "MODAL_"))}, "MODAL_TOKEN_ID": own["modal"]["id"], "MODAL_TOKEN_SECRET": own["modal"]["secret"],
@@ -188,7 +150,7 @@ def _modal(own: dict) -> None:
 
 
 def connect() -> None:
-    who, root = config.PERSON, open_root()
+    who, root = config.PERSON, open_store()
 
     def note(part: str | None = None, **changes) -> dict:
         now = root.get_json(file_of(who))
@@ -203,16 +165,11 @@ def connect() -> None:
                 own = note(key=secrets.token_hex(32))
             own = note(url=Cloudflare(own["account"], own["token"]).set_up(who, own["key"]))
             _awake(own, who)
-            if not own.get("live"):
-                _wait_for_sync(Within(root, who))
-                note(moving=True)
-                time.sleep(5)  # a change that was on its way
-                print(f"{who}: moved {move(root, who, own, R2Store(own['account'], own['id'], secret_of(own['token']), NAME))} files")
-            own = note(state="ready", why="", live=True, moving=False)
+            own = note(state="ready", why="", live=True)
             print(f"{who}: Cloudflare is ready")
         except Exception as e:
             trouble = True
-            own = note(state="problem", why=str(e) if isinstance(e, Trouble) else f"Something went wrong ({type(e).__name__}). Press Connect again", moving=False)
+            own = note(state="problem", why=str(e) if isinstance(e, Trouble) else f"Something went wrong ({type(e).__name__}). Press Connect again")
     if own.get("live") and (own.get("modal") or {}).get("state") not in (None, "ready"):
         try:
             _modal(own)
@@ -228,7 +185,7 @@ def connect() -> None:
 
 
 def update() -> None:
-    root, failed = open_root(), []
+    root, failed = open_store(), []
     for who in others(root):
         own = root.get_json(file_of(who), None) or {}
         if not own.get("live"):
@@ -248,7 +205,9 @@ def update() -> None:
 def rules() -> None:
     """Starts them and returns at once."""
     who = config.PERSON
-    own = (open_root().get_json(file_of(who), None) or {}) if who else {}
+    own = (open_store().get_json(file_of(who), None) or {}) if who else {}
+    if who and not own.get("live"):
+        return print("No account yet, so no rules")
     if (own.get("modal") or {}).get("live"):
         os.environ.update(MODAL_TOKEN_ID=own["modal"]["id"], MODAL_TOKEN_SECRET=own["modal"]["secret"])
         who = ""  # on their own Modal, theirs is the only library
