@@ -68,6 +68,7 @@ const form = (o) => ({ method: "POST", body: new URLSearchParams(o) });
 // ---------- signing in ----------
 const owner = cookieOf(await send("/login", form({ password: "test-only" })));
 assert.match(await (await send("/")).text(), /Sign in with Google[\s\S]*Password/);
+assert.match(await (await send("/")).text(), /<button form="google"[^>]*>Sign in with Google/, "a form of its own: Enter in the password field is for the password");
 const google = async (email, claims = {}, how, spoil = (c) => c) => {
   const go = await send("/login", form({ google: "1", next: "/share?url=x" })), nonce = new URL(go.headers.get("location")).searchParams.get("nonce");
   assert.equal(new URL(go.headers.get("location")).searchParams.get("redirect_uri"), `${O}/login`);

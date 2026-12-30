@@ -60,12 +60,12 @@ p{color:var(--pencil);font-size:14px;margin:10px 0 0}
 <form method="post" action="/login">
 <h1>docsource</h1>
 <input type="hidden" name="next" value="${esc(next)}">
-${google ? '<button name="google" value="1" formnovalidate style="margin-top:0">Sign in with Google</button>\n<details><summary>Use the password</summary>' : ""}
+${google ? '<button form="google" style="margin-top:0">Sign in with Google</button>\n<details><summary>Use the password</summary>' : ""}
 <label for="pw">Password</label>
 <input id="pw" name="password" type="password" autocomplete="current-password"${google ? "" : " autofocus"} required>
 <button>Open library</button>${google ? "</details>" : ""}
 ${failed ? `<p role="alert">${esc(failed)}</p>` : ""}
-</form></body></html>`;
+</form>${google ? `<form id="google" method="post" action="/login" hidden><input name="google" value="1"><input name="next" value="${esc(next)}"></form>` : ""}</body></html>`;
   return new Response(html, {
     status: failed ? 401 : 200,
     headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" },
