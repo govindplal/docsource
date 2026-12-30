@@ -2000,7 +2000,7 @@ function agentsHTML() {
       <details><summary>From an iPhone</summary><ol class="steps"><li>Open this site in Safari and sign in</li>
         <li>In the Shortcuts app, make a shortcut that shows in the share sheet and takes URLs</li>
         <li>Give it one action, Open URLs, with <code>${esc(location.origin)}/share?url=</code> followed by the Shortcut Input</li><li>On any page or post, tap Share and pick your shortcut</li></ol>
-        <p>For photos and screenshots, open <b>Add</b> here, tap the file button, then Photo Library, and pick as many as you like</p></details>
+        <p>For photos and screenshots, open <b>Add</b> here, tap <b>Choose photos</b>, and pick as many as you like</p></details>
     </section>
     <section><div class="rule-top"><h3>Notion</h3>${a.sources.notion_token ? '<button class="linkish danger" type="button" data-notion-off>Disconnect</button>' : ""}</div>
       ${nt ? `<p>${nt.docs.toLocaleString()} ${nt.docs === 1 ? "page" : "pages"} read${seen(nt)}${nt.error ? `. The last check stopped: ${/^401/.test(nt.error) ? "Notion turned the token down, so it has expired or was removed. Make a new one" : esc(nt.error)}` : ""}</p>` : `<p>${a.sources.notion_token ? "Connected. Your pages come in at the next sync" : "Not connected"}</p>`}
@@ -2418,6 +2418,11 @@ document.addEventListener("click", (e) => {
 $("#add-open").addEventListener("click", () => openAdd());
 $("#add-cancel").addEventListener("click", () => $("#add").close());
 $("#add-form").addEventListener("submit", submitAdd);
+// The same field, asked for pictures only: a phone then opens its photos, and an iPhone turns HEIC into JPEG
+const files = $("#add-form").doc, anyKind = files.accept;
+$("#add-photos").addEventListener("click", () => { files.accept = "image/jpeg,image/png,image/webp"; files.click(); });
+files.addEventListener("click", (e) => { if (e.isTrusted) files.accept = anyKind; });
+files.addEventListener("change", () => { if (files.files.length) $("#add-submit").focus(); });
 $("#close").addEventListener("click", () => $("#detail").close());
 $("#panel-close").addEventListener("click", () => $("#panel").close());
 $("#panel").addEventListener("close", () => { state.newToken = null; state.agents = null; });

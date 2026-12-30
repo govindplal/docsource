@@ -20,7 +20,7 @@ It takes a minute or two. The AI also picks a category and tags, and hides posts
 **On your laptop**
 - Bookmark a post on X or save one on Instagram as usual. The docsource extension sends it over
 - On any web page you like, click the extension and press **Save this page**
-- For anything else, press **Add** on the site: paste links, write a note, or choose files. You can also drop files or paste a link anywhere on the page
+- For anything else, press **Add** on the site: paste links, write a note, or choose photos or files. You can also drop files or paste a link anywhere on the page
 
 **On your phone**
 - **Android:** open your docsource site in Chrome, then ⋮ → Add to Home screen → Install. From then on, tap **Share** on any page and pick docsource

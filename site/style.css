@@ -379,6 +379,7 @@ dialog::backdrop { background: rgb(10 12 14 / .72); }
   border: 1px solid var(--rule); border-radius: var(--r-control); background: var(--table); padding: 10px 12px;
 }
 .field textarea { resize: vertical; min-height: 110px; }
+#add-photos { width: 100%; height: 44px; margin-bottom: 16px; }
 .add-msg { min-height: 1.4em; font-size: 14px; margin: 0 0 12px; }
 .add-msg.err { color: var(--pencil); }
 .add-actions { display: flex; justify-content: flex-end; gap: 10px; }
