@@ -13,7 +13,8 @@ import { onRequestGet as share } from "../../functions/share.js";
 import { onRequestPost as add } from "../../functions/api/add.js";
 import { linksIn } from "../../lib/pages.js";
 import * as agents from "../../functions/api/agents.js";
-import { words, about } from "../../lib/search-index.js";
+import { words, about, forget } from "../../lib/search-index.js";
+import { search as find } from "../../lib/search.js";
 
 const O = "https://docsource.example";
 const env = { SITE_PASSWORD: "test-only", MEDIA: new FakeBucket({ "media/ig/abc/0.jpg": "JPEG", "data/state.json": { last_run: { finished_at: Date.now() / 1000 } } }), DB: new FakeD1() };
@@ -149,6 +150,16 @@ assert.deepEqual(await call("count", { words: "databases" }), { saves: 1, exactl
 assert.deepEqual(await call("count", { words: "database" }), { saves: 1, exactly: 0 });
 assert.equal((await call("count", { words: "biriyani" })).saves, 1); // the meme is hidden
 assert.equal((await call("count", { words: "biriyani", include_hidden: true })).saves, 2);
+// What's said and shown counts only while the video does: not in the bin (kept as text), nor just for fun
+const three = [["a1", {}, true], ["a2", { text_only: true }, true], ["a3", {}, false]];
+await words(env, three.map(([id]) => ({ id: `ig:${id}`, platform: "ig", passages: [["caption", "", null, `sourdough ${id}`], ["said", "0", 5, "hydration"], ["screen", "", null, "levain"]] })));
+await about(env, three.map(([id, card, visible]) => ({ id: `ig:${id}`, platform: "ig", about: id, category: "Food", saved_at: 1766000000, visible, card: { title: id, ...card } })));
+for (const w of ["hydration", "levain"]) {
+  assert.deepEqual((await find(env, w)).results.map((r) => r.id), ["ig:a1"], w);
+  assert.equal((await call("count", { words: w, include_hidden: true })).saves, 1, w);
+}
+assert.deepEqual((await find(env, "sourdough")).results.map((r) => r.id).sort(), ["ig:a1", "ig:a2", "ig:a3"]); // their own words still do
+await forget(env, three.map(([id]) => `ig:${id}`), []);
 assert.equal((await call("count", { words: "kochi kayees" })).saves, 1); // one in the caption, one in the notes
 assert.equal((await call("count", { words: "\"kochi kayees\"" })).saves, 0);
 assert.equal((await call("count", { words: "\"in kochi\" OR databases" })).saves, 2);

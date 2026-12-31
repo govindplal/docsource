@@ -117,10 +117,10 @@ const hasImage = (it) => allMedia(it).some((m) => m.type === "image");
 // Its pictures and videos were deleted from the bin: at once here, from the library's file at the next sync
 const mediaGone = (it) => state.mediaGone.has(it.id) || (it.media?.length > 0 && it.media.every((m) => !m.key));
 // A post kept as text has its pictures and videos in the bin, until you empty it or show it as media again.
-// Not without notes to stand in for them, nor pictures you added yourself: there's no other copy
-// (pipeline/run.py say_kept_as_text goes by the same)
+// Not when the AI only read the caption or wrote no notes, nor pictures you added yourself: there's no other copy
+// (pipeline/search.py media_binned is the same)
 function mediaBinned(it) {
-  return displayOf(it) === "content" && !mediaGone(it) && !!it.ai?.content && it.platform !== "up" && ![null, "bin"].includes(placeOf(it));
+  return displayOf(it) === "content" && !mediaGone(it) && !!it.ai?.content && it.ai.step !== "caption" && it.platform !== "up" && ![null, "bin"].includes(placeOf(it));
 }
 const mediaNoun = (it) => (hasVideo(it) ? "video" : allMedia(it).length > 1 ? "images" : "image");
 
@@ -155,13 +155,16 @@ function fromLabel(it) {
   return i > 1 ? `from ${i} images` : "from an image";
 }
 
+// Without what's said and shown in it, when its pictures and videos are in the bin or it's hidden (lib/search.js MEDIA_COUNTS)
 function haystack(it) {
-  if (it._hay) return it._hay;
+  const quiet = mediaGone(it) || mediaBinned(it) || !!state.bin[it.id] || isHidden(it);
+  if (it._hay && it._quiet === quiet) return it._hay;
+  it._quiet = quiet;
   const ai = it.ai || {};
   it._hay = [
     it.text, it.quote?.text, it.quote?.author?.handle, it.article?.title, it.article?.text,
     it.author?.handle, it.author?.name, it.location, it.doc?.title, it.doc?.path, ai.title, ai.summary, ai.content,
-    ai.transcript, ai.on_screen_text, ai.kind, ai.category, ai.place, ...tagsOf(it), ...(ai.links || []),
+    ...(quiet ? [] : [ai.transcript, ai.on_screen_text]), ai.kind, ai.category, ai.place, ...tagsOf(it), ...(ai.links || []),
   ].filter(Boolean).join("\n").toLowerCase();
   return it._hay;
 }

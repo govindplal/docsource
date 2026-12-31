@@ -280,14 +280,12 @@ MANY_TEXTS = 10  # more than this in one run get one line together
 
 def say_kept_as_text(store: Store, items: dict[str, dict], site) -> int:
     """Tell What was done which posts the AI newly kept as text, their pictures and videos now in the
-    bin (site/app.js mediaBinned decides the same way what's in there). Each post is told once."""
+    bin. Each post is told once."""
+    from .search import media_binned
+
     yours = store.get_json("data/overrides.json", {}) or {}
-    new = []
-    for i, it in items.items():
-        ai = it.get("ai") or {}
-        if (it.get("status") == "ok" and not it.get("told_text") and not i.startswith("up:") and i not in yours
-                and ai.get("display") == "content" and ai.get("content") and any(m.get("key") for m in it.get("media") or [])):
-            new.append(it)
+    new = [it for i, it in items.items() if it.get("status") == "ok" and not it.get("told_text") and i not in yours
+           and media_binned(it, {}) and any(m.get("key") for m in it["media"])]
     if not new:
         return 0
     if len(new) > MANY_TEXTS:

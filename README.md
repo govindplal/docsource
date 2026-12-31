@@ -27,7 +27,7 @@ It takes a minute or two. The AI also picks a category and tags, and hides posts
 - **iPhone:** use a small shortcut. The steps are on the site, under ⋯ → Agents and sources → Web pages
 
 **Finding things**
-- Type what you remember, in your own words: "biriyani place in Kochi", "the video with the brown notebook". It searches what's written, said and shown
+- Type what you remember, in your own words: "biriyani place in Kochi", "the video with the brown notebook". It searches what's written, said and shown. Pictures and videos in the bin, and in posts hidden as just for fun, are left out
 - Narrow it down by source, kind, category or tag
 
 **Going through what you saved**
@@ -39,7 +39,7 @@ It takes a minute or two. The AI also picks a category and tags, and hides posts
 **Keeping it tidy**
 - Open anything and tell the AI what to do with it, such as "add this to places I want to visit and remove the post". It shows you a plan first, and can do the same for similar posts from then on
 - Removed things wait in the **Bin** until you empty it, so nothing disappears by accident
-- When the AI keeps a post as text, its pictures and videos go to **Binned media**. Each one opens the post it came from. Take it out, or delete the files for good and keep the text. Pictures you add yourself are never moved there
+- When the AI has looked at a post and keeps it as text, its pictures and videos go to **Binned media**. Each one opens the post it came from. Take it out, or delete the files for good and keep the text. Pictures you add yourself are never moved there
 - **⋯ → What was done** lists what your rules, your AIs and docsource did, and the home page tells you what happened while you were away
 
 **Thinking it through**

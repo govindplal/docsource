@@ -97,11 +97,12 @@ class MergeTests(unittest.TestCase):
                 told.append((op, body["events"]))
 
         def post(i, display="content", kinds=("video",), **more):
-            return {"id": i, "status": "ok", "ai": {"display": display, "content": "Notes", "title": "T"},
+            return {"id": i, "platform": i.split(":")[0], "status": "ok", "ai": {"display": display, "content": "Notes", "title": "T"},
                     "media": [{"type": k, "key": "k"} for k in kinds], **more}
         store.put_json("data/overrides.json", {"ig:mine": "media"})
         items = {p["id"]: p for p in (post("ig:1"), post("ig:2", kinds=("image", "image")), post("ig:3", "media"),
-                                      post("ig:mine"), post("up:4", kinds=("image",)), post("ig:5", ai={"display": "content"}))}
+                                      post("ig:mine"), post("up:4", kinds=("image",)), post("ig:5", ai={"display": "content"}),
+                                      post("ig:6", ai={"display": "content", "content": "Notes", "step": "caption"}))}
         self.assertEqual(say_kept_as_text(store, items, Site()), 2)
         self.assertEqual([(e["post"], e["did"]) for e in told[0][1]],
                          [("ig:1", "kept as text, with its video in the bin"), ("ig:2", "kept as text, with its pictures in the bin")])

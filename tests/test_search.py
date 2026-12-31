@@ -218,6 +218,19 @@ class IndexTests(unittest.TestCase):
         sent = site.ops("words")[0]["posts"][0]["passages"]
         self.assertIn(["said", "0", 1.0, "hello"], sent)
 
+    def test_media_in_the_bin_is_left_alone(self):
+        ai = {"title": "T", "display": "content", "content": "Notes", "step": "media", "useful": True}
+        video = [{"type": "video", "key": "media/ig/V/0.mp4"}]
+        items = {"ig:V": post("ig:V", ai=ai, media=video), "ig:gone": post("ig:gone", ai=ai, media=[{"type": "video"}]),
+                 "ig:read": post("ig:read", ai={**ai, "step": "caption"}, media=video), "ig:none": post("ig:none", ai={**ai, "content": ""}, media=video),
+                 "ig:mine": post("ig:mine", ai=ai, media=video), "up:1": post("up:1", ai=ai, media=video), "x:1": post("x:1")}
+        self.store.put_json("data/overrides.json", {"ig:mine": "media"})
+        heard, site = [], FakeSite(vectors=False)
+        search.index(self.store, items, time.time() + 60, proof=lambda: "k", transcribe=lambda v, w: heard.append(v) or [], site=site)
+        cards = {p["id"]: p["card"] for body in site.ops("about") for p in body["posts"]}
+        self.assertEqual({i for i, c in cards.items() if c.get("text_only")}, {"ig:V", "ig:gone"})
+        self.assertEqual(len(heard), 4)  # the four whose video still counts
+
 
 @unittest.skipIf(job is None, "modal isn't installed")
 class TranscribeJobTests(unittest.TestCase):

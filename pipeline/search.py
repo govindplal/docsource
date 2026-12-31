@@ -128,6 +128,18 @@ def display_of(item: dict, st: dict) -> str:
     return st["overrides"].get(item["id"]) or (item.get("ai") or {}).get("display") or "media"
 
 
+def media_binned(item: dict, overrides: dict) -> bool:
+    """Kept as text, so its pictures and videos are in the bin or deleted, and aren't searched. Not when the
+    AI only read the caption, or wrote no notes, nor pictures you uploaded (site/app.js mediaBinned is the same)."""
+    ai, media = item.get("ai") or {}, item.get("media") or []
+    if not media or item.get("platform") == "up":
+        return False
+    if not any(m.get("key") for m in media):
+        return True
+    return (bool(ai.get("content")) and ai.get("step") != "caption"
+            and (overrides.get(item["id"]) or ai.get("display")) == "content")
+
+
 # ---------- words ----------
 
 def _clip(text: str, n: int = MAX_PASSAGE) -> str:
@@ -243,6 +255,7 @@ def card(item: dict, st: dict) -> dict:
         "tags": tags_of(item, st)[:16], "created": item.get("created_at"),
         "media": [{k: m[k] for k in ("type", "key", "thumb", "poster", "duration") if m.get(k)}
                   for m in (item.get("media") or [])[:10] if m.get("key")],
+        "text_only": media_binned(item, st["overrides"]),  # lib/search.js leaves out what's in its pictures and videos
         "doc": {k: doc[k] for k in ("type", "path", "words", "text", "by", "inside") if doc.get(k)},
     }
     return {"card": {k: v for k, v in out.items() if v}, "platform": item.get("platform"),
@@ -549,7 +562,7 @@ def index(store: Store, items: dict[str, dict], deadline: float, proof, transcri
             segs = segments_of(i)
             words = (store.get_bytes(it["doc"]["text"]) or b"").decode("utf-8", "ignore") if docs.is_doc(it) else ""
             # What's said, for library videos nobody has transcribed yet
-            if visible and segs is None and transcribe and not site.used_up and transcribe_left[0] > 0 and any(
+            if visible and not media_binned(it, st["overrides"]) and segs is None and transcribe and not site.used_up and transcribe_left[0] > 0 and any(
                     m.get("type") == "video" for _, m in media_list(it)):
                 transcribe_left[0] -= 1
                 said: dict = {}

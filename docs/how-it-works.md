@@ -29,7 +29,7 @@ X posts come through the public FxTwitter API, Instagram posts through yt-dlp's 
 
 Whisper for speech and Gemma 4 for words and pictures, on Cloudflare Workers AI through the site's own binding (`functions/api/sort-ai.js`), within the free 10,000 neurons a day. It reads the caption first, and only looks at the pictures and listens to the video when the caption isn't enough. Categories and the question it's asked are in `pipeline/sorting.py`
 
-A post it keeps as text has its pictures and videos in the bin. Nothing is moved: being shown as text, with notes to stand in for them, is what puts them there (`mediaBinned` in `site/app.js`), so showing the post as media again takes them out. The sync tells What was done about each new one (`say_kept_as_text` in `pipeline/run.py`). Deleting them writes the post to `media` in `data/deleted.json`, and the next sync removes the files and keeps the post, its text and what was said in the video
+A post it keeps as text has its pictures and videos in the bin. Nothing is moved: being shown as text, after the AI looked at them and not just the caption, is what puts them there (`mediaBinned` in `site/app.js`), so showing the post as media again takes them out. The sync tells What was done about each new one (`say_kept_as_text` in `pipeline/run.py`). Deleting them writes the post to `media` in `data/deleted.json`, and the next sync removes the files and keeps the post, its text and what was said in the video
 
 For a large backlog there are two faster ways:
 
@@ -130,7 +130,7 @@ Yours are kept in `data/connections.json`: the ones you add, the ones you take o
 
 One box searches three ways at once and merges them into one ranking:
 
-- **Words**, for every post (hidden ones too): the caption, the AI's notes, text on screen and what's said, in a full-text index in D1 (`schema/search.sql`). A result shows the matching words and, for speech, the second it's said at; opening it starts the video there
+- **Words**, for every post (hidden ones too): the caption, the AI's notes, text on screen and what's said, in a full-text index in D1 (`schema/search.sql`). A result shows the matching words and, for speech, the second it's said at; opening it starts the video there. What's said and shown isn't searched when a post's pictures and videos are in the bin or deleted, or when it's hidden (`MEDIA_COUNTS` in `lib/search.js`)
 - **Meaning**, for posts in the library: one EmbeddingGemma 2 vector per post in Vectorize (namespace `about`)
 - **Looks**, for library posts shown as media: a vector per picture and about 8 frames per video, picked at scene changes (namespace `looks`). Text and pictures share one space, so words can find a picture or a moment in a video
 
