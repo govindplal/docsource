@@ -40,39 +40,17 @@ const r3 = await (await onRequestPost({ request: req({ instruction: "x", post: {
 assert.deepEqual(r3.actions.map((a) => a.type), ["list", "tag", "bin"]);
 console.log("cut-off answer read:", r3.summary);
 
-// On Modal: the plan starts, the page asks until it's ready
+// A part it listed but did nothing about ("tag it" with no tags) is asked again, and the most complete answer wins
 {
-  const { onRequestGet } = await import("../../functions/api/instruct.js");
-  const bucket = new FakeBucket({ "config/modal.json": { url: "https://me--docsource-brain-web.modal.run" } });
-  const sent = [];
-  let polls = 0;
-  globalThis.fetch = async (url, opts = {}) => {
-    sent.push({ url: String(url), body: opts.body ? JSON.parse(opts.body) : null });
-    if (String(url).endsWith("/plan")) return Response.json({ call: "fc-01ABCDEFGHJKMNPQRSTVWXYZ00" });
-    if (String(url).endsWith("/warm")) return Response.json({ ok: true });
-    if (String(url).includes("/result")) return Response.json(++polls < 2 ? { done: false } : { done: true, text: JSON.stringify(checklist) });
-    throw new Error("unexpected " + url);
-  };
-  const envM = { MEDIA: bucket, AI: { run: async () => { throw new Error("Workers AI shouldn't be used"); } } };
-  const start = await (await onRequestPost({ request: req({ instruction: "add to restaurants, tag must try, remove", post: { id: "ig:abc" } }), data: { env: envM } })).json();
-  assert.equal(start.pending, "fc-01ABCDEFGHJKMNPQRSTVWXYZ00");
-  const planCall = sent.find((s) => s.url.endsWith("/plan"));
-  assert.match(planCall.body.key, /^[a-f0-9]{64}$/);
-  assert.ok(bucket.files.has(`auth/modal-call/${planCall.body.key}.json`)); // the key Modal checks (and deletes)
-  assert.equal(planCall.body.messages[0].role, "system");
-  assert.ok(planCall.body.schema.properties.parts);
-  const poll = (call) => onRequestGet({ request: new Request(`https://x/api/instruct?call=${call}`), data: { env: envM } }).then((r) => r.json());
-  assert.deepEqual(await poll(start.pending), { pending: start.pending });
-  const done = await poll(start.pending);
-  assert.deepEqual(done.actions.map((a) => a.type), ["list", "tag", "bin"]);
-  assert.equal(done.how, "modal");
-  assert.equal((await poll("not-a-call")).error, "Unknown call");
-  const warm = await (await onRequestPost({ request: req({ warm: true }), data: { env: envM } })).json();
-  assert.equal(warm.ok, true);
-  // Modal down: Workers AI plans instead
-  globalThis.fetch = async () => new Response("down", { status: 503 });
-  const fallback = await (await onRequestPost({ request: req({ instruction: "x", post: { id: "ig:abc" } }), data: { env: { MEDIA: bucket, AI: { run: async () => ({ response: JSON.stringify(checklist) }) } } } })).json();
-  assert.match(fallback.how, /workers-ai/);
-  assert.equal(fallback.actions.length, 3);
-  console.log("Modal planning tests passed");
+  const temps = [], left = { ...checklist, parts: ["tag it must try", "remove it"], tags: { add: [], remove: [] } };
+  const answers = [left, { ...left, bin: false }, "not json"];
+  const AI = { run: async (_, input) => { temps.push(input.temperature); const a = answers[temps.length - 1]; return { response: typeof a === "string" ? a : JSON.stringify(a) }; } };
+  const ask = async () => (await onRequestPost({ request: req({ instruction: "tag it must try and remove it", post: { id: "ig:abc" } }), data: { env: { MEDIA: env.MEDIA, AI } } })).json();
+  assert.deepEqual((await ask()).actions.map((a) => a.type), ["list", "bin"]);
+  assert.deepEqual(temps, [0.1, 0.5, 0.8]);
+  temps.length = 0; answers[1] = { ...left, tags: { add: ["must try"], remove: [] } };
+  assert.deepEqual((await ask()).actions.map((a) => a.type), ["list", "tag", "bin"]);
+  assert.equal(temps.length, 2);
+  answers.fill("not json"); temps.length = 0;
+  assert.match((await ask()).error, /couldn't plan/);
 }

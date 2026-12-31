@@ -4,12 +4,10 @@ A rule (data/rules.json, made by functions/api/act.js when you confirm a plan) s
 for (a sentence, and the categories they're in) and what to do: the actions you confirmed, run by the
 site's lib/actions.js, so a rule does exactly what you saw.
 
-Runs after each sync (hourly, and when your laptop comes on).
-- New posts: checked against each rule in batches (at most NEW_WAIT after they arrive), so the GPU
-  wakes up a few times a day at most.
-- Older posts: at the first sync after you've been away for a while (data/settings.json
-  away_minutes, 30 by default), every rule that hasn't been done to older posts yet is checked
-  against all of them.
+Runs once a night, while the GPU is on for the night's other work.
+- New posts: checked against each rule.
+- Older posts: once you've been away for a while (data/settings.json away_minutes, 30 by default),
+  every rule that hasn't been done to older posts yet is checked against all of them.
 
 Every candidate goes to the AI with the rule and the post it was learned from: "yes" gets the
 actions; "no" and "unsure" are left untouched. Posts not sorted yet wait. Each rule asks about each
@@ -20,8 +18,6 @@ from __future__ import annotations
 import time
 
 AWAY_MINUTES = 30        # default: how long you're away before older posts are done
-NEW_WAIT = 2 * 3600      # new posts wait at most this long for a batch
-NEW_BATCH = 15           # or less, once this many are waiting
 VERDICTS = ("yes", "no", "unsure")
 
 
@@ -118,7 +114,7 @@ def work(store, items: dict[str, dict], now: float | None = None) -> dict:
     binned = set(((store.get_json("data/bin.json", None) or {}).get("ids") or {}).keys())
     away = away_minutes(store)
     quiet = now - last_active(store, rules)
-    oldest_new, new_count = None, 0
+    new_count = 0
     for rule in rules:
         st = state.get(rule["id"]) or {}
         seen = set(st.get("seen") or [])
@@ -137,17 +133,13 @@ def work(store, items: dict[str, dict], now: float | None = None) -> dict:
             if not new and not older_due:
                 continue
             out["pairs"].append((rule, it))
-            if new:
-                new_count += 1
-                oldest_new = min(oldest_new or now, it.get("fetched_at") or now)
+            new_count += new
         if older_due:
             out["backfill"].append(rule["id"])
     if out["backfill"]:
         out["reason"] = f"you've been away {int(quiet // 60)} min: older posts for {len(out['backfill'])} rule(s)"
-    elif new_count and (new_count >= NEW_BATCH or now - (oldest_new or now) >= NEW_WAIT):
+    elif new_count:
         out["reason"] = f"{new_count} new post(s)"
-    else:
-        out["pairs"] = []  # new posts wait for a bigger batch
     return out
 
 

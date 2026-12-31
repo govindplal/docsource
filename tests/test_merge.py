@@ -1,7 +1,11 @@
 """Results waiting in ai/ (from the laptop page or the Modal job) merge into the library safely."""
 import tempfile
+import time
 import unittest
+from pathlib import Path
+from unittest import mock
 
+from pipeline import analyze, run
 from pipeline.links import Link
 from pipeline.run import merge_browser_results, purge_deleted, purge_media, say_kept_as_text, update_not_saved
 from pipeline.store import LocalStore
@@ -88,6 +92,24 @@ class MergeTests(unittest.TestCase):
         self.assertTrue(items["ig:A"]["media"][0]["key"])
         store.delete = delete
         self.assertEqual(purge_media(store, items), 1)
+
+    def test_looking_waits_for_the_night(self):
+        """With Modal, a new post only has its caption read. After two nights without a look, the sync does it."""
+        said = {"title": "T", "category": "AI and Claude", "useful": True, "display": "content", "content": "C", "sure": True}
+        new = lambda **k: {"id": "ig:1", "platform": "ig", "media": [{"type": "video", "key": "k"}], "ai": None, "fetched_at": time.time(), **k}
+        files, work = [(Path("v.mp4"), "video")], Path(tempfile.mkdtemp())
+
+        def sort(item, night=True, **more):
+            with mock.patch.object(run, "_night", [night]), mock.patch.object(analyze, "enabled", return_value=True), \
+                    mock.patch.object(analyze, "paused", return_value=False), mock.patch.object(analyze, "_ask_vision", return_value={**said, **more}):
+                run._run_ai(item, files, work)
+            return item["needs_ai"], item["ai"]["display"], item["ai"]["step"], "look" in item["ai"]
+        self.assertEqual(sort(new()), (True, "media", "caption", False))  # sure or not, it's worth a look
+        self.assertEqual(sort(new(), category="Just for fun"), (False, "content", "caption", False))  # just for fun: hidden, never looked at
+        self.assertEqual(sort(new(), category="Just for fun", sure=False)[0], True)
+        self.assertEqual(sort(new(), night=False), (False, "content", "caption", False))  # no Modal: as ever
+        late = new(fetched_at=time.time() - run.NIGHTS - 1, ai={"title": "T", "step": "caption"}, needs_ai=True)
+        self.assertEqual(sort(late), (False, "content", "caption", False))
 
     def test_kept_as_text_is_told_once(self):
         store, told = LocalStore(tempfile.mkdtemp()), []

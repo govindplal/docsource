@@ -18,7 +18,7 @@ The technical side. To use docsource or set it up, the [README](../README.md) is
 | The sync | `pipeline/`, `.github/workflows/sync.yml` | Runs hourly, and right after you save something or a Drive file arrives. Fetches, reads, sorts and indexes |
 | Storage | R2 bucket `docsource` | Media, documents, the library file and your choices. Private: nothing personal is in this repo |
 | Search | D1 and Vectorize | Words and meaning |
-| Bigger AI jobs | `cloud/`, on Modal | Planning, rules, the chat, starting the hourly sync, and clearing a large backlog |
+| Bigger AI jobs | `cloud/`, on Modal | The night's looking, listening and rules, Claude in the chat, starting the hourly sync, and clearing a large backlog |
 | The extension | `extension/` | Sends saves from your own signed-in Chrome |
 
 ## Fetching
@@ -27,7 +27,7 @@ X posts come through the public FxTwitter API, Instagram posts through yt-dlp's 
 
 ## The AI
 
-Whisper for speech and Gemma 4 for words and pictures, on Cloudflare Workers AI through the site's own binding (`functions/api/sort-ai.js`), within the free 10,000 neurons a day. It reads the caption first, and only looks at the pictures and listens to the video when the caption isn't enough. Categories and the question it's asked are in `pipeline/sorting.py`
+Whisper for speech and Gemma 4 for words and pictures, on Cloudflare Workers AI through the site's own binding (`functions/api/sort-ai.js`), within the free 10,000 neurons a day. It reads the caption first, and only looks at the pictures and listens to the video when the caption isn't enough. With Modal set up, the sync stops at the caption, so a new post has a title and a category within the hour, and the rest waits for the night (see [Every night, on a GPU](#every-night-on-a-gpu)). A post nobody has looked at after two days is done by the sync. Categories and the question it's asked are in `pipeline/sorting.py`
 
 A post it keeps as text has its pictures and videos in the bin. Nothing is moved: being shown as text, after the AI looked at them and not just the caption, is what puts them there (`mediaBinned` in `site/app.js`), so showing the post as media again takes them out. The sync tells What was done about each new one (`say_kept_as_text` in `pipeline/run.py`). Deleting them writes the post to `media` in `data/deleted.json`, and the next sync removes the files and keeps the post, its text and what was said in the video
 
@@ -112,7 +112,18 @@ The library is one file, newest first, and it's big. `library()` in `site/app.js
 
 Everything done to a post, by you, a rule or an agent, goes through `lib/actions.js`, one change at a time, and is logged in `data/activity.json`
 
-Planning ("Tell the AI") and rules use Gemma 4 on a Modal GPU (`cloud/brain.py`). It starts when it's needed and stops 5 minutes after its last job. Each sync ends by starting the rules job (`pipeline/rules.py`); older posts get a new rule at the first sync after you've been away. Actions → **AI for planning and rules (Modal)** deploys it, by itself whenever that code changes. If Modal can't be reached, Workers AI plans instead
+## Every night, on a GPU
+
+`cloud/brain.py`, on Modal. The sync asks it each hour whether it's time: from 20:00 UTC, once, and only when there's something to do, one GPU starts with Gemma 4 and Whisper. It:
+
+1. looks at the posts that came in, and listens to their videos
+2. looks again at posts kept as text that only had their caption read
+3. writes down what's said, with times, in videos search doesn't know yet
+4. does your rules (`pipeline/rules.py`) to new posts, and to older ones once you've been away
+
+Then it stops, after 15 minutes at most, and what's left waits for the next night. What it couldn't read isn't tried again (`data/night.json`). Results join the library at the next sync. Actions → **AI for planning and rules (Modal)** deploys it, by itself whenever that code changes, and its "Try it" does a night's work at once
+
+"Tell the AI" (`functions/api/instruct.js`) is planned by Gemma 4 on Workers AI, about 40 neurons a time. When part of what you said has nothing in the plan, it's asked again
 
 ## Connections
 

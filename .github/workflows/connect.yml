@@ -11,7 +11,7 @@ on:
         required: true
   push:
     branches: [main]
-    paths: ["functions/**", "lib/**", "site/chat.js", "cloud/brain.py", "pipeline/rules.py", ".github/workflows/connect.yml"]
+    paths: ["functions/**", "lib/**", "site/chat.js", "cloud/brain.py", "cloud/sort_backlog.py", "pipeline/rules.py", "pipeline/search.py", "pipeline/sorting.py", ".github/workflows/connect.yml"]
 
 permissions:
   contents: read

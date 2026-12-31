@@ -3,14 +3,18 @@ import json
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from pipeline import sorting
+from pipeline.run import merge_browser_results
+from pipeline.store import LocalStore
 
 try:
     import modal  # noqa: F401
-    from cloud import sort_backlog as job
+    from cloud import brain, sort_backlog as job
 except ImportError:  # modal isn't installed: only the shared rules are tested
     job = None
 
@@ -110,8 +114,8 @@ class BacklogTests(unittest.TestCase):
         prep = job.prepare(self.items()[0], self.fetch, self.dir)
         self.assertNotIn("error", prep)
         self.assertEqual(len(prep["images"]), 4)
-        self.assertEqual(len(prep["audios"]), 1)
-        self.assertAlmostEqual(len(prep["audios"][0]) / 16000, 4, delta=0.2)
+        self.assertEqual((list(prep["sounds"]), prep["all_heard"]), (["0"], True))
+        self.assertAlmostEqual(len(prep["sounds"]["0"]) / 16000, 4, delta=0.2)
         conv = job.conversation({**prep, "transcript": "first tip, second tip, third tip"})
         parts = conv[0]["content"]
         self.assertEqual([p["type"] for p in parts], ["image_url"] * 4 + ["text"])
@@ -120,7 +124,7 @@ class BacklogTests(unittest.TestCase):
 
     def test_prepare_silent_video_and_picture(self):
         silent = job.prepare(self.items()[1], self.fetch, self.dir)
-        self.assertEqual(silent["audios"], [])
+        self.assertEqual(silent["sounds"], {"0": None})
         self.assertIn("Nobody speaks", job.conversation(silent)[0]["content"][-1]["text"])
         picture = job.prepare(self.items()[2], self.fetch, self.dir)
         self.assertEqual(len(picture["images"]), 1)
@@ -129,6 +133,81 @@ class BacklogTests(unittest.TestCase):
     def test_missing_media_is_an_error_not_a_blind_guess(self):
         item = {**self.items()[2], "media": [{"type": "image", "key": "media/x/9/0.jpg"}]}
         self.assertIn("error", job.prepare(item, self.fetch, self.dir))
+
+    def test_a_night(self):
+        """One GPU start: looks at what's new and at text made from a caption alone, listens, does the rules."""
+        store = LocalStore(tempfile.mkdtemp())
+        store.fetch, store.keys = self.fetch, store.list
+        read = {"display": "content", "content": "From the caption", "step": "caption", "category": "AI and Claude", "useful": True, "title": "T"}
+        a, silent, picture, *_ = self.items()
+        picture = {**picture, "needs_ai": False, "ai": read}
+        listen = {**a, "id": "ig:L", "needs_ai": False, "ai": {**read, "display": "media", "step": "media"}, "saved_at": 9}
+        fun = {**a, "id": "ig:F", "needs_ai": False, "ai": {**read, "useful": False}}
+        mine = {**picture, "id": "up:1", "platform": "up"}
+        broken = {**picture, "id": "x:9", "needs_ai": True, "media": [{"type": "image", "key": "media/x/9/0.jpg"}]}
+        items = {it["id"]: it for it in (a, silent, picture, listen, fun, mine, broken)}
+        a["fetched_at"] = 2e9
+        store.put_json("data/rules.json", {"rules": [{"id": "r", "enabled": True, "created_at": 1e12, "condition": "tools", "actions": [{"type": "hide"}]}]})
+        store.put_json("data/settings.json", {"away_minutes": 0})
+        todo = brain.night_work(store, items, set())
+        self.assertEqual([it["id"] for it in todo["look"]], ["ig:A", "x:9", "x:2", "x:3"])  # new ones first
+        self.assertEqual([it["id"] for it in todo["listen"]], ["ig:L"])  # not the ones it's about to look at, nor just for fun
+        self.assertEqual([it["id"] for it in brain.night_work(store, items, {"x:9", "ig:L"})["look"] + brain.night_work(store, items, {"ig:L"})["listen"]],
+                         ["ig:A", "x:2", "x:3"])
+        applied = []
+
+        class Site:
+            def call(self, op, **body):
+                applied.append((op, body["post"]["id"], body["post"]["title"]))
+
+        def say(convs, **shape):
+            if "choice" in shape:
+                return ["yes"] * len(convs)
+            return [json.dumps({"title": "Looked", "display": "content", "content": "From the video", "category": "Food and restaurants", "useful": True,
+                                "place": "", "tags": [], "kind": "tip"})] * len(convs)
+        hear = lambda sounds: [{"text": "here are three tools", "chunks": [{"timestamp": (0.0, 2.0), "text": "here are three tools"}]} for _ in sounds]
+        done = brain.do_night(store, items, set(), Site(), say, hear, time.time() + 60)
+        self.assertEqual((done["sorted"], done["heard"], done["bad"], done["state"]), (3, 1, ["x:9"], "done"))
+        first, again = store.get_json("ai/ig_A.json"), store.get_json("ai/x_3.json")
+        self.assertEqual((first["again"], first["ai"]["category"], first["ai"]["transcript"], first["ai"]["step"]),
+                         (False, "Food and restaurants", "here are three tools", "media"))
+        self.assertEqual((again["again"], again["ai"]["category"], again["ai"]["content"]), (True, "AI and Claude", "From the video"))  # stays where you saw it
+        for name in ("ig_A", "ig_L"):
+            self.assertEqual(store.get_json(f"search/segments/{name}.json")["media"], {"0": [[0.0, 2.0, "here are three tools"]]})
+        self.assertEqual(store.get_json("search/segments/x_2.json")["media"], {"0": []})  # silent
+        self.assertEqual(applied, [("apply", "ig:A", "Looked")])  # the rule saw it as it is now
+        # The next sync takes them in; then there's nothing left to look at
+        merge_browser_results(store, {i: dict(it) for i, it in items.items()})
+        kept = {"x:3": {**picture, "needs_ai": False, "ai": dict(read)}, "x:7": {"id": "x:7", "needs_ai": False, "ai": {**read, "step": "media"}}}
+        store.put_json("ai/x_7.json", again | {"id": "x:7"})
+        merge_browser_results(store, kept)
+        self.assertEqual([kept[i]["ai"]["content"] for i in ("x:3", "x:7")], ["From the video", "From the caption"])
+        for key in store.list("ai/"):
+            store.delete(key)
+        self.assertEqual([len(v) for v in brain.night_work(store, items, set(done["bad"])).values()], [0, 0, 0, 0])
+
+    def test_the_gpu_starts_once_a_night_and_only_for_work(self):
+        store = LocalStore(tempfile.mkdtemp())
+        store.keys = store.list
+        store.put_json("data/index.json", {"items": self.items()})
+        at = lambda hour, day=1: mock.patch.object(brain.time, "gmtime", return_value=time.struct_time((2027, 1, day, hour, 0, 0, 0, 1, 0)))
+        with mock.patch.object(job, "R2", return_value=store), mock.patch.object(brain, "night") as night:
+            ask = lambda: brain.rules.local()
+            with at(12):
+                ask()
+            self.assertFalse(night.spawn.called)  # the day
+            with at(20):
+                ask()
+            with at(21):
+                ask()
+            self.assertEqual(night.spawn.call_count, 1)
+            with at(20, 2):
+                ask()
+            self.assertEqual(night.spawn.call_count, 2)
+            store.put_json("data/index.json", {"items": []})
+            with at(20, 3):
+                ask()
+            self.assertEqual(night.spawn.call_count, 2)  # nothing to do
 
     def test_results(self):
         raw = {"category": "Food and restaurants", "useful": True, "place": "Kashi, Fort Kochi", "display": "media",

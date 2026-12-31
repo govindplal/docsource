@@ -121,17 +121,20 @@ def audio_16k(src: Path):
 
 
 def prepare(item: dict, fetch, workdir: Path) -> dict:
-    """Pictures (base64 JPEGs) and soundtracks for one post. `fetch(key, path)` downloads from R2."""
-    media = media_of(item)
+    """Pictures (base64 JPEGs) and soundtracks for one post: {"0": sound, or None when it's silent}, by the names
+    search uses. `fetch(key, path)` downloads from R2."""
+    from pipeline import search
+
+    media, names = media_of(item), [name for name, _ in search.media_list(item)]
     videos = [m for m in media if m.get("type") == "video"]
     frames_each = MAX_IMAGES if len(media) == 1 and videos else 2
     images: list[str] = []
-    audios = []
+    sounds: dict = {}
     folder = Path(tempfile.mkdtemp(dir=workdir))
     try:
         for n, m in enumerate(media):
             is_video = m.get("type") == "video"
-            if len(images) >= MAX_IMAGES and (not is_video or len(audios) >= 2):
+            if len(images) >= MAX_IMAGES and (not is_video or len(sounds) >= 2):
                 continue
             local = folder / f"{n}{Path(m['key']).suffix or '.bin'}"
             try:
@@ -149,10 +152,8 @@ def prepare(item: dict, fetch, workdir: Path) -> dict:
                         except Exception:
                             frames = []
                     images += frames
-                if len(audios) < 2:
-                    sound = audio_16k(local)
-                    if sound is not None:
-                        audios.append(sound)
+                if len(sounds) < 2:
+                    sounds[names[n]] = audio_16k(local)
             elif len(images) < MAX_IMAGES:
                 picture = jpeg_b64(local)
                 if picture:
@@ -160,9 +161,9 @@ def prepare(item: dict, fetch, workdir: Path) -> dict:
             local.unlink(missing_ok=True)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
-    if not images and not audios:
+    if not images and not any(a is not None for a in sounds.values()):
         return {"item": item, "error": "couldn't read any picture or sound"}
-    return {"item": item, "images": images, "audios": audios, "has_video": bool(videos),
+    return {"item": item, "images": images, "sounds": sounds, "all_heard": len(sounds) == len(videos), "has_video": bool(videos),
             "frames_only": bool(videos) and len(videos) == len(media), "transcript": ""}
 
 
@@ -236,6 +237,173 @@ class R2:
     def fetch(self, key: str, dest: Path) -> None:
         self.s3.download_file(self.bucket, key, str(dest))
 
+    def age(self, key: str) -> float | None:
+        """Seconds since the file was written, or None if there's no such file."""
+        try:
+            head = self.s3.head_object(Bucket=self.bucket, Key=key)
+        except Exception:
+            return None
+        return time.time() - head["LastModified"].timestamp()
+
+    def delete(self, key: str) -> None:
+        self.s3.delete_object(Bucket=self.bucket, Key=key)
+
+
+# ---------- the models, and what's done with them (cloud/brain.py uses these every night) ----------
+
+def thinker():
+    """Gemma 4: say(conversations, json=schema or choice=[…]) → its answers, None where it couldn't."""
+    from vllm import LLM, SamplingParams
+    from vllm.sampling_params import StructuredOutputsParams
+
+    llm = LLM(model=VISION_MODEL, max_model_len=16384, gpu_memory_utilization=0.80,
+              limit_mm_per_prompt={"image": MAX_IMAGES}, mm_processor_kwargs={"max_soft_tokens": 280},
+              enable_prefix_caching=True)
+
+    def say(conversations: list, max_tokens: int = 1500, temperature: float = 0.2, **shape) -> list[str | None]:
+        """The whole batch at once; one by one if a post breaks the batch."""
+        params = SamplingParams(temperature=temperature, max_tokens=max_tokens,
+                                structured_outputs=StructuredOutputsParams(**shape))
+        chat = lambda convs: [o.outputs[0].text for o in llm.chat(
+            convs, params, use_tqdm=False, chat_template_kwargs={"enable_thinking": False})]
+        try:
+            return chat(conversations)
+        except Exception as e:
+            print(f"batch failed ({type(e).__name__}), trying one by one")
+        answers: list = []
+        for conv in conversations:
+            try:
+                answers += chat([conv])
+            except Exception:
+                answers.append(None)
+        return answers
+
+    return say
+
+
+def listener():
+    """Whisper: hear(sounds) → {"text", "chunks"} each, None where it couldn't. Loaded when it's first needed."""
+    asr = None
+
+    def hear(sounds: list) -> list:
+        nonlocal asr
+        if not sounds:
+            return []
+        if asr is None:
+            import torch
+            from transformers import pipeline
+
+            asr = pipeline("automatic-speech-recognition", model=SPEECH_MODEL, dtype=torch.float16, device="cuda:0")
+        listen = lambda clips: asr([{"raw": a, "sampling_rate": 16000} for a in clips], batch_size=16, chunk_length_s=30,
+                                   return_timestamps=True, ignore_warning=True, generate_kwargs={"task": "transcribe"})
+        try:
+            return listen(sounds)
+        except Exception as e:
+            print(f"batch failed ({type(e).__name__}: {str(e)[:120]}), one by one")
+        outs: list = []
+        for a in sounds:
+            try:
+                outs += listen([a])
+            except Exception:
+                outs.append(None)
+        return outs
+
+    return hear
+
+
+def answers(texts: list) -> list[dict | None]:
+    out = []
+    for text in texts:
+        try:
+            out.append(sorting.parse_json(text))
+        except Exception:
+            out.append(None)
+    return out
+
+
+def in_batches(posts: list, make, workdir: Path, deadline: float | None = None):
+    """(posts, make(post) for each) a batch at a time, the next ones being made meanwhile. Stops at the deadline."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    workdir.mkdir(exist_ok=True)
+    with ThreadPoolExecutor(24) as pool:
+        futures: list = []
+        for start in range(0, len(posts), CHUNK):
+            if deadline and time.time() > deadline:
+                break
+            futures += [pool.submit(make, it) for it in posts[len(futures):start + 3 * CHUNK]]
+            yield posts[start:start + CHUNK], [f.result() for f in futures[start:start + CHUNK]]
+            for k in range(start, min(start + CHUNK, len(futures))):
+                futures[k] = None  # free memory as we go
+        for f in futures:
+            if f:
+                f.cancel()
+
+
+def heard_in(posts: list[tuple[str, dict]], hear) -> dict[str, dict]:
+    """What's said in each post's videos: id → {name: Whisper's answer, or None when it couldn't be heard}."""
+    clips = [(i, name, a) for i, sounds in posts for name, a in sounds.items() if a is not None]
+    out: dict = {}
+    for (i, name, _), said in zip(clips, hear([a for _, _, a in clips])):
+        out.setdefault(i, {})[name] = said
+    return out
+
+
+def keep_segments(store, item_id: str, sounds: dict, heard: dict) -> bool:
+    """What's said with its times, for search. Not when one of its videos couldn't be heard."""
+    from pipeline import search
+
+    if any(a is not None and heard.get(name) is None for name, a in sounds.items()):
+        return False
+    said = {name: segments_from(heard[name].get("chunks")) if a is not None and sorting.meaningful(heard[name].get("text") or "") else []
+            for name, a in sounds.items()}
+    store.put_json(search.segments_key(item_id), {"id": item_id, "model": SPEECH_MODEL.split("/")[-1], "media": said, "at": int(time.time())})
+    return True
+
+
+def look_and_listen(store, posts: list[dict], say, hear, done, deadline: float | None = None) -> None:
+    """Looks at each post's pictures or frames, hears its videos and sorts it. done([(post, its result, None
+    when that failed)]) after each batch."""
+    work = Path("/tmp/prep")
+    for batch, preps in in_batches(posts, lambda it: prepare(it, store.fetch, work), work, deadline):
+        ready = [p for p in preps if not p.get("error")]
+        heard = heard_in([(p["item"]["id"], p["sounds"]) for p in ready], hear)
+        for p in ready:
+            said = heard.get(p["item"]["id"], {})
+            texts = [(said[n] or {}).get("text") or "" for n in p["sounds"] if n in said]
+            p["transcript"] = "\n\n".join(t.strip() for t in texts if sorting.meaningful(t))
+            if p["sounds"] and p["all_heard"]:
+                keep_segments(store, p["item"]["id"], p["sounds"], said)
+        found = {p["item"]["id"]: ai and full_result(ai, p["transcript"], "media") for p, ai in
+                 zip(ready, answers(say([conversation(p) for p in ready], json=sorting.FULL_SCHEMA) if ready else []))}
+        done([(it, found.get(it["id"])) for it in batch])
+
+
+def transcribe(store, posts: list[dict], hear, done, deadline: float | None = None) -> None:
+    """What's said in each post's videos, with times, for search. done([(post, whether it worked)]) after each batch."""
+    from pipeline import search
+
+    work = Path("/tmp/listen")
+
+    def sounds(item: dict) -> dict:
+        folder, out = Path(tempfile.mkdtemp(dir=work)), {}
+        try:
+            for name, m in search.media_list(item):
+                if m.get("type") == "video":
+                    try:
+                        store.fetch(m["key"], folder / f"{name}.mp4")
+                        out[name] = audio_16k(folder / f"{name}.mp4")
+                    except Exception:
+                        out[name] = None
+                    (folder / f"{name}.mp4").unlink(missing_ok=True)
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+        return out
+
+    for batch, by_post in in_batches(posts, sounds, work, deadline):
+        heard = heard_in([(it["id"], s) for it, s in zip(batch, by_post)], hear)
+        done([(it, keep_segments(store, it["id"], s, heard.get(it["id"], {}))) for it, s in zip(batch, by_post)])
+
 
 # ---------- the Modal job ----------
 
@@ -306,42 +474,7 @@ def sort_backlog(limit: int = 0, newest_first: bool = False) -> dict:
             report("done", finished_at=int(time.time()))
             return status
 
-        import torch
-        from transformers import pipeline
-        from vllm import LLM, SamplingParams
-        from vllm.sampling_params import StructuredOutputsParams
-
-        llm = LLM(model=VISION_MODEL, max_model_len=16384, gpu_memory_utilization=0.80,
-                  limit_mm_per_prompt={"image": MAX_IMAGES}, mm_processor_kwargs={"max_soft_tokens": 280},
-                  enable_prefix_caching=True)
-        caption_params = SamplingParams(temperature=0.2, max_tokens=1500,
-                                        structured_outputs=StructuredOutputsParams(json=sorting.CAPTION_SCHEMA))
-        full_params = SamplingParams(temperature=0.2, max_tokens=1500,
-                                     structured_outputs=StructuredOutputsParams(json=sorting.FULL_SCHEMA))
-        no_thinking = {"enable_thinking": False}
-
-        def parse(text):
-            try:
-                return sorting.parse_json(text)
-            except Exception:
-                return None
-
-        def ask(conversations: list, params) -> list:
-            """The whole batch at once; one by one if a post breaks the batch."""
-            try:
-                outs = llm.chat(conversations, params, use_tqdm=False, chat_template_kwargs=no_thinking)
-                return [parse(o.outputs[0].text) for o in outs]
-            except Exception as e:
-                print(f"batch failed ({type(e).__name__}), trying one by one")
-                answers = []
-                for conv in conversations:
-                    try:
-                        outs = llm.chat([conv], params, use_tqdm=False, chat_template_kwargs=no_thinking)
-                        answers.append(parse(outs[0].outputs[0].text))
-                    except Exception:
-                        answers.append(None)
-                return answers
-
+        say = thinker()
         report("sorting")
 
         # Step 1: words only, for everything
@@ -350,10 +483,10 @@ def sort_backlog(limit: int = 0, newest_first: bool = False) -> dict:
                   [("add", it) for it in groups["add"]]
         for start in range(0, len(reading), TEXT_CHUNK):
             batch = reading[start:start + TEXT_CHUNK]
-            answers = ask([caption_conversation(it, it.get("ai") if what == "add" else None) for what, it in batch],
-                          caption_params)
+            found = answers(say([caption_conversation(it, it.get("ai") if what == "add" else None) for what, it in batch],
+                                json=sorting.CAPTION_SCHEMA))
             pairs = []
-            for (what, it), ai in zip(batch, answers):
+            for (what, it), ai in zip(batch, found):
                 if what == "sort":
                     if ai and sorting.caption_is_enough(ai, it):
                         pairs.append((it["id"], {"ai": full_result(ai, "", "caption")}, "from_caption"))
@@ -371,47 +504,17 @@ def sort_backlog(limit: int = 0, newest_first: bool = False) -> dict:
         # Step 2: look and listen, only where the words weren't enough
         status["to_look_at"] = len(needs_a_look)
         report()
-        if needs_a_look:
-            asr = pipeline("automatic-speech-recognition", model=SPEECH_MODEL, dtype=torch.float16, device="cuda:0")
-            workdir = Path("/tmp/prep")
-            workdir.mkdir(exist_ok=True)
-            prep_pool = ThreadPoolExecutor(24)
-            futures: list = []
+        seen = 0
 
-            def queue_up(upto: int) -> None:
-                while len(futures) < min(upto, len(needs_a_look)):
-                    futures.append(prep_pool.submit(prepare, needs_a_look[len(futures)], store.fetch, workdir))
+        def looked(pairs: list) -> None:
+            nonlocal seen
+            seen += len(pairs)
+            counts["failed"] += sum(1 for _, ai in pairs if not ai)
+            save_all([(it["id"], {"ai": ai}, "looked") for it, ai in pairs if ai])
+            print(f"looked at {seen}/{len(needs_a_look)} after {(time.time() - started) / 60:.0f} min")
+            report()
 
-            for start in range(0, len(needs_a_look), CHUNK):
-                queue_up(start + 3 * CHUNK)
-                batch = [f.result() for f in futures[start:start + CHUNK]]
-                for done in range(start, min(start + CHUNK, len(futures))):
-                    futures[done] = None  # free memory as we go
-                ready = [b for b in batch if not b.get("error")]
-                counts["failed"] += len(batch) - len(ready)
-
-                clips = [(b, a) for b in ready for a in b["audios"]]
-                if clips:
-                    heard = asr([{"raw": a, "sampling_rate": 16000} for _, a in clips], batch_size=16,
-                                chunk_length_s=30, ignore_warning=True, generate_kwargs={"task": "transcribe"})
-                    for (b, _), out in zip(clips, heard):
-                        said = (out.get("text") or "").strip()
-                        if sorting.meaningful(said):
-                            b["transcript"] = (b["transcript"] + "\n\n" + said).strip()
-                for b in ready:
-                    b["audios"] = []
-
-                answers = ask([conversation(b) for b in ready], full_params)
-                pairs = []
-                for b, ai in zip(ready, answers):
-                    if ai is None:
-                        counts["failed"] += 1
-                    else:
-                        pairs.append((b["item"]["id"], {"ai": full_result(ai, b["transcript"], "media")}, "looked"))
-                save_all(pairs)
-                print(f"looked at {min(start + CHUNK, len(needs_a_look))}/{len(needs_a_look)} "
-                      f"after {(time.time() - started) / 60:.0f} min")
-                report()
+        look_and_listen(store, needs_a_look, say, listener(), looked)
 
         report("done", finished_at=int(time.time()))
         print(json.dumps(status))
@@ -424,12 +527,13 @@ def sort_backlog(limit: int = 0, newest_first: bool = False) -> dict:
 # ---------- what's said, with times, for search ----------
 
 def videos_to_transcribe(items: list[dict], site: dict, done: set[str], limit: int = 0) -> list[dict]:
-    """Library posts (not hidden, not deleted) with a video and no segments in search/segments/ yet,
+    """Library posts (not hidden, not deleted, their media not in the bin) with a video and no segments in search/segments/ yet,
     newest first. Tested in tests/test_search.py."""
     from pipeline import search
 
     todo = [it for it in items
             if it.get("status") == "ok" and it.get("id") not in site["deleted"] and search.is_visible(it, site)
+            and not search.media_binned(it, site["overrides"])
             and any(m.get("type") == "video" for _, m in search.media_list(it))
             and search.segments_key(it["id"]) not in done]
     todo.sort(key=lambda it: it.get("saved_at") or 0, reverse=True)
@@ -452,14 +556,12 @@ def segments_from(chunks: list[dict]) -> list[list]:
 def transcribe_backlog(limit: int = 0) -> dict:
     """Whisper with timestamps for every library video that has none yet, so search can say the second
     something is said at. Writes search/segments/<id>.json; the sync's search step picks them up."""
-    from concurrent.futures import ThreadPoolExecutor
-
     from pipeline import search
 
     store = R2()
     started = time.time()
     status = {"state": "starting", "job": "transcribe", "started_at": int(started), "total": 0, "done": 0,
-              "with_speech": 0, "failed": 0, "gpu": "H100", "model": SPEECH_MODEL.split("/")[-1]}
+              "failed": 0, "gpu": "H100", "model": SPEECH_MODEL.split("/")[-1]}
 
     def report(state: str | None = None, **extra) -> None:
         if state:
@@ -478,79 +580,15 @@ def transcribe_backlog(limit: int = 0) -> dict:
             report("done", finished_at=int(time.time()))
             return status
 
-        import torch
-        from transformers import pipeline
-
-        asr = pipeline("automatic-speech-recognition", model=SPEECH_MODEL, dtype=torch.float16, device="cuda:0")
-        workdir = Path("/tmp/listen")
-        workdir.mkdir(exist_ok=True)
-
-        def sounds(item: dict) -> dict:
-            """Each video's soundtrack (or None when silent), by its name in the post."""
-            folder = Path(tempfile.mkdtemp(dir=workdir))
-            out: dict = {}
-            try:
-                for name, m in search.media_list(item):
-                    if m.get("type") != "video":
-                        continue
-                    local = folder / f"{name}.mp4"
-                    try:
-                        store.fetch(m["key"], local)
-                        out[name] = audio_16k(local)
-                    except Exception:
-                        out[name] = None
-                    local.unlink(missing_ok=True)
-            finally:
-                shutil.rmtree(folder, ignore_errors=True)
-            return out
-
         report("transcribing")
-        prep = ThreadPoolExecutor(24)
-        writes = ThreadPoolExecutor(16)
-        futures = [prep.submit(sounds, it) for it in posts[:3 * CHUNK]]
-        for start in range(0, len(posts), CHUNK):
-            futures += [prep.submit(sounds, it) for it in posts[len(futures):start + 3 * CHUNK]]
-            batch = list(zip(posts[start:start + CHUNK], [f.result() for f in futures[start:start + CHUNK]]))
-            for k in range(start, min(start + CHUNK, len(futures))):
-                futures[k] = None
-            clips = [(it["id"], name, a) for it, by_name in batch for name, a in by_name.items() if a is not None]
-            heard: dict = {}
-            if clips:
-                try:
-                    outs = asr([{"raw": a, "sampling_rate": 16000} for _, _, a in clips], batch_size=24,
-                               chunk_length_s=30, return_timestamps=True, ignore_warning=True,
-                               generate_kwargs={"task": "transcribe"})
-                except Exception as e:
-                    print(f"batch failed ({type(e).__name__}: {str(e)[:120]}), one by one")
-                    outs = []
-                    for _, _, a in clips:
-                        try:
-                            outs.append(asr({"raw": a, "sampling_rate": 16000}, chunk_length_s=30, return_timestamps=True,
-                                            generate_kwargs={"task": "transcribe"}))
-                        except Exception:
-                            outs.append(None)
-                for (item_id, name, _), out in zip(clips, outs):
-                    if out is None:
-                        heard.setdefault(item_id, {})[name] = None
-                        continue
-                    text = (out.get("text") or "").strip()
-                    heard.setdefault(item_id, {})[name] = segments_from(out.get("chunks")) if sorting.meaningful(text) else []
-            jobs = []
-            for it, by_name in batch:
-                said = {name: (heard.get(it["id"], {}).get(name, []) if a is not None else []) for name, a in by_name.items()}
-                if any(v is None for v in said.values()):
-                    status["failed"] += 1
-                    continue
-                if any(said.values()):
-                    status["with_speech"] += 1
-                jobs.append(writes.submit(store.put_json, search.segments_key(it["id"]),
-                                          {"id": it["id"], "model": SPEECH_MODEL.split("/")[-1], "media": said,
-                                           "at": int(time.time())}))
-            for j in jobs:
-                j.result()
-            status["done"] = min(start + CHUNK, len(posts))
+
+        def heard(pairs: list) -> None:
+            status["done"] += len(pairs)
+            status["failed"] += sum(1 for _, ok in pairs if not ok)
             print(f"transcribed {status['done']}/{len(posts)} after {(time.time() - started) / 60:.0f} min")
             report()
+
+        transcribe(store, posts, listener(), heard)
         report("done", finished_at=int(time.time()))
         print(json.dumps(status))
         return status

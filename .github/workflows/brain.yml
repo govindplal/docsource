@@ -1,22 +1,16 @@
-# Deploys the AI for planning and rules on Modal (cloud/brain.py), on Modal's monthly credits:
-# Gemma 4 on a GPU that starts when needed and stops 5 minutes after its last job, the endpoint the
-# site plans through, and the job that does your rules to posts every 10 minutes.
-# Runs by itself when that code changes. "Try it" also plans once and checks two posts (a few
-# minutes of GPU). Needs the same secrets as "AI backlog (Modal)".
+# Deploys the nightly run on Modal (cloud/brain.py), on Modal's monthly credits: once a night a GPU looks at new posts,
+# listens to their videos and does your rules, then stops. Runs by itself when that code changes.
+# "Try it" does a night's work now (a few minutes of GPU). Needs the same secrets as "AI backlog (Modal)".
 name: AI for planning and rules (Modal)
 
 on:
   push:
     branches: [main]
-    paths: ["cloud/brain.py", "cloud/publish.py", "pipeline/rules.py", ".github/workflows/brain.yml"]
+    paths: ["cloud/brain.py", "cloud/sort_backlog.py", "cloud/publish.py", "pipeline/rules.py", "pipeline/search.py", "pipeline/sorting.py", ".github/workflows/brain.yml"]
   workflow_dispatch:
     inputs:
       test:
-        description: "Try it: plan once and check two posts"
-        type: boolean
-        default: false
-      debug:
-        description: "Show the app's versions, containers and logs while calling the endpoint"
+        description: "Try it: do a night's work now"
         type: boolean
         default: false
 
@@ -60,42 +54,8 @@ jobs:
             R2_SECRET_ACCESS_KEY="$R2_SECRET_ACCESS_KEY" R2_BUCKET="$R2_BUCKET" > /dev/null
       - name: Deploy
         run: modal deploy cloud/brain.py
-      - name: Restart what's running
-        # Containers from the last deploy keep answering while they're busy: stop them, so the next
-        # request starts the new code (a rules run cut short carries on at its next turn)
-        run: |
-          modal container list --json > containers.json || echo "[]" > containers.json
-          python - <<'PY'
-          import json, subprocess
-          rows = json.load(open("containers.json"))
-          for row in rows:
-              values = [str(v) for v in row.values()]
-              if any(v == "docsource-brain" or v.endswith("docsource-brain") for v in values):
-                  cid = next((v for v in values if v.startswith("ta-")), None)
-                  if cid:
-                      print(f"stopping {cid}")
-                      subprocess.run(["modal", "container", "stop", "-y", cid], check=False)
-          PY
       - name: Tell the site
         run: python cloud/publish.py
       - name: Try it
         if: inputs.test
-        run: |
-          modal run cloud/brain.py --test
-          python -c "import modal; print('rules job:', modal.Cls.from_name('docsource-brain', 'Rules')(who='').run.remote())"
-      - name: Diagnose
-        if: inputs.debug
-        run: |
-          modal app list || true
-          modal app history docsource-brain || true
-          modal container list || true
-          URL=$(python -c "import modal; print(modal.Function.from_name('docsource-brain', 'web').get_web_url())")
-          (timeout 75 modal app logs docsource-brain > logs.txt 2>&1 &)
-          sleep 8
-          for i in 1 2 3; do
-            curl -s -m 40 "$URL/version"; echo
-            curl -s -m 40 -X POST "$URL/plan" -H 'content-type: application/json' -d '{"key":"00"}'; echo
-            sleep 5
-          done
-          sleep 50
-          tail -c 6000 logs.txt
+        run: modal run cloud/brain.py

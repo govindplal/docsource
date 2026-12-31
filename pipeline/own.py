@@ -3,7 +3,7 @@
   become()    from here on this run is about the library in PERSON's own account
   connect()   sets up what they connected, and says how it went (auth/cloud/<who>.json)
   update()    gives everyone's Worker (and Modal) the latest code
-  rules()     starts their rules, on their own Modal if they connected it
+  rules()     asks about the nightly run, on their own Modal if they connected it
 
 What goes wrong is written to auth/cloud/<who>.json for them to read. The log is public: it only gets their id.
 """
@@ -138,7 +138,7 @@ def _awake(own: dict, who: str) -> None:
 
 
 def _modal(own: dict) -> None:
-    """The GPU's jobs (cloud/brain.py) in their Modal account, which find everything in their Cloudflare one."""
+    """The nightly run (cloud/brain.py) in their Modal account, which find everything in their Cloudflare one."""
     env = {**{k: v for k, v in os.environ.items() if not k.startswith(("R2_", "MODAL_"))}, "MODAL_TOKEN_ID": own["modal"]["id"], "MODAL_TOKEN_SECRET": own["modal"]["secret"],
            "SITE_URL": own["url"], "PYTHONPATH": str(ROOT), "R2_ACCOUNT_ID": own["account"], "R2_ACCESS_KEY_ID": own["id"], "R2_SECRET_ACCESS_KEY": secret_of(own["token"]), "R2_BUCKET": NAME}
     given = [f"{k}={env[k]}" for k in ("R2_ACCOUNT_ID", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY", "R2_BUCKET")]
@@ -205,7 +205,7 @@ def update() -> None:
 
 
 def rules() -> None:
-    """Starts them and returns at once. Someone's run on their own Modal, and never on the owner's."""
+    """Asks Modal whether it's time for the nightly run (cloud/brain.py), and returns at once. Someone's is on their own Modal, never on the owner's."""
     if config.PERSON:
         theirs = (open_store().get_json(file_of(config.PERSON), None) or {}).get("modal") or {}
         if not theirs.get("live"):
@@ -216,4 +216,4 @@ def rules() -> None:
     import modal
 
     modal.Function.from_name("docsource-brain", "rules").spawn()
-    print("Rules job started on Modal")
+    print("Asked Modal about the nightly run")

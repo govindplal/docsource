@@ -2,14 +2,10 @@
 // remove the post") into a plan of actions, and says whether to do the same to similar posts
 // from now on. Nothing changes here: you see the plan and confirm it (act.js does it).
 //
-// The AI runs on Modal (cloud/brain.py), on its credits: POST answers at once with { pending: call },
-// and the page asks GET ?call=… until the plan is ready (the GPU may take a minute or two to start).
-// POST { warm: true } starts the GPU while you type. If Modal can't be reached, Workers AI plans instead.
+// The AI is docsource's own, on Workers AI: about 40 neurons a plan.
 
 import { cleanActions, describe, readJSON } from "../../lib/actions.js";
 import { DOCS, ID, SOURCES } from "../../lib/ids.js";
-import { callModal } from "../../lib/modal.js";
-
 
 const MODEL = "@cf/google/gemma-4-26b-a4b-it";
 const CATEGORIES = [
@@ -81,6 +77,20 @@ function actionsFrom(plan) {
   return out;
 }
 
+// Which checklist field each part of what you said needs, by its words (the first that fits)
+const CUES = [
+  [["tag"], (p) => p.tags?.add?.length || p.tags?.remove?.length],
+  [["list"], (p) => p.list?.add],
+  [["group"], (p) => p.group?.change],
+  [["show it as", "show as", "as text", "as media"], (p) => p.show_as],
+  [["hide", "unhide", "keep it in the library"], (p) => p.keep],
+  [["bin", "remove", "delete", "get rid", "trash"], (p) => p.bin],
+];
+const partsMissing = (plan) => (Array.isArray(plan.parts) ? plan.parts : []).filter((part) => {
+  const cue = CUES.find(([words]) => words.some((w) => String(part).toLowerCase().includes(w)));
+  return cue && !cue[1](plan);
+}).length;
+
 // The model's answer as JSON: fenced or not, with anything after the object cut off
 function parsePlan(text) {
   if (text && typeof text === "object") return text;
@@ -119,9 +129,6 @@ function closeCutOff(t) {
 
 const json = (data, status = 200) => Response.json(data, { status, headers: { "cache-control": "no-store" } });
 
-// The AI on Modal (cloud/brain.py), or null when it isn't set up
-const modal = (env, path, body) => callModal(env, "config/modal.json", path, body).then((r) => r && r.json());
-
 function messagesFor(about, instruction) {
   return [
     { role: "system", content: SYSTEM },
@@ -130,7 +137,7 @@ function messagesFor(about, instruction) {
 }
 
 // The plan, checked and tidied, as the page wants it
-function answer(plan, how) {
+function answer(plan) {
   const actions = cleanActions(Array.isArray(plan.actions) ? plan.actions : actionsFrom(plan));
   const rule = plan.rule?.make && actions.length ? {
     name: String(plan.rule.name || "").slice(0, 80),
@@ -138,41 +145,16 @@ function answer(plan, how) {
     condition: String(plan.rule.condition || "").slice(0, 300),
     check: plan.rule.check === "category" && plan.rule.categories?.length ? "category" : "ai",
   } : null;
-  return json({ understood: actions.length > 0, reply: String(plan.reply || "").slice(0, 400), actions, summary: describe(actions), rule, how });
+  return json({ understood: actions.length > 0, reply: String(plan.reply || "").slice(0, 400), actions, summary: describe(actions), rule });
 }
 
 const failed = (message) => json({
   error: /neuron|4006|allocation/i.test(message) ? "The AI's free allowance for today is used up, try again tomorrow" : `The AI couldn't plan that (${message.slice(0, 160)})`,
 }, 502);
 
-// Is the plan ready on Modal?
-export async function onRequestGet({ request, data: { env } }) {
-  const call = new URL(request.url).searchParams.get("call") || "";
-  if (!/^fc-[A-Za-z0-9]{10,40}$/.test(call)) return json({ error: "Unknown call" }, 400);
-  const config = await readJSON(env.MEDIA, "config/modal.json", null);
-  if (!config?.url) return json({ error: "Modal isn't set up" }, 500);
-  try {
-    const r = await fetch(`${config.url}/result?call=${encodeURIComponent(call)}`);
-    if (!r.ok) throw new Error(`Modal answered ${r.status}`);
-    const res = await r.json();
-    if (!res.done) return json({ pending: call });
-    if (res.error) return failed(res.error);
-    return answer(parsePlan(res.text), "modal");
-  } catch (e) {
-    return failed(String(e?.message || e));
-  }
-}
-
 export async function onRequestPost({ request, data: { env } }) {
   let body;
   try { body = await request.json(); } catch { return json({ error: "Send JSON" }, 400); }
-  if (body.warm) {
-    try {
-      return json({ ok: !!(await modal(env, "/warm", {})) });
-    } catch (e) {
-      return json({ ok: false, error: String(e?.message || e).slice(0, 160) });
-    }
-  }
   const instruction = String(body.instruction || "").trim().slice(0, 800);
   const post = body.post || {};
   if (!instruction) return json({ error: "Say what to do" }, 400);
@@ -202,17 +184,7 @@ export async function onRequestPost({ request, data: { env } }) {
   ].filter(Boolean).join("\n");
   const messages = messagesFor(about, instruction);
 
-  // On Modal: answer with the call, the page asks again until it's ready
-  let modalError = null;
-  try {
-    const plan = await modal(env, "/plan", { messages, schema: SCHEMA });
-    if (plan) return json({ pending: plan.call });
-  } catch (e) {
-    modalError = String(e?.message || e);
-  }
-
-  // Workers AI, when Modal isn't set up or can't be reached
-  if (!env.AI) return json({ error: modalError ? `Modal couldn't be reached (${modalError})` : "No AI is set up" }, 502);
+  if (!env.AI) return json({ error: "No AI is set up" }, 502);
   const input = {
     messages,
     response_format: { type: "json_schema", json_schema: { name: "plan", schema: SCHEMA, strict: true } },
@@ -229,20 +201,20 @@ export async function onRequestPost({ request, data: { env } }) {
     }
     return parsePlan(res?.choices?.[0]?.message?.content ?? res?.response ?? "");
   };
-  let plan;
-  try {
+  // It lists each part of what you said first: when a part has nothing in the checklist (it said "tag it" but
+  // tagged nothing), or the answer can't be read, it's asked again, and the most complete answer wins
+  let plan, missing = Infinity, trouble;
+  for (const temperature of [0.1, 0.5, 0.8]) {
     try {
-      plan = await ask(input);
-      // It named things to do but left the checklist empty: once more
-      if (!actionsFrom(plan).length && !(Array.isArray(plan.actions) && plan.actions.length) && plan.parts?.length) {
-        plan = await ask({ ...input, temperature: 0.4 });
-      }
+      const next = await ask({ ...input, temperature });
+      const left = partsMissing(next);
+      if (left < missing) [plan, missing] = [next, left];
+      if (!missing) break;
     } catch (e) {
-      if (/neuron|4006|allocation/i.test(String(e?.message || e))) throw e;
-      plan = await ask({ ...input, temperature: 0 }); // once more, when the answer wasn't readable
+      trouble = String(e?.message || e);
+      if (/neuron|4006|allocation/i.test(trouble)) break;
     }
-  } catch (e) {
-    return failed(String(e?.message || e));
   }
-  return answer(plan, modalError ? "workers-ai (Modal couldn't be reached)" : "workers-ai");
+  if (!plan) return failed(trouble);
+  return answer(plan);
 }

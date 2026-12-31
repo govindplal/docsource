@@ -213,11 +213,14 @@ def categorise_text(item: dict) -> dict:
                                     "model", "prompt")}
 
 
-def analyze(item: dict, files: list[tuple[Path, str]], workdir: Path, always_look: bool = False) -> dict:
+def analyze(item: dict, files: list[tuple[Path, str]], workdir: Path, always_look: bool = False, only_read: bool = False) -> dict:
+    """only_read: just the caption, with "look": whether it's worth looking at too, later."""
     # Step 1: the words alone
     first = _ask_vision([{"type": "text", "text": sorting.caption_prompt(item)}], sorting.CAPTION_SCHEMA)
-    if not always_look and sorting.caption_is_enough(first, item):
-        return sorting.clean(first, model=_model_label(""), sorted_on="sync", step="caption")
+    enough = sorting.caption_is_enough(first, item)
+    if only_read or enough and not always_look:
+        read = sorting.clean(first, model=_model_label(""), sorted_on="sync", step="caption")
+        return {**read, "look": read["useful"] or not enough} if only_read else read
 
     # Step 2: look and listen
     videos = [p for p, kind in files if kind == "video"]

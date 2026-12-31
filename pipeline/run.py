@@ -109,6 +109,14 @@ def _sort_doc(item: dict, store: Store | None) -> None:
         item.pop("_words", None)
 
 
+_night = [False]  # Modal looks and listens at night (cloud/brain.py), so the sync only reads captions
+NIGHTS = 2 * 86400  # how long a post waits for that before the sync does it itself
+
+
+def _left_for_night(item: dict) -> bool:
+    return _night[0] and time.time() - (item.get("fetched_at") or 0) < NIGHTS
+
+
 def _run_ai(item: dict, files: list[tuple[Path, str]], workdir: Path, store: Store | None = None) -> None:
     if docs.is_doc(item):
         _sort_doc(item, store)
@@ -126,6 +134,12 @@ def _run_ai(item: dict, files: list[tuple[Path, str]], workdir: Path, store: Sto
         item["needs_ai"] = True
         return
     try:
+        if _left_for_night(item):
+            item["ai"] = analyze.analyze(item, files, workdir, only_read=True)
+            item["needs_ai"] = item["ai"].pop("look")
+            if item["needs_ai"]:
+                item["ai"]["display"] = "media"  # until it's been looked at
+            return
         item["ai"] = analyze.analyze(item, files, workdir)
         item["needs_ai"] = False
         item.pop("ai_error", None)
@@ -134,7 +148,7 @@ def _run_ai(item: dict, files: list[tuple[Path, str]], workdir: Path, store: Sto
         except Exception:
             (item.get("ai") or {}).pop("_segments", None)
     except analyze.RateLimited:
-        item["needs_ai"] = not item.get("ai")  # analysed in the catch-up pass or a later run
+        item["needs_ai"] = True  # analysed in the catch-up pass or a later run
     except Exception as e:  # keep the post even if the AI fails on it
         item["needs_ai"] = not item.get("ai")
         item["ai_error"] = str(e)[:300]
@@ -212,7 +226,8 @@ def merge_browser_results(store: Store, items: dict[str, dict]) -> tuple[list[st
         ai = data.get("ai")
         if not it or not isinstance(ai, dict) or ai.get("display") not in ("media", "content"):
             continue
-        if it.get("ai") and not it.get("needs_ai"):
+        current = it.get("ai") or {}
+        if current and not it.get("needs_ai") and not (data.get("again") and current.get("step") == "caption"):
             continue  # the sync got there first
         it["ai"], it["needs_ai"] = ai, False
         it.pop("ai_error", None)
@@ -330,6 +345,7 @@ def update_not_saved(store: Store, items: dict[str, dict]) -> int:
 
 def sync() -> dict:
     store = open_store()
+    _night[0] = bool((store.get_json("config/modal.json", None) or {}).get("night"))
     index = store.get_json("data/index.json", {"items": []})
     items: dict[str, dict] = {it["id"]: it for it in index.get("items", [])}
     queue = [Link.from_dict(d) for d in store.get_json("data/queue.json", [])]
@@ -474,10 +490,10 @@ def sync() -> dict:
                         break
     save()
 
-    # 3. Catch up on the AI for posts fetched while it was paused, failing or out of allowance.
+    # 3. Catch up on the AI for posts fetched while it was paused, failing or out of allowance, less what waits for the night.
     #    Oldest first: the sort page works from the newest end, so the two rarely meet.
     if analyze.enabled() and not analyze.exhausted() and time.time() < deadline:
-        waiting = sorted((it for it in items.values() if it.get("needs_ai")),
+        waiting = sorted((it for it in items.values() if it.get("needs_ai") and not (it.get("ai") and _left_for_night(it))),
                          key=lambda it: (it.get("platform") != "wb", it.get("saved_at") or 0))[: config.MAX_ANALYSES_PER_RUN]
         if waiting:
             log(f"catching up on AI for {len(waiting)} posts ({analyze.backend()})")
@@ -512,7 +528,7 @@ def sync() -> dict:
                         fut.result()
                     except Exception as e:
                         it["ai_error"] = str(e)[:300]
-                    if it.get("needs_ai"):
+                    if it.get("needs_ai") and not it.get("ai"):
                         rate_limited_in_row += 1
                     else:
                         rate_limited_in_row = 0
@@ -544,7 +560,7 @@ def sync() -> dict:
             def transcribe(video: Path, workdir: Path) -> list:
                 return analyze._transcribe(video, workdir, 0)[2]
 
-            can_listen = analyze.enabled() and not analyze.exhausted()
+            can_listen = analyze.enabled() and not analyze.exhausted() and not _night[0]
             search_counts = search.index(store, items, min(deadline, time.time() + config.SEARCH_MINUTES * 60),
                                          analyze._site_proof, transcribe=transcribe if can_listen else None)
         except Exception as e:

@@ -64,11 +64,9 @@ class RulesTests(unittest.TestCase):
     def applied(self):
         return [b["post"]["id"] for op, b in self.site.calls if op == "apply"]
 
-    def test_new_posts_wait_for_a_batch_then_only_yes_is_done(self):
+    def test_new_posts_and_only_yes_is_done(self):
         self.present(1)  # you're here: older posts wait
-        self.assertEqual(self.run_at(NOW - 3600 + 600)["checked"], 0)  # new posts only 10 min old: they wait
-        self.present(-rules.NEW_WAIT / 60 + 1)  # still here two hours on
-        counts = self.run_at(NOW + rules.NEW_WAIT)
+        counts = self.run_at(NOW)
         self.assertEqual(self.applied(), ["ig:1"])
         self.assertEqual((counts["checked"], counts["unsure"]), (2, 1))
         # the AI saw the rule, what was said and the example post
@@ -77,20 +75,20 @@ class RulesTests(unittest.TestCase):
         self.assertIn("add to places I want to visit", self.asked[0][-1]["content"])
         # each post is asked about once
         self.site.calls.clear()
-        self.present(-2 * rules.NEW_WAIT / 60 + 1)
-        self.run_at(NOW + 2 * rules.NEW_WAIT)
+        self.present(-29)
+        self.run_at(NOW + 1800)
         self.assertEqual(self.site.calls, [])
 
     def test_older_posts_once_you_have_been_away(self):
         self.present(10)
-        self.run_at(NOW)  # away 10 min of 30: older posts wait (new ones aren't due yet either)
-        self.assertEqual(self.applied(), [])
+        self.run_at(NOW)  # away 10 min of 30: older posts wait
+        self.assertEqual(self.applied(), ["ig:1"])
         self.present(45)
         counts = self.run_at(NOW)
-        self.assertEqual(sorted(self.applied()), ["ig:1", "ig:4"])  # new and older that fit; not 0, 2, 3, 5, 6
+        self.assertEqual(self.applied(), ["ig:1", "ig:4"])  # the older one that fits; not 0, 2, 3, 5, 6
         self.assertIn("away", counts["reason"])
         st = self.store.get_json("data/rules_state.json")["r1"]
-        self.assertEqual((st["backfill"], st["older_checked"], st["older_matched"], st["older_unsure"]), ("done", 4, 2, 1))
+        self.assertEqual((st["backfill"], st["older_checked"], st["older_matched"], st["older_unsure"]), ("done", 2, 1, 0))
         self.assertNotIn("ig:6", st["seen"])  # waits until it's sorted
         # done once: nothing more until new posts come
         self.site.calls.clear()
@@ -127,7 +125,7 @@ class RulesTests(unittest.TestCase):
         self.assertEqual(counts["failed"], 1)
         self.assertEqual([b["post"]["id"] for _, b in broken.calls], [])
         # tried again next time, though older posts are done
-        rules.run(self.store, self.items, self.site, self.check, now=NOW + rules.NEW_WAIT + 10)
+        rules.run(self.store, self.items, self.site, self.check, now=NOW + 10)
         self.assertEqual(self.applied(), ["ig:1"])
         self.store.put_json("data/rules.json", {"rules": [{**self.rule, "enabled": False}]})
         self.assertEqual(rules.work(self.store, self.items, NOW)["pairs"], [])
