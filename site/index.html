@@ -26,7 +26,8 @@
       </label>
       <button class="btn chat-open" type="button" aria-keyshortcuts="c" title="Chat (C)" hidden>Chat</button>
       <button id="add-open" class="btn primary" type="button">Add</button>
-      <button id="more-open" class="icon-btn plain" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More: what was done, rules, theme"><svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="3.5" cy="9" r="1.6"/><circle cx="9" cy="9" r="1.6"/><circle cx="14.5" cy="9" r="1.6"/></svg></button>
+      <button class="icon-btn plain theme" type="button" aria-label="Light or dark"></button>
+      <button id="more-open" class="icon-btn plain" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More: what was done, rules, sign out"><svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="3.5" cy="9" r="1.6"/><circle cx="9" cy="9" r="1.6"/><circle cx="14.5" cy="9" r="1.6"/></svg></button>
     </div>
     <nav class="filters" aria-label="Filter saved posts">
       <div class="group" role="group" aria-label="Source">
@@ -137,6 +138,7 @@
     </form>
   </dialog>
 
+  <script src="/theme.js" type="module"></script>
   <script src="/app.js" type="module"></script>
 </body>
 </html>

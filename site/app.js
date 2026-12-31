@@ -1983,12 +1983,16 @@ async function people(change) {
   if (state.panel === "people") renderPanel();
   return true;
 }
+const letIn = (email) => void people({ add: email }).then((done) => done && toast(`Now send ${email} this address: ${location.host}`));
 function peopleHTML() {
   const p = state.people;
   if (!p) return bones(4);
   if (p.error) return `<p>Couldn't load this (${esc(p.error)})</p>`;
   const form = (id, label, verb, value = "") => `<form id="${id}"><label class="field"><span>${label}</span><input name="email" type="email" value="${esc(value)}" autocomplete="off" ${id === "people-add" ? "required" : ""}></label><button class="btn">${verb}</button></form>`;
   return `${p.google ? "" : "<p>Signing in with Google isn't set up yet, so nobody you add can get in. The README says how</p>"}
+    ${!p.waiting ? "" : `<section><h3>Waitlist${p.waiting.length ? ` <span class="n">${p.waiting.length.toLocaleString()}</span>` : ""}</h3>
+      ${p.waiting.length ? `<ol class="rules">${p.waiting.map((x) => `<li><div class="rule-top"><p class="t">${esc(x.email)}</p><button class="btn small" type="button" data-let-in="${esc(x.email)}">Let them in</button></div><p class="d">Asked ${ago(x.at / 1000)} <button class="linkish" type="button" data-unwait="${esc(x.email)}">Take off the list</button></p></li>`).join("")}</ol>` : "<p>Nobody's waiting. People who sign up on the landing page show up here</p>"}
+    </section>`}
     <section><h3>Who you let in</h3>
       <p>Each person gets a docsource of their own at this address, and signs in with Google. Before it opens they connect a Cloudflare account of their own, and their library is kept in that one. They can't see your library, and you don't see theirs here</p>
       ${p.people.length ? `<ol class="rules">${p.people.map((x) => `<li><div class="rule-top"><p class="t">${esc(x.email)}</p><button class="linkish danger" type="button" data-let-out="${esc(x.who)}">Remove</button></div><p class="d">Added ${ago(x.added_at / 1000)}</p></li>`).join("")}</ol>` : "<p>Nobody yet</p>"}
@@ -2168,24 +2172,7 @@ async function setRule(id, change) {
   renderPanel();
 }
 
-// ---------- theme: System, Light or Dark ----------
-const THEME_COLOR = { light: "#E8EBEE", dark: "#1D2024" };
-function themeChoice() {
-  try { const t = localStorage.getItem("theme"); return t === "light" || t === "dark" ? t : "system"; } catch { return "system"; }
-}
-function setTheme(t) {
-  try { if (t === "system") localStorage.removeItem("theme"); else localStorage.setItem("theme", t); } catch { /* private mode */ }
-  if (t === "system") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
-  paintThemeColor(t);
-}
-function paintThemeColor(t = themeChoice()) {
-  const [light, dark] = document.querySelectorAll('meta[name="theme-color"]');
-  if (light) light.content = t === "dark" ? THEME_COLOR.dark : THEME_COLOR.light;
-  if (dark) dark.content = t === "light" ? THEME_COLOR.light : THEME_COLOR.dark;
-}
-
 function openMoreMenu(b) {
-  const t = themeChoice();
   openMenu(b, [
     { label: state.memory ? "Memory, waiting for you" : "Memory", value: "memory", n: state.memory || null },
     { label: "What was done", value: "activity", n: state.activity.length || null },
@@ -2193,15 +2180,11 @@ function openMoreMenu(b) {
     { label: "Agents and sources", value: "agents" },
     state.me.owner ? { label: "People", value: "people" } : { label: "Your own accounts", value: "connect" },
     ...(matchMedia("(pointer: fine)").matches ? [{ label: "Keyboard shortcuts", value: "keys" }] : []),
-    { head: "Theme" },
-    { label: "System", value: "theme:system", on: t === "system" },
-    { label: "Light", value: "theme:light", on: t === "light" },
-    { label: "Dark", value: "theme:dark", on: t === "dark" },
     { sep: true },
     ...(state.me.email ? [{ head: state.me.email }] : []),
     { label: "Sign out", value: "out" },
     ...(matchMedia("(max-width: 720px)").matches ? [{ sep: true }, { head: $("#status").textContent }] : []),
-  ], (v) => (v === "out" ? location.assign("/logout") : v === "connect" ? location.assign("/connect") : v.startsWith("theme:") ? setTheme(v.slice(6)) : openPanel(v)));
+  ], (v) => (v === "out" ? location.assign("/logout") : v === "connect" ? location.assign("/connect") : openPanel(v)));
 }
 
 // Redraw after a choice: the open post or entry in place, the grid when it closes
@@ -2422,6 +2405,14 @@ document.addEventListener("click", (e) => {
     navigator.clipboard.writeText(copyBtn.dataset.copy).then(() => { copyBtn.textContent = "Copied"; }, () => { copyBtn.textContent = "Select it instead"; });
     return;
   }
+  const waiting = e.target.closest("[data-let-in]");
+  if (waiting) return letIn(waiting.dataset.letIn);
+  const unwait = e.target.closest("[data-unwait]");
+  if (unwait) {
+    const email = unwait.dataset.unwait;
+    people({ unwait: email }).then((done) => done && toast(`${email} is off the list`, { undo: () => postJSON("/api/waitlist", { email }).then(() => people(), (err) => trouble("Couldn't put them back", err)) }));
+    return;
+  }
   const letOut = e.target.closest("[data-let-out]");
   if (letOut) {
     const { email } = state.people.people.find((x) => x.who === letOut.dataset.letOut);
@@ -2478,7 +2469,7 @@ $("#panel").addEventListener("submit", (e) => {
   if (!["token-form", "notion-form", "people-add", "people-me"].includes(e.target.id)) return;
   e.preventDefault();
   const f = new FormData(e.target);
-  if (e.target.id === "people-add") return void people({ add: f.get("email") }).then((done) => done && toast(`Now send ${f.get("email")} this address: ${location.host}`));
+  if (e.target.id === "people-add") return letIn(f.get("email"));
   if (e.target.id === "people-me") return void people({ owner: f.get("email") }).then((done) => done && toast("Saved"));
   if (e.target.id === "notion-form") return void agentsPost({ notion: f.get("token") }).then(loadAgents);
   agentsPost({ name: f.get("name"), scopes: String(f.get("may")).split(" ") });
@@ -2639,7 +2630,6 @@ for (const ev of ["load", "error"]) document.addEventListener(ev, (e) => { if (e
 
 if (innerWidth < 720) $("#q").placeholder = innerWidth < 360 ? "Search" : "Ask or find";
 lastCols = columnCount();
-paintThemeColor();
 load().then(here);
 setInterval(refreshMeta, 30_000);
 

@@ -76,6 +76,7 @@ Agents read from D1, where the sync keeps a short card for each thing: the whole
 
 The owner's library is where it always was. Everyone they let in (`auth/people.json`, **⋯ → People**) has one in a Cloudflare account of their own, which they connect before anything opens.
 
+- **The front door.** Signed out, `/` is the landing page (`site/landing.html`), `/login` signs in, and any other address asks for the sign-in first. Its waitlist is one small file per address in `auth/waitlist/` (`lib/waitlist.js`), which only the owner can read. Copies don't have either: `hasLanding` checks the repo's name
 - **One place decides whose.** The gate (`functions/_middleware.js`) checks who's signed in. The owner gets the site's own storage as `data.env`. Anyone else gets no storage here at all (`lib/people.js`), only where to pass what they ask on to. Until that's set up, every page sends them to `/connect` and everything else is refused. Nothing but the gate may read the site's own `env`, and `tests/js/test_people.mjs` fails if something does
 - **Agents and the Drive script** have a token that says whose library it opens
 - **Signing in** (`lib/signin.js`): Google sends a signed answer to `/login`. Its signature, that it's for this site and this browser, and that the address is confirmed are all checked, and then whether that address was let in. There's no Google secret to keep

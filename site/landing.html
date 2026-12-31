@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>docsource: you saved it for a moment like this</title>
+  <meta name="description" content="Everything you save on X, Instagram, Notion and Drive, in one private library. Say what's on your mind, and the right thing comes to you. Open source, in beta">
+  <link rel="canonical" href="https://docsource.pages.dev/">
+  <meta property="og:title" content="You saved it for a moment like this">
+  <meta property="og:description" content="Say what's on your mind, and docsource brings back what you saved for it">
+  <meta property="og:image" content="https://docsource.pages.dev/landing/og.jpg">
+  <meta property="og:url" content="https://docsource.pages.dev/">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="theme-color" content="#F3F4F7" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#08090C" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23191C21'/%3E%3Cpath d='M7 21c5 2 12 2 18-2' stroke='%23FF7468' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/icons/192.png">
+  <script>try{var t=localStorage.getItem("theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@300..700&display=swap">
+  <link rel="stylesheet" href="/landing.css">
+</head>
+<body>
+  <a class="skip" href="#join">Skip to the waitlist</a>
+  <div class="air" id="air" aria-hidden="true"></div>
+  <div class="space" id="space" aria-hidden="true"><svg id="lines"></svg><div id="world"></div><div id="labels"></div></div>
+
+  <header>
+    <b>docsource</b>
+    <nav aria-label="docsource">
+      <a href="https://github.com/govindplal/docsource">GitHub</a>
+      <a href="/login">Sign in</a>
+      <button class="theme" type="button" aria-label="Light or dark"></button>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero" data-scene="hero">
+      <div class="head">
+        <h1>You saved it for a moment like&nbsp;this</h1>
+        <p class="typing" id="moment"><span id="typed"></span><i class="caret"></i></p>
+      </div>
+      <div class="foot">
+        <form class="join" method="post" action="/api/waitlist">
+          <label class="sr" for="email-1">Your email</label>
+          <input id="email-1" name="email" type="email" placeholder="you@example.com" autocomplete="email" required>
+          <input class="sr" name="site" tabindex="-1" autocomplete="off" aria-hidden="true">
+          <button>Join the waitlist</button>
+        </form>
+        <p class="note" role="status">Say what's going on, and docsource brings back what you saved for it</p>
+      </div>
+    </section>
+
+    <section class="fly" data-scene="fly" id="fly">
+      <p>The weekend you were going to&nbsp;plan</p>
+      <p>The dish you were going to&nbsp;cook</p>
+      <p>The video that finally explained&nbsp;it</p>
+      <p>You kept them all, for&nbsp;later</p>
+      <p>And later, you were too tired to go&nbsp;looking</p>
+    </section>
+
+    <section data-scene="sort"><div class="head"><h2>So don't sort it</h2><p>Save it and walk away. It finds its own place</p></div></section>
+    <section data-scene="read"><div class="head"><h2>Don't sit and read through it</h2><p>The one line you kept it for is already waiting</p></div>
+      <div class="long" id="long" aria-hidden="true"></div></section>
+    <section data-scene="join"><div class="head"><h2>Don't work out what goes with what</h2><p>You saved these months apart, in three different apps. They still find each other</p></div></section>
+    <section data-scene="say"><div class="head"><h2>Just say what's on your&nbsp;mind</h2>
+      <form class="typing" id="ask"><label class="sr" for="q">What's on your mind</label><input id="q" autocomplete="off" enterkeyhint="go" placeholder="Anything at all"></form>
+      <p class="chips" id="chips"></p><p class="sr" id="said" role="status"></p></div></section>
+
+    <section class="end" data-scene="end" id="join">
+      <h2>And the right thing comes to&nbsp;you</h2>
+      <p>docsource keeps what you save on X, Instagram, Notion and Drive in one private library that belongs to you, and hands it back when it matters</p>
+      <form class="join" method="post" action="/api/waitlist">
+        <label class="sr" for="email-2">Your email</label>
+        <input id="email-2" name="email" type="email" placeholder="you@example.com" autocomplete="email" required>
+          <input class="sr" name="site" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <button>Join the waitlist</button>
+      </form>
+      <p class="note" role="status">In beta. People are let in a few at a time</p>
+    </section>
+  </main>
+
+  <footer>
+    <p>Made by <a href="https://github.com/govindplal">Govind P Lal</a>. <a href="https://github.com/govindplal/docsource">Open source</a> under Apache 2.0</p>
+    <p>The saves here are samples. Photos by NASA and the US National Park Service, who have nothing to do with docsource</p>
+  </footer>
+  <script type="module" src="/theme.js"></script>
+  <script type="module" src="/landing.js"></script>
+</body>
+</html>

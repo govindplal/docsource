@@ -7,10 +7,11 @@ import { forward } from "../lib/cloud.js";
 import { esc } from "../lib/page.js";
 import { personOf, whoIs } from "../lib/people.js";
 import { fromGoogle, toGoogle } from "../lib/signin.js";
+import { hasLanding } from "../lib/waitlist.js";
 
 const COOKIE = "ds_session";
 const YEAR = 60 * 60 * 24 * 365;
-const CONNECT = ["/connect", "/connect.js", "/loading.js", "/style.css", "/api/cloud"]; // the page that connects their account
+const CONNECT = ["/connect", "/connect.js", "/theme.js", "/loading.js", "/style.css", "/api/cloud"]; // the page that connects their account
 
 // The owner's, or someone else's: "<who>.<signature>"
 async function sessionToken(secret, who = "") {
@@ -38,15 +39,18 @@ function readCookie(request, name) {
   return null;
 }
 
+const DARK = "--table:#1D2024;--paper:#292D32;--ink:#EDEFF1;--muted:#A4AAB3;--rule:#3A3F46;--pencil:#FF7468;color-scheme:dark";
 function loginPage(env, next, failed) {
   const google = !!env.GOOGLE_CLIENT_ID;
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><meta name="robots" content="noindex">
 <title>docsource</title>
+<script>try{var t=localStorage.getItem("theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&display=swap">
 <style>
-:root{--table:#E8EBEE;--paper:#fff;--ink:#191C21;--muted:#5B616C;--rule:#CDD2D8;--pencil:#B42A22;color-scheme:light dark}
-@media (prefers-color-scheme:dark){:root{--table:#1D2024;--paper:#292D32;--ink:#EDEFF1;--muted:#A4AAB3;--rule:#3A3F46;--pencil:#FF7468}}
+:root{--table:#E8EBEE;--paper:#fff;--ink:#191C21;--muted:#5B616C;--rule:#CDD2D8;--pencil:#B42A22;color-scheme:light}
+:root[data-theme="dark"]{${DARK}}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){${DARK}}}
 body{margin:0;min-height:100vh;display:grid;place-items:center;background:var(--table);color:var(--ink);font:15px/1.45 Archivo,system-ui,sans-serif}
 form{background:var(--paper);padding:28px;border-radius:10px;width:min(416px,92vw);box-sizing:border-box}
 h1{margin:0 0 18px;font-size:24px;font-weight:760;font-variation-settings:"wdth" 125}
@@ -54,7 +58,7 @@ label{display:block;font-size:14px;color:var(--muted);margin-bottom:6px}
 input{width:100%;box-sizing:border-box;height:42px;padding:0 12px;border:1px solid var(--rule);border-radius:8px;background:var(--table);color:var(--ink);font:inherit;font-size:16px}
 button{margin-top:14px;width:100%;height:44px;border:0;border-radius:8px;background:var(--ink);color:var(--table);font:inherit;font-weight:600;cursor:pointer}
 details{margin-top:18px}summary{font-size:14px;color:var(--muted);cursor:pointer;padding:12px 0}
-p{color:var(--pencil);font-size:14px;margin:10px 0 0}
+p{color:var(--pencil);font-size:14px;margin:10px 0 0}p.new{color:var(--muted);margin-top:18px}p.new a{color:var(--ink)}
 :focus-visible{outline:2px solid var(--ink);outline-offset:2px}
 </style></head><body>
 <form method="post" action="/login">
@@ -65,6 +69,7 @@ ${google ? '<button form="google" style="margin-top:0">Sign in with Google</butt
 <input id="pw" name="password" type="password" autocomplete="current-password"${google ? "" : " autofocus"} required>
 <button>Open library</button>${google ? "</details>" : ""}
 ${failed ? `<p role="alert">${esc(failed)}</p>` : ""}
+${hasLanding(env) ? '<p class="new">New here? <a href="/#join">Join the waitlist</a></p>' : ""}
 </form>${google ? `<form id="google" method="post" action="/login" hidden><input name="google" value="1"><input name="next" value="${esc(next)}"></form>` : ""}</body></html>`;
   return new Response(html, {
     status: failed ? 401 : 200,
@@ -99,6 +104,10 @@ export async function onRequest({ request, env, next, data }) {
   if (url.pathname.startsWith("/.well-known/")) return new Response("Not found", { status: 404 });
 
   data.env = env; // the owner's, and what the doors below start from
+
+  // What the landing page is made of, and its waitlist: for anyone
+  const landing = hasLanding(env);
+  if (landing && (/^\/(theme\.js$|landing($|\/|\.css$|\.js$))/.test(url.pathname) || url.pathname === "/api/waitlist")) return next();
 
   if (url.pathname === "/login" && request.method === "POST") {
     const form = await request.formData();
@@ -150,6 +159,7 @@ export async function onRequest({ request, env, next, data }) {
       return asks ? Response.json({ error: "Connect your Cloudflare account first" }, { status: 403 })
         : new Response(null, { status: 303, headers: { location: "/connect", "cache-control": "no-store" } });
     }
+    if (url.pathname === "/login") return new Response(null, { status: 303, headers: { location: "/" } }); // in already
     const about = (asks || url.pathname === "/share") && !["/api/agents", "/api/cloud", "/api/people"].includes(url.pathname); // the library itself
     const res = await (about && library.REMOTE ? forward(request, library) : next());
     const out = new Response(res.body, res);
@@ -167,5 +177,10 @@ export async function onRequest({ request, env, next, data }) {
       status: 401, headers: { "content-type": "application/json" },
     });
   }
-  return loginPage(env, url.pathname + url.search, "");
+  // Someone new gets the landing page. Anyone on their way to something in the library gets the sign-in
+  if (landing && url.pathname === "/" && !url.search) {
+    const page = await env.ASSETS.fetch(new URL("/landing", url));
+    return new Response(page.body, { status: page.status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" } });
+  }
+  return loginPage(env, url.pathname === "/login" ? "/" : url.pathname + url.search, "");
 }

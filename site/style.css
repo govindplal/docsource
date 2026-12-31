@@ -22,7 +22,7 @@
   color-scheme: light;
 }
 
-/* Dark: chosen in the menu, or the system's setting while the menu says System */
+/* Dark: picked with the switch in the top bar, or the device's setting until then (theme.js) */
 :root[data-theme="dark"] {
   --table: #1D2024; --paper: #292D32; --ink: #EDEFF1; --muted: #A4AAB3; --rule: #3A3F46; --pencil: #FF7468;
   --lift: 0 14px 36px rgb(0 0 0 / .45), 0 0 0 1px rgb(255 255 255 / .04);
@@ -390,6 +390,11 @@ dialog::backdrop { background: rgb(10 12 14 / .72); }
   .top { padding: 10px 12px 0; }
   .bar { gap: 10px; }
   .wordmark { font-size: 19px; }
+  /* The library's own top bar has no room for the name as well: the mark, a line of grease pencil */
+  .bar:has(.search) { gap: 8px; }
+  .bar:has(.search) .wordmark { position: relative; flex: none; width: 36px; height: 36px; border-radius: 8px; background: var(--ink); font-size: 0; }
+  .bar:has(.search) .wordmark::after { content: ""; position: absolute; left: 7px; right: 7px; bottom: 9px; height: 5px; border-bottom: 3px solid color-mix(in srgb, var(--pencil) 80%, var(--table)); border-radius: 0 0 50% 50%; }
+  .bar .icon-btn { width: 44px; height: 44px; margin: -3px; }
   .search input { height: 38px; font-size: 16px; }
   .btn { height: 38px; padding: 0 13px; }
   .filters { gap: 0 10px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
@@ -670,7 +675,7 @@ dialog::backdrop { background: rgb(10 12 14 / .72); }
 
 /* Your own accounts, site/connect.js */
 .connect { max-width: 680px; margin: 0 auto; }
-.wordmark + a.btn { margin-left: auto; }
+.wordmark + .theme { margin-left: auto; }
 .connect .btn { height: 44px; }
 .connect .steps { font-size: 16px; }
 .connect .steps > li { margin: 14px 0; }
@@ -700,7 +705,7 @@ dialog::backdrop { background: rgb(10 12 14 / .72); }
 #memory-add { margin: 10px 0 14px; }
 #memory-add .btn { margin-top: 6px; }
 #memory-find { margin: 4px 0 6px; }
-@media (max-width: 720px) { .lines .btn.small, .lines .linkish, .lines summary { min-height: 44px; } .lines summary { padding: 12px 0; } }
+@media (max-width: 720px) { .rules [data-let-in], .rules [data-unwait], .rules [data-let-out], .lines .btn.small, .lines .linkish, .lines summary { min-height: 44px; } .lines summary { padding: 12px 0; } }
 
 /* Web pages kept as links */
 .frame + .clip.site { border-radius: 0 0 var(--r-paper) var(--r-paper); }
@@ -813,7 +818,7 @@ body.chatting { padding-right: 420px; }
 @media (hover: hover) { .idea:hover { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; } }
 @media (max-width: 720px) {
   /* Room for a question while you type it */
-  .bar:has(#q:focus) :is(.wordmark, #add-open, #more-open) { display: none; }
+  .bar:has(#q:focus) :is(.wordmark, #add-open, .theme, #more-open) { display: none; }
   .bar:has(#q:focus) .search { max-width: none; }
   .chat:modal { width: 100vw; border: 0; }
   .chat header { padding: calc(4px + env(safe-area-inset-top)) 6px 4px 8px; }
