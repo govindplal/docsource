@@ -1,6 +1,7 @@
 // docsource front end: loads the library from /api, lays it out, opens posts.
 
 import { chatSetup, describe, isQuestion, makeChat } from "./chat.js";
+import { byDay, dayName, dayStart, PLAIN } from "./days.js";
 import { arrived, boneGrid, bones, esc } from "./loading.js";
 import { makeMemory } from "./memory.js";
 
@@ -782,23 +783,10 @@ function resetGrid() {
 }
 
 // ---------- the latest, by day ----------
-// The library opens with what came in today and on the three days before, under a heading each. The rest is Earlier
-const DAYS_BACK = 3, EARLIER = DAYS_BACK + 1, PLAIN = -1; // PLAIN: a grid without headings
-const IMPORT = 200; // a day with more than this is when a whole library was brought in, not when it was saved
-const dayStart = (back = 0) => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate() - back).getTime() / 1000; };
-
-// Which day each post goes under, or null when days don't matter: a search, a list, or nothing new lately
+// Days don't matter in a search or a list
 function findDays() {
-  const starts = Array.from({ length: EARLIER }, (_, k) => dayStart(k));
-  const day = (it) => { const k = starts.findIndex((t) => (it.saved_at || 0) >= t); return k < 0 ? EARLIER : k; };
-  state.today = starts[0];
-  state.dayOf = null;
-  if (state.view !== "library" || state.q) return;
-  const came = Array(EARLIER + 1).fill(0);
-  for (const it of state.items) came[day(it)]++;
-  const imported = came.findIndex((n) => n > IMPORT);
-  const dayOf = (it) => { const k = day(it); return imported >= 0 && k >= imported ? EARLIER : k; };
-  if (state.list.some((it) => dayOf(it) !== EARLIER)) state.dayOf = dayOf;
+  state.today = dayStart();
+  state.dayOf = state.view === "library" && !state.q ? byDay(state.list, state.items) : null;
 }
 
 function sectionFor(k) {
@@ -808,9 +796,8 @@ function sectionFor(k) {
   const cols = Array.from({ length: columnCount() }, () => Object.assign(document.createElement("div"), { className: "col" }));
   grid.append(...cols);
   if (k !== PLAIN) {
-    const name = k === EARLIER ? "Earlier" : ["Today", "Yesterday"][k] || new Date(dayStart(k) * 1000).toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
     el.className = "day";
-    el.innerHTML = `<h2>${esc(name)} <span></span></h2>`;
+    el.innerHTML = `<h2>${esc(dayName(k))} <span></span></h2>`;
   }
   el.append(grid);
   const later = [...state.sections].filter(([x]) => x > k).sort((a, b) => a[0] - b[0])[0]?.[1].el;
@@ -949,6 +936,9 @@ function tileFor(x) {
   return tile;
 }
 
+const nearEnd = new IntersectionObserver((entries) => {
+  if (entries.some((en) => en.isIntersecting) && state.more) renderMore();
+}, { rootMargin: "1200px" });
 function renderMore() {
   let room = PAGE;
   state.more = false;
@@ -960,6 +950,8 @@ function renderMore() {
     state.tiles.set(x.id, tile);
   }
   countDays();
+  nearEnd.unobserve($("#more")); // it only speaks up on a change, and after short posts the end can still be near: ask again
+  nearEnd.observe($("#more"));
 }
 
 function badge(it) {
@@ -2585,10 +2577,6 @@ function relayout() {
   if (id) state.tiles.get(id)?.scrollIntoView({ block: "center" });
 }
 window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(relayout, 150); });
-
-new IntersectionObserver((entries) => {
-  if (entries.some((en) => en.isIntersecting) && state.more) renderMore();
-}, { rootMargin: "1200px" }).observe($("#more"));
 
 // A picture's frame shimmers until the picture is in
 for (const ev of ["load", "error"]) document.addEventListener(ev, (e) => { if (e.target.matches?.(".frame > img")) e.target.classList.add("in"); }, true);
