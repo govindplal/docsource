@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { FakeBucket } from "./fakebucket.mjs";
 import { run, cleanActions, describe, cleanRule } from "../../lib/actions.js";
 import { onRequestPost as act } from "../../functions/api/act.js";
+import { onRequestPost as deletePosts } from "../../functions/api/delete.js";
+import { onRequestPost as override } from "../../functions/api/override.js";
 
 const post = { id: "ig:abc", platform: "ig", tags: ["Waterfall", "trek"], title: "Athirappilly falls", place: "Thrissur, Kerala", summary: "Big waterfall",
   media: [{ type: "image", key: "media/ig/abc/0.jpg" }, { type: "video", key: "media/ig/abc/1.mp4", poster: "media/ig/abc/1.jpg" }] };
@@ -68,6 +70,17 @@ res = await call({ op: "empty" });
 assert.equal(res.deleted, 1);
 assert.deepEqual(B.json("data/deleted.json").ids, ["ig:abc"]);
 assert.deepEqual(B.json("data/bin.json").ids, {});
+// Only the media of posts kept as text, never pictures you uploaded. Deleting posts later doesn't forget it
+res = await call({ op: "empty-media", ids: ["ig:t1", "up:mine", "../x"] });
+assert.equal(res.deleted, 1);
+res = await call({ op: "bin", ids: ["x:9"] });
+await call({ op: "empty" });
+await deletePosts({ request: new Request("https://x/api/delete", { method: "POST", body: JSON.stringify({ ids: ["x:10"] }) }), data: { env } });
+assert.deepEqual([B.json("data/deleted.json").ids, B.json("data/deleted.json").media], [["ig:abc", "x:9", "x:10"], ["ig:t1"]]);
+assert.ok((await call({ op: "empty-media", ids: ["up:mine"] })).error);
+// Many posts shown as media again at once
+await override({ request: new Request("https://x/api/override", { method: "POST", body: JSON.stringify({ ids: ["ig:a1", "ig:a2"], display: "media" }) }), data: { env } });
+assert.deepEqual(B.json("data/overrides.json"), { "ig:a1": "media", "ig:a2": "media" });
 res = await call({ op: "rule", rule: B.json("data/rules.json").rules[0].id, enabled: false });
 assert.equal(B.json("data/rules.json").rules[0].enabled, false);
 const [lid, l] = Object.entries(B.json("data/lists.json").lists)[0];

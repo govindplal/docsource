@@ -14,7 +14,7 @@ export async function onRequestPost({ request, data: { env } }) {
   }
   await oneAtATime(env, async () => {
     const deleted = await readJSON(env.MEDIA, "data/deleted.json", {});
-    await writeJSON(env.MEDIA, "data/deleted.json", { ids: [...new Set([...(deleted.ids || []), ...ids])], updated_at: Date.now() });
+    await writeJSON(env.MEDIA, "data/deleted.json", { ...deleted, ids: [...new Set([...(deleted.ids || []), ...ids])], updated_at: Date.now() });
   });
   return Response.json({ ok: true, deleted: ids.length });
 }

@@ -41,6 +41,7 @@ export async function onRequestGet({ data: { env } }) {
       keep, // posts you chose to keep (true) or hide (false), whatever the AI said
       groups, // posts you put in a group of your own: id → group name
       deleted: deleted.ids || [], // posts you deleted, gone for good at the next sync
+      media_gone: deleted.media || [], // posts kept as text whose pictures and videos you deleted from the bin
       not_saved: notSaved.ids || [], // Instagram posts that aren't in your Instagram saves
       tags, // your tags: id → { add, hide }
       bin: bin.ids || {}, // posts in the bin: id → { at, by }

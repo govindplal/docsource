@@ -12,6 +12,7 @@ const state = {
   src: "all", type: "all", q: "", cat: "all", tag: "all", view: "library", groups: {}, deleted: new Set(),
   tags: {}, // your tags: id → { add: [yours], hide: [the AI's you removed] }
   bin: {}, // posts waiting in the bin: id → { at, by }
+  mediaGone: new Set(), // posts kept as text whose pictures and videos you deleted from the bin
   lists: {}, // your lists: id → { name, entries: [{ id, from, title, place, note, photos }] }
   rules: [], // what the AI learned from your instructions
   activity: [], // what you and the rules did, newest last
@@ -113,9 +114,20 @@ const allMedia = (it) => [...(it.media || [])];
 const hasVideo = (it) => allMedia(it).some((m) => m.type === "video");
 const hasImage = (it) => allMedia(it).some((m) => m.type === "image");
 
+// Its pictures and videos were deleted from the bin: at once here, from the library's file at the next sync
+const mediaGone = (it) => state.mediaGone.has(it.id) || (it.media?.length > 0 && it.media.every((m) => !m.key));
+// A post kept as text has its pictures and videos in the bin, until you empty it or show it as media again.
+// Not without notes to stand in for them, nor pictures you added yourself: there's no other copy
+// (pipeline/run.py say_kept_as_text goes by the same)
+function mediaBinned(it) {
+  return displayOf(it) === "content" && !mediaGone(it) && !!it.ai?.content && it.platform !== "up" && ![null, "bin"].includes(placeOf(it));
+}
+const mediaNoun = (it) => (hasVideo(it) ? "video" : allMedia(it).length > 1 ? "images" : "image");
+
 function displayOf(it) {
   if (it.status !== "ok") return "gone";
   if (!allMedia(it).length) return "text";
+  if (mediaGone(it)) return "content"; // the text is all there is
   return state.overrides[it.id] || it.ai?.display || "media";
 }
 
@@ -183,6 +195,8 @@ function placeOf(it) {
   return isHidden(it) ? "hidden" : "library";
 }
 
+const inView = (it, view = state.view) => (view === "bin:media" ? mediaBinned(it) : placeOf(it) === view);
+
 const groupNames = () => [...new Set(Object.values(state.groups))].sort((a, b) => a.localeCompare(b));
 
 function matches(it) {
@@ -190,11 +204,12 @@ function matches(it) {
     const place = placeOf(it);
     return !!state.onlyIds?.has(it.id) && !!place && (state.only.includes("include_hidden") || !["bin", "hidden"].includes(place));
   }
-  if (placeOf(it) !== state.view) return false;
+  if (!inView(it)) return false;
   if (state.cat !== "all" && categoryOf(it) !== (state.cat === "none" ? "" : state.cat)) return false;
   if (state.tag !== "all" && !hasTag(it, state.tag)) return false;
   if (state.src === "docs" ? !DOCS.includes(it.platform) : state.src !== "all" && it.platform !== state.src) return false;
   const d = displayOf(it);
+  if ((state.type === "video" || state.type === "image") && mediaGone(it)) return false;
   if (state.type === "video" && !hasVideo(it)) return false;
   if (state.type === "image" && (!hasImage(it) || hasVideo(it))) return false;
   if (state.type === "text" && d !== "text") return false;
@@ -238,6 +253,7 @@ function absorbMeta(meta) {
   state.groups = meta.groups || {};
   state.deleted = new Set(meta.deleted || []);
   state.notSaved = new Set(meta.not_saved || []);
+  state.mediaGone = new Set(meta.media_gone || []);
   absorb({ tags: meta.tags || {}, bin: { ids: meta.bin || {} }, lists: { lists: meta.lists || {} },
     connections: { pairs: meta.connections || {} }, rules: { rules: meta.rules || [] }, activity: { events: meta.activity || [] }, settings: meta.settings || {} });
   state.ruleState = meta.rule_state || {};
@@ -569,7 +585,7 @@ document.addEventListener("pointerdown", (e) => {
 window.addEventListener("resize", () => closeMenu());
 
 // ---------- views ----------
-const VIEW_NAMES = { library: "Library", hidden: "Hidden", bin: "Bin" };
+const VIEW_NAMES = { library: "Library", hidden: "Hidden", bin: "Bin", "bin:media": "Binned media" };
 const listOf = (v) => (v.startsWith("list:") ? state.lists[v.slice(5)] : null);
 const viewName = (v) => VIEW_NAMES[v] || (v.startsWith("group:") ? v.slice(6) : listOf(v)?.name || v);
 const inWords = (p) => (p === "library" ? "the library" : p === "hidden" ? "Hidden" : p === "bin" ? "the bin" : viewName(p));
@@ -579,6 +595,7 @@ function countPlaces() {
   for (const it of state.items) {
     const p = placeOf(it);
     if (p) places.set(p, (places.get(p) || 0) + 1);
+    if (mediaBinned(it)) places.set("bin:media", (places.get("bin:media") || 0) + 1);
   }
   return places;
 }
@@ -587,7 +604,7 @@ function categoryCounts() {
   const map = new Map();
   let none = 0;
   for (const it of state.items) {
-    if (placeOf(it) !== state.view) continue;
+    if (!inView(it)) continue;
     const c = categoryOf(it);
     if (c) map.set(c, (map.get(c) || 0) + 1); else none++;
   }
@@ -597,7 +614,7 @@ function categoryCounts() {
 function tagCounts(view = state.view) {
   const map = new Map();
   for (const it of state.items) {
-    if (placeOf(it) !== view) continue;
+    if (!inView(it, view)) continue;
     for (const t of tagsOf(it)) { const k = String(t).toLowerCase(); map.set(k, (map.get(k) || 0) + 1); }
   }
   return map;
@@ -708,7 +725,7 @@ function openViewMenu(b) {
   const one = (p) => ({ label: viewName(p), value: p, n: n(p), on: state.view === p });
   const items = [one("library")];
   if (n("hidden")) items.push(one("hidden"));
-  if (n("bin")) items.push(one("bin"));
+  for (const p of ["bin", "bin:media"]) if (n(p)) items.push(one(p));
   const groups = groupNames().filter((g) => places.has(`group:${g}`));
   if (groups.length) items.push({ head: "Your groups" }, ...groups.map((g) => one(`group:${g}`)));
   const lists = Object.entries(state.lists).sort((x, y) => x[1].name.localeCompare(y[1].name));
@@ -751,15 +768,15 @@ function placeItems(here, current = false) {
 function renderBulk() {
   const bar = $("#bulk");
   const n = state.list.length, v = state.view;
-  const inList = v.startsWith("list:");
+  const inList = v.startsWith("list:"), inBin = v === "bin" || v === "bin:media", them = n === 1 ? "it" : `these ${n.toLocaleString()}`;
   bar.hidden = v === "library" || (!n && !inList);
   if (bar.hidden) return;
-  $("#bulk-move").hidden = inList || v === "bin";
+  $("#bulk-move").hidden = inList || inBin;
   setPick($("#bulk-move"), `Move these ${n.toLocaleString()} to`);
-  $("#bulk-restore").hidden = v !== "bin";
-  $("#bulk-restore").textContent = `Restore ${n === 1 ? "it" : `these ${n.toLocaleString()}`}`;
+  $("#bulk-restore").hidden = !inBin || !n;
+  $("#bulk-restore").textContent = v === "bin" ? `Restore ${them}` : `Show ${them} as media again`;
   $("#bulk-delete").hidden = inList || !n;
-  $("#bulk-delete").textContent = v === "bin" && n === (state.places.get("bin") || 0)
+  $("#bulk-delete").textContent = v === "bin:media" ? `Delete the pictures and videos of ${them} for good` : v === "bin" && n === (state.places.get("bin") || 0)
     ? `Empty the bin: delete ${n === 1 ? "it" : `all ${n.toLocaleString()}`} for good`
     : `Delete these ${n.toLocaleString()} for good`;
   $("#bulk-drop-list").hidden = !inList;
@@ -855,7 +872,7 @@ function listUp() {
   state.libTags = null;
   renderMenus();
   if (state.view.startsWith("list:")) return listEntries();
-  state.build = buildTile;
+  state.build = state.view === "bin:media" ? (it) => buildTile(it, "media") : buildTile;
   state.hashOf = (it) => `#p/${encodeURIComponent(it.id)}`;
   state.list = state.items.filter(matches);
   if (state.q && state.found) {
@@ -866,6 +883,7 @@ function listUp() {
   const what = state.view === "library" ? `saved ${noun}`
     : state.view === "hidden" ? `hidden ${noun}, kept apart from the library`
     : state.view === "bin" ? `${noun} in the bin, deleted only when you empty it`
+    : state.view === "bin:media" ? `${total === 1 ? "post" : "posts"} kept as text. Their pictures and videos wait here until you delete them`
     : `${noun} in ${state.view.slice(6)}`;
   const count = $("#count");
   const link = (label, data) => { const b = document.createElement("button"); b.type = "button"; b.className = "linkish"; Object.assign(b.dataset, data); b.textContent = label; return b; };
@@ -1003,11 +1021,10 @@ function hitPicture(it, why) {
   return m ? { src: media(m.thumb || m.key), label: `${Number(w.m) + 1} of ${allMedia(it).length}` } : null;
 }
 
-function buildTile(it) {
+function buildTile(it, d = displayOf(it)) {
   const a = document.createElement("a");
   a.className = "tile";
   a.href = `#p/${encodeURIComponent(it.id)}`;
-  const d = displayOf(it);
   const why = whyOf(it);
   if (why?.length) {
     const w = hitWhy(why);
@@ -1086,7 +1103,7 @@ function slideHTML(m, autoplay) {
 
 function renderStage(it, autoplay, seek = null) {
   const stage = $("#stage");
-  const list = allMedia(it);
+  const list = mediaGone(it) ? [] : allMedia(it);
   let i = seek?.m != null && list[Number(seek.m)] ? Number(seek.m) : 0;
   const first = i;
   const draw = () => {
@@ -1137,7 +1154,9 @@ function postHTML(it) {
   if (!turned && ai.summary) html += `<p class="gist">${esc(ai.summary)}</p>`;
 
   if (turned) {
-    html += `<p class="reveal"><button class="linkish" type="button" data-reveal>${$("#stage").classList.contains("open") ? "Hide" : "Show"} the ${hasVideo(it) ? "video" : allMedia(it).length > 1 ? "images" : "image"}</button></p>`;
+    const what = mediaNoun(it), show = `<button class="linkish" type="button" data-reveal>${$("#stage").classList.contains("open") ? "Hide" : "Show"} the ${what}</button>`;
+    html += `<p class="reveal">${mediaGone(it) ? `The ${what} ${what === "images" ? "were" : "was"} deleted, the text is kept`
+      : mediaBinned(it) ? `The ${what} ${what === "images" ? "are" : "is"} in the bin ${show} <button class="linkish" type="button" data-unbin>Take ${what === "images" ? "them" : "it"} out</button>` : show}</p>`;
     html += `<div class="md">${md(ai.content || ai.summary)}</div>`;
     if (it.text) html += section("Original caption", `<p class="post-text">${plain(it.text)}</p>`);
   } else {
@@ -1223,17 +1242,17 @@ function doAct(name, it) {
 function openMore(b, it) {
   const items = [], shown = displayOf(it), wb = it.platform === "wb";
   if (it.url || it.doc?.file) items.push({ label: originalLabel(it), value: "open" });
-  if (allMedia(it).length) items.push({ label: shown === "content" ? "Show as media" : "Show as text", value: shown === "content" ? "as:media" : "as:content" });
+  if (allMedia(it).length && !mediaGone(it)) items.push({ label: shown === "content" ? "Show as media" : "Show as text", value: shown === "content" ? "as:media" : "as:content" });
   if (chat.ready()) items.push({ label: "Talk about it", value: "chat" });
   if (wb) items.push({ label: isSite(it) ? "Keep as an article" : "Keep as a link", value: isSite(it) ? "as:content" : "as:media" });
-  if (state.overrides[it.id]) items.push({ label: "Let the AI choose how it's shown", value: "as:" });
+  if (state.overrides[it.id] && !mediaGone(it)) items.push({ label: "Let the AI choose how it's shown", value: "as:" });
   items.push({ label: `Keep in: ${viewName(placeOf(it))}…`, value: "place" });
   if (typeof state.keep[it.id] === "boolean" || state.groups[it.id]) items.push({ label: "Let the AI choose where it goes", value: "ai" });
   items.push({ sep: true }, { label: "Delete for good", value: "delete", danger: true });
   openMenu(b, items, (v) => {
     if (v === "open") return window.open(it.doc?.file ? media(it.doc.file) : it.url, "_blank", "noopener");
     if (v === "chat") return closeThen(() => chat.open(it));
-    if (v.startsWith("as:")) return setDisplay(it.id, v.slice(3));
+    if (v.startsWith("as:")) return setDisplay([it.id], v.slice(3));
     if (v === "place") return openMenu(b, placeItems(placeOf(it), true), (to) => movePost(it.id, to));
     if (v === "ai") return setPlace([it.id], "ai");
     deletePosts([it.id]);
@@ -1333,7 +1352,7 @@ function renderConnections(it, none = state.near.has(it.id) ? "Nothing close eno
   const found = connectionsOf(it);
   const typing = box.contains(document.activeElement);
   if (typing) return; // you're looking for one to connect
-  const picture = (o) => { const m = allMedia(o)[0], src = o.doc?.cover || m?.thumb || m?.poster || (m?.type === "image" ? m.key : ""); return src ? `<img src="${media(src)}" alt="" loading="lazy">` : `<span class="no-pic" aria-hidden="true">${esc((titleOf(o).match(/[\p{L}\p{N}]/u) || ["·"])[0].toUpperCase())}</span>`; };
+  const picture = (o) => { const m = mediaGone(o) ? null : allMedia(o)[0], src = o.doc?.cover || m?.thumb || m?.poster || (m?.type === "image" ? m.key : ""); return src ? `<img src="${media(src)}" alt="" loading="lazy">` : `<span class="no-pic" aria-hidden="true">${esc((titleOf(o).match(/[\p{L}\p{N}]/u) || ["·"])[0].toUpperCase())}</span>`; };
   box.innerHTML = `<h3>Connected to${found.length > 5 ? ` <span class="n">${found.length}</span>` : ""}</h3>
     ${found.length ? `<ul class="near">${found.map(({ it: o, kept, why }) => `<li${kept ? ' class="kept"' : ""}>
       <a href="#p/${encodeURIComponent(o.id)}" data-follow="${esc(o.id)}">${picture(o)}<span class="go-t"><b>${esc(titleOf(o))}</b><span>${esc(why)}</span></span></a>
@@ -1495,7 +1514,7 @@ function renderDetail(it) {
   const inner = $(".detail-inner");
   const stage = $("#stage");
   const textOnly = d === "content" || d === "text";
-  const seek = state.seek?.id === it.id ? state.seek : null;
+  const seek = state.seek?.id === it.id && !mediaGone(it) ? state.seek : null;
   state.seek = null;
   inner.classList.toggle("textonly", textOnly);
   stage.classList.remove("open");
@@ -1574,23 +1593,31 @@ function closeThen(go) {
   if (!back) go();
 }
 
-async function setDisplay(id, display) {
-  const prev = state.overrides[id];
+// Show posts as media or as text ("" lets the AI choose). Shown as text, their pictures and videos are in the bin
+async function setDisplay(ids, display) {
+  const before = { ...state.overrides };
+  const redraw = () => {
+    if (state.openId && ids.includes(state.openId)) renderDetail(state.byId.get(state.openId));
+    refresh(ids);
+  };
   keepMeta(null);
-  if (display) state.overrides[id] = display; else delete state.overrides[id];
-  const it = state.byId.get(id);
-  renderDetail(it);
-  refresh([id]);
+  for (const id of ids) if (display) state.overrides[id] = display; else delete state.overrides[id];
+  redraw();
+  const first = state.byId.get(ids[0]), n = ids.length;
+  toast(n > 1 ? `${n.toLocaleString()} shown as media again` : !display ? "Back to the AI's choice"
+    : mediaBinned(first) ? `Kept as text, with the ${mediaNoun(first)} in the bin` : display === "media" ? "Shown as media" : "Shown as text", { undo: async () => {
+    for (const was of ["media", "content", ""]) {
+      const some = ids.filter((id) => (before[id] || "") === was);
+      if (some.length) await setDisplay(some, was);
+    }
+    hideToast();
+  } });
   try {
-    const r = await getJSON("/api/override", {
-      method: "POST", headers: { "content-type": "application/json" },
-      body: JSON.stringify({ id, display: display || null }),
-    });
+    const r = await postJSON("/api/override", { ids, display: display || null });
     if (r.overrides) state.overrides = r.overrides;
   } catch (e) {
-    if (prev) state.overrides[id] = prev; else delete state.overrides[id];
-    renderDetail(it);
-    refresh([id]);
+    state.overrides = before;
+    redraw();
     trouble("Couldn't save that choice", e);
   }
 }
@@ -1685,6 +1712,7 @@ function ruleScope(rule) {
 
 const ruleName = (by) => state.rules.find((r) => `rule:${r.id}` === by)?.name;
 const agentName = (by) => (String(by).startsWith("agent:") ? by.slice(6) : "");
+const doneBy = (by) => (by === "you" ? "You" : by === "sync" ? "docsource" : ruleName(by) || agentName(by) || "A rule you deleted");
 const byWhom = (by) => (by === "you" || !by ? "you" : agentName(by) || `the rule “${ruleName(by) || "one you deleted"}”`);
 
 // What actions need of a post (pipeline/rules.py snapshot sends the same)
@@ -1836,6 +1864,21 @@ async function emptyBin(ids) {
   }
 }
 
+// The pictures and videos of posts kept as text: the posts and their text stay
+async function emptyMedia(ids) {
+  const n = ids.length;
+  if (!(await sure(`Delete the pictures and videos of ${n === 1 ? "this post" : `these ${n.toLocaleString()} posts`} for good?`, `The ${n === 1 ? "post stays" : "posts stay"} as text, but the files won't come back to docsource. Lists keep their own copies of photos, and where you saved from isn't touched`, "Delete for good"))) return;
+  for (const id of ids) state.mediaGone.add(id);
+  afterChange();
+  try {
+    await act({ op: "empty-media", ids });
+  } catch (e) {
+    for (const id of ids) state.mediaGone.delete(id);
+    afterChange();
+    trouble("Couldn't delete them", e);
+  }
+}
+
 // The post's Keep in menu: a place, a new group or the bin
 async function movePost(id, to) {
   if (to === "bin") return binPosts([id]);
@@ -1882,7 +1925,9 @@ function summarize(evs) {
   }
   const binned = evs.filter((e) => e.bin).length;
   if (binned) parts.push(`moved ${binned === 1 ? (evs.length === 1 ? "the post" : "1 post") : `${binned === evs.length ? "the" : ""} ${binned} posts`.trim()} to the bin`);
-  const other = evs.filter((e) => !e.list && !e.bin);
+  const texts = evs.reduce((n, e) => n + (e.texts || 0), 0);
+  if (texts) parts.push(`kept ${texts === 1 ? "a post" : `${texts.toLocaleString()} posts`} as text and moved ${texts === 1 ? "its" : "their"} pictures and videos to the bin`);
+  const other = evs.filter((e) => !e.list && !e.bin && !e.texts);
   if (other.length) parts.push(`${other[0].did}${other.length > 1 ? ` (${other.length} posts)` : ""}`);
   return capital(joinWords(parts));
 }
@@ -1891,17 +1936,17 @@ function renderNotice() {
   const el = $("#notice");
   const seen = seenAt();
   if (!seen) { markSeen(); el.hidden = true; return; }
-  const fresh = state.activity.filter((e) => /^(rule|agent):/.test(e.by) && e.at > seen);
-  const agents = fresh.some((e) => agentName(e.by));
+  const fresh = state.activity.filter((e) => /^(rule:|agent:|sync$)/.test(e.by) && e.at > seen);
+  const others = fresh.some((e) => agentName(e.by) || e.texts), n = fresh.reduce((k, e) => k + (e.texts || 1), 0);
   if (!fresh.length) { el.hidden = true; return; }
   const byRule = new Map();
   for (const e of fresh) (byRule.get(e.by) || byRule.set(e.by, []).get(e.by)).push(e);
-  const binned = fresh.some((e) => e.bin && state.bin[e.post]);
-  el.innerHTML = `<div><h2>Since your last visit, ${agents ? `${fresh.length.toLocaleString()} ${fresh.length === 1 ? "change was" : "changes were"} made for you` : `your rules sorted ${fresh.length.toLocaleString()} new ${fresh.length === 1 ? "post" : "posts"}`}</h2>
-    <ul>${[...byRule].map(([by, evs]) => `<li><strong>${esc(ruleName(by) || agentName(by) || "A rule you deleted")}</strong>: ${esc(summarize(evs))}</li>`).join("")}</ul>
-    ${binned ? `<p class="why">Posts in the bin wait there until you empty it</p>` : ""}</div>
+  const binned = fresh.some((e) => e.bin && state.bin[e.post]) ? "bin" : fresh.some((e) => e.texts) && state.places.has("bin:media") ? "bin:media" : "";
+  el.innerHTML = `<div><h2>Since your last visit, ${others ? `${n.toLocaleString()} ${n === 1 ? "change was" : "changes were"} made for you` : `your rules sorted ${n.toLocaleString()} new ${n === 1 ? "post" : "posts"}`}</h2>
+    <ul>${[...byRule].map(([by, evs]) => `<li><strong>${esc(doneBy(by))}</strong>: ${esc(summarize(evs))}</li>`).join("")}</ul>
+    ${binned ? `<p class="why">What's in the bin waits there until you empty it</p>` : ""}</div>
     <div class="row"><button class="btn" type="button" data-panel="activity">See each one</button>
-    ${binned ? `<button class="btn" type="button" data-goto-view="bin">Open the bin</button>` : ""}
+    ${binned ? `<button class="btn" type="button" data-goto-view="${binned}">Open the bin</button>` : ""}
     <button class="linkish" type="button" data-notice-ok>Got it</button></div>`;
   el.hidden = false;
 }
@@ -2078,13 +2123,13 @@ function renderPanel() {
   } else if (state.panel === "activity") {
     $("#panel-title").textContent = "What was done";
     const evs = [...state.activity].reverse();
-    body.innerHTML = !evs.length ? `<p>Nothing yet. What you tell the AI to do, and what your rules do to new posts, shows up here</p>`
-      : `<p>Newest first: what you told the AI to do, and what your rules did to new posts in a sync</p><ol class="feed">${evs.map((e) => {
+    body.innerHTML = !evs.length ? `<p>Nothing yet. What you tell the AI to do, what your rules do to new posts and which ones are kept as text shows up here</p>`
+      : `<p>Newest first: what you told the AI to do, what your rules did to new posts, and which posts were kept as text</p><ol class="feed">${evs.map((e) => {
         const it = state.byId.get(e.post);
         const title = e.entry || e.title || (it ? titleOf(it) : "A post");
-        const who = e.by === "you" ? "You" : ruleName(e.by) || agentName(e.by) || "A rule you deleted";
-        const open = it && !state.deleted.has(it.id) && !/^\d+ posts$/.test(e.title || "") ? `<a href="#p/${encodeURIComponent(it.id)}" data-close-panel>Open</a>` : "<span></span>";
-        return `<li><span class="when">${when(e.at)}</span><div><p class="t">${esc(title)}</p><p class="d">${esc(who)}: ${esc(e.did)}</p></div>${open}</li>`;
+        const open = it && !state.deleted.has(it.id) && !/^\d+ posts$/.test(e.title || "") ? `<a href="#p/${encodeURIComponent(it.id)}" data-close-panel>Open</a>`
+          : e.texts && state.places.has("bin:media") ? `<button type="button" class="linkish" data-goto-view="bin:media">Open</button>` : "<span></span>";
+        return `<li><span class="when">${when(e.at)}</span><div><p class="t">${esc(title)}</p><p class="d">${esc(doneBy(e.by))}: ${esc(e.did)}</p></div>${open}</li>`;
       }).join("")}</ol>`;
   } else if (state.panel === "rules") {
     $("#panel-title").textContent = "Rules the AI learned";
@@ -2189,13 +2234,13 @@ function renderPicked() {
   bar.hidden = !state.picked;
   if (!state.picked) return;
   const n = state.picked.size, off = n ? "" : " disabled", all = state.list.length;
-  const inList = state.view.startsWith("list:");
+  const inList = state.view.startsWith("list:"), media = state.view === "bin:media";
   bar.innerHTML = `<strong>${n ? `${n.toLocaleString()} picked` : "Pick the ones you want"}</strong>
     ${n < all && all <= 500 ? `<button class="linkish" type="button" data-picked="all">All ${all.toLocaleString()}</button>` : ""}
     <span class="picked-acts">${inList ? "" : `<button class="act" type="button" data-picked="list" aria-haspopup="menu" aria-expanded="false"${off}>${icon(ICONS.list)}<span>List</span></button>
     <button class="act" type="button" data-picked="tag" aria-haspopup="menu" aria-expanded="false"${off}>${icon(ICONS.tag)}<span>Tag</span></button>
-    <button class="act" type="button" data-picked="move" aria-haspopup="menu" aria-expanded="false"${off}>${icon("M3 5h4l1.5 2H15v7H3z")}<span>Move</span></button>
-    ${state.view === "bin" ? `<button class="act" type="button" data-picked="restore"${off}>${icon(ICONS.back)}<span>Restore</span></button>` : `<button class="act" type="button" data-picked="bin"${off}>${icon(ICONS.bin)}<span>Bin</span></button>`}`}</span>
+    ${media ? "" : `<button class="act" type="button" data-picked="move" aria-haspopup="menu" aria-expanded="false"${off}>${icon("M3 5h4l1.5 2H15v7H3z")}<span>Move</span></button>`}
+    ${media || state.view === "bin" ? `<button class="act" type="button" data-picked="restore"${off}>${icon(ICONS.back)}<span>Restore</span></button>` : `<button class="act" type="button" data-picked="bin"${off}>${icon(ICONS.bin)}<span>Bin</span></button>`}`}</span>
     <button class="btn" type="button" data-picked="done">Done</button>`;
 }
 function doPicked(b) {
@@ -2204,6 +2249,7 @@ function doPicked(b) {
   if (what === "done") return pickSeveral(null);
   if (what === "all") return pickSeveral(new Set(state.list.map((x) => x.id)));
   if (what === "bin") return finish(() => binPosts(ids));
+  if (what === "restore" && state.view === "bin:media") return finish(() => setDisplay(ids, "media"));
   if (what === "restore") return finish(() => restorePosts(ids).then(() => toast(`${ids.length.toLocaleString()} back in the library`), () => {}));
   if (what === "list") return openMenu(b, listItems(its), (v) => finish(() => toList(its, v)));
   if (what === "move") return openMenu(b, placeItems(state.view), (to) => finish(() => (to === "bin" ? binPosts(ids) : setPlace(ids, to))));
@@ -2319,7 +2365,10 @@ document.addEventListener("click", (e) => {
       : null;
   }
   const goto = e.target.closest("[data-goto-view]");
-  if (goto) return look({ view: goto.dataset.gotoView, cat: "all", tag: "all" });
+  if (goto) {
+    $("#panel").close();
+    return look({ view: goto.dataset.gotoView, cat: "all", tag: "all" });
+  }
   if (e.target.closest("[data-clear]")) return clearLook();
   if (e.target.closest("[data-pick]")) return pickSeveral(new Set());
   if (e.target.closest("[data-reload]")) return location.reload();
@@ -2389,14 +2438,18 @@ document.addEventListener("click", (e) => {
     if (r) sure(`Delete the rule “${r.name}”?`, "New posts won't get it any more. What it already did stays", "Delete the rule").then((yes) => yes && setRule(r.id, { remove: true }));
     return;
   }
-  if (e.target.closest("#bulk-restore")) return restorePosts(state.list.map((x) => x.id)).catch(() => {});
+  if (e.target.closest("#bulk-restore")) {
+    const ids = state.list.map((x) => x.id);
+    return state.view === "bin:media" ? setDisplay(ids, "media") : restorePosts(ids).catch(() => {});
+  }
+  if (e.target.closest("[data-unbin]")) return setDisplay([state.openId], "media");
   if (e.target.closest("#bulk-drop-list")) return dropList(state.view.slice(5));
   const chip = e.target.closest(".chip[data-f]");
   if (chip) return look({ src: chip.dataset.v });
   if (e.target.closest("[data-open-add]")) return openAdd();
   if (e.target.closest("#bulk-delete")) {
     const ids = state.list.map((x) => x.id);
-    return state.view === "bin" ? emptyBin(ids) : deletePosts(ids);
+    return state.view === "bin" ? emptyBin(ids) : state.view === "bin:media" ? emptyMedia(ids) : deletePosts(ids);
   }
   const reveal = e.target.closest("[data-reveal]");
   if (reveal) {

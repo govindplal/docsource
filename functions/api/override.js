@@ -1,5 +1,5 @@
 // Saves your choices, overriding the AI's, for one post (`id`) or many (`ids`):
-// show as media or text (`display`, one post), keep in the library or hide (`keep`), and put
+// show as media or text (`display`), keep in the library or hide (`keep`), and put
 // posts in a group of your own (`group`, a name). null puts a choice back to the AI's.
 
 import { oneAtATime, readJSON, writeJSON } from "../../lib/actions.js";
@@ -41,8 +41,10 @@ async function save(env, ids, body) {
 
   if ("display" in body) {
     const overrides = await readJSON(env.MEDIA, "data/overrides.json", {});
-    if (body.display === "media" || body.display === "content") overrides[ids[0]] = body.display;
-    else delete overrides[ids[0]];
+    for (const id of ids) {
+      if (body.display === "media" || body.display === "content") overrides[id] = body.display;
+      else delete overrides[id];
+    }
     await writeJSON(env.MEDIA, "data/overrides.json", overrides);
     out.overrides = overrides;
   }

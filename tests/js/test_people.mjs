@@ -181,6 +181,9 @@ const syncAs = async (who, op, body) => { // each sync goes straight to the libr
   files.delete(`auth/sort-ai/${"a".repeat(64)}.json`);
   return r;
 };
+assert.equal((await syncAs(janeId, "texts", { events: [{ post: "ig:abc", title: "T", did: "kept as text", texts: 1, by: "you" }] })).logged, 1);
+const { id: _, at: __, ...line } = JSON.parse(J.env.MEDIA.files.get("data/activity.json")).events.at(-1);
+assert.deepEqual(line, { by: "sync", post: "ig:abc", title: "T", did: "kept as text", texts: 1 }, "What was done, in her own library");
 const fill = async (who, words) => { // the same save, in different libraries
   await syncAs(who, "words", { posts: [{ id: "ig:abc", platform: "ig", passages: [["caption", "", null, `${words} biriyani`]] }] });
   await syncAs(who, "about", { posts: [{ id: "ig:abc", platform: "ig", about: words, category: "Food", saved_at: 1766000000, visible: true, card: { title: words } }] });

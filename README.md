@@ -39,6 +39,8 @@ It takes a minute or two. The AI also picks a category and tags, and hides posts
 **Keeping it tidy**
 - Open anything and tell the AI what to do with it, such as "add this to places I want to visit and remove the post". It shows you a plan first, and can do the same for similar posts from then on
 - Removed things wait in the **Bin** until you empty it, so nothing disappears by accident
+- When the AI keeps a post as text, its pictures and videos go to **Binned media**. Each one opens the post it came from. Take it out, or delete the files for good and keep the text. Pictures you add yourself are never moved there
+- **⋯ → What was done** lists what your rules, your AIs and docsource did, and the home page tells you what happened while you were away
 
 **Thinking it through**
 - Type a question in the search box and press Enter: "how many of my saves mention pricing?", "which restaurants in Kochi did I save?", "where do these roadmaps disagree?". The chat opens beside your library and answers from what you saved. Counts are exact, and a button shows you the saves behind them

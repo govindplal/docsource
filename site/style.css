@@ -343,7 +343,7 @@ dialog::backdrop { background: rgb(10 12 14 / .72); }
 .linkish { background: none; border: 0; padding: 0; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; font-size: 14px; color: var(--muted); }
 .why { font-size: 13.5px; color: var(--muted); margin: 8px 0 0; max-width: 60ch; }
 .open-src { font-size: 14.5px; font-weight: 600; }
-.reveal { margin: 0 0 18px; }
+.reveal { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin: 0 0 18px; font-size: 14px; color: var(--muted); }
 .facts { margin: 24px 0 0; padding: 16px 0 0; border-top: 1px solid var(--rule); list-style: none; font-size: 13.5px; line-height: 1.5; color: var(--muted); }
 .facts li { max-width: 62ch; }
 
@@ -419,7 +419,8 @@ dialog::backdrop { background: rgb(10 12 14 / .72); }
   .top { transition: transform .22s var(--quick); }
   .top.away { transform: translateY(-101%); }
   .picks { display: none; }
-  #filter { display: inline-flex; margin-left: auto; max-width: 9.5rem; }
+  #filter { display: inline-flex; margin-left: auto; min-width: 0; max-width: 9.5rem; }
+  .reveal .linkish { min-height: 44px; }
   .filters { overflow: visible !important; }
   .go-add input { font-size: 16px; }
   .stage { max-height: 68dvh; min-height: 240px; }

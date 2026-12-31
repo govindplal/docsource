@@ -248,6 +248,62 @@ def purge_deleted(store: Store, items: dict[str, dict], queue: list) -> set[str]
     return gone
 
 
+def purge_media(store: Store, items: dict[str, dict]) -> int:
+    """Posts kept as text whose pictures and videos were deleted from the bin: the files go, the post
+    and its text stay. What it had (a video, three pictures) stays noted, without the files."""
+    asked = (store.get_json("data/deleted.json", None) or {}).get("media") or []
+    todo = [items[i] for i in asked if i in items and not i.startswith("up:")
+            and any(m.get("key") for m in items[i].get("media") or [])]
+
+    def remove(item: dict) -> None:
+        folder = "media/" + item["id"].replace(":", "/", 1) + "/"
+        for key in store.list(folder):
+            if not key.split("/")[-1].startswith("q"):  # a quoted post's pictures (q0.jpg) are still shown
+                store.delete(key)
+        item["media"] = [{k: v for k, v in m.items() if k not in ("key", "thumb", "poster")} for m in item["media"]]
+
+    done = 0
+    with ThreadPoolExecutor(16) as pool:
+        for job in [pool.submit(remove, item) for item in todo]:
+            try:
+                job.result()
+                done += 1
+            except Exception as e:  # it keeps its files' names, so the next run tries again
+                log(f"couldn't delete a post's media: {type(e).__name__}")
+    if done:
+        log(f"deleted the media of {done} posts kept as text, as asked on the site")
+    return done
+
+
+MANY_TEXTS = 10  # more than this in one run get one line together
+
+
+def say_kept_as_text(store: Store, items: dict[str, dict], site) -> int:
+    """Tell What was done which posts the AI newly kept as text, their pictures and videos now in the
+    bin (site/app.js mediaBinned decides the same way what's in there). Each post is told once."""
+    yours = store.get_json("data/overrides.json", {}) or {}
+    new = []
+    for i, it in items.items():
+        ai = it.get("ai") or {}
+        if (it.get("status") == "ok" and not it.get("told_text") and not i.startswith("up:") and i not in yours
+                and ai.get("display") == "content" and ai.get("content") and any(m.get("key") for m in it.get("media") or [])):
+            new.append(it)
+    if not new:
+        return 0
+    if len(new) > MANY_TEXTS:
+        events = [{"title": f"{len(new)} posts", "texts": len(new), "did": "kept as text, with their pictures and videos in the bin"}]
+    else:
+        def had(it: dict) -> str:
+            videos = [m for m in it["media"] if m.get("type") == "video"]
+            word = "picture" if not videos else "video" if len(videos) == len(it["media"]) else "picture and video"
+            return word if len(it["media"]) == 1 else "pictures and videos" if " " in word else word + "s"
+        events = [{"post": it["id"], "title": it["ai"].get("title") or "", "did": f"kept as text, with its {had(it)} in the bin"} for it in new]
+    site.call("texts", events=events)
+    for it in new:
+        it["told_text"] = True
+    return len(new)
+
+
 def update_not_saved(store: Store, items: dict[str, dict]) -> int:
     """Posts that aren't on the extension's latest full saved list (liked, never saved, or unsaved
     since) are listed in data/not_saved.json, and the site hides them. Nothing is deleted.
@@ -306,6 +362,7 @@ def sync() -> dict:
 
     # 0. Posts deleted on the site go for good
     gone = purge_deleted(store, items, queue)
+    purge_media(store, items)
 
     # 1. New files in the inbox (read again during the run, so links sent mid-run aren't left waiting)
     queued = {l.key for l in queue}
@@ -471,6 +528,14 @@ def sync() -> dict:
                 if time.time() - last_save > 45:
                     save()
                     last_save = time.time()
+
+    # For What was done: the posts kept as text
+    try:
+        from . import search
+
+        say_kept_as_text(store, items, search.Site(analyze._site_proof))
+    except Exception as e:
+        log(f"what was done: not told this run ({type(e).__name__}: {str(e)[:200]})")
 
     # 4. The search index: words for every post, meaning and pictures for the library
     search_counts = None

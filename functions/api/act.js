@@ -5,6 +5,7 @@
 //   op "bin"        move posts to the bin: { ids }
 //   op "restore"    take posts out of the bin: { ids }
 //   op "empty"      delete everything in the bin (or just { ids }) for good: the sync removes their media
+//   op "empty-media"  the same for the pictures and videos of posts kept as text: { ids }. The text stays
 //   op "unlist"     remove an entry from a list (its photos go too): { list, entry }
 //   op "drop-list"  delete a whole list and its photos: { list }
 //   op "rule"       turn a rule on or off: { rule, enabled }; or delete it: { rule, remove: true }
@@ -65,10 +66,18 @@ async function act(env, body) {
         const ids = Array.isArray(body.ids) ? body.ids.map(String).filter((id) => bin.ids[id]) : Object.keys(bin.ids);
         const deleted = await readJSON(B, "data/deleted.json", {});
         const all = [...new Set([...(deleted.ids || []), ...ids])];
-        await writeJSON(B, "data/deleted.json", { ids: all, updated_at: Date.now() });
+        await writeJSON(B, "data/deleted.json", { ...deleted, ids: all, updated_at: Date.now() });
         for (const id of ids) delete bin.ids[id];
         await writeJSON(B, "data/bin.json", bin);
         return json({ ok: true, deleted: ids.length, changed: { bin } });
+      }
+      case "empty-media": {
+        // Not pictures you uploaded: there's no other copy of those
+        const ids = (body.ids || []).map(String).filter((id) => ID.test(id) && !id.startsWith("up:")).slice(0, 20000);
+        if (!ids.length) return json({ error: "Send the ids" }, 400);
+        const deleted = await readJSON(B, "data/deleted.json", {});
+        await writeJSON(B, "data/deleted.json", { ...deleted, media: [...new Set([...(deleted.media || []), ...ids])], updated_at: Date.now() });
+        return json({ ok: true, deleted: ids.length });
       }
       case "unlist":
       case "drop-list": {

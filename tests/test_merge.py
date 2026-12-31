@@ -3,7 +3,7 @@ import tempfile
 import unittest
 
 from pipeline.links import Link
-from pipeline.run import merge_browser_results, purge_deleted, update_not_saved
+from pipeline.run import merge_browser_results, purge_deleted, purge_media, say_kept_as_text, update_not_saved
 from pipeline.store import LocalStore
 
 
@@ -63,6 +63,53 @@ class MergeTests(unittest.TestCase):
         self.assertEqual([l.key for l in queue], ["ig:C"])
         self.assertEqual(store.list("media/ig/A/"), [])
         self.assertEqual(store.list("media/ig/B/"), ["media/ig/B/0.jpg"])
+
+    def test_purge_media_keeps_the_text(self):
+        store = LocalStore(tempfile.mkdtemp())
+        for key in ("ig/A/0.mp4", "ig/A/0.poster.jpg", "ig/A/frames/0_3.0.jpg", "ig/A/q0.jpg", "ig/AB/0.jpg", "up/U/0.jpg"):
+            store.put_bytes("media/" + key, b"x")
+        store.put_json("data/deleted.json", {"ids": [], "media": ["ig:A", "up:U", "ig:gone"]})
+        items = {"ig:A": {"id": "ig:A", "ai": {"content": "Notes"}, "media": [
+                     {"type": "video", "duration": 9, "key": "media/ig/A/0.mp4", "poster": "media/ig/A/0.poster.jpg"}]},
+                 "up:U": {"id": "up:U", "media": [{"type": "image", "key": "media/up/U/0.jpg"}]}}
+        self.assertEqual(purge_media(store, items), 1)
+        self.assertEqual(items["ig:A"], {"id": "ig:A", "ai": {"content": "Notes"}, "media": [{"type": "video", "duration": 9}]})
+        # The quoted post's picture, another post's and one you uploaded stay
+        self.assertEqual(sorted(store.list("media/")), ["media/ig/A/q0.jpg", "media/ig/AB/0.jpg", "media/up/U/0.jpg"])
+        self.assertEqual(purge_media(store, items), 0)
+
+    def test_a_failed_delete_is_tried_again(self):
+        store = LocalStore(tempfile.mkdtemp())
+        store.put_bytes("media/ig/A/0.jpg", b"x")
+        store.put_json("data/deleted.json", {"media": ["ig:A"]})
+        items = {"ig:A": {"id": "ig:A", "media": [{"type": "image", "key": "media/ig/A/0.jpg"}]}}
+        delete, store.delete = store.delete, lambda key: 1 / 0
+        self.assertEqual(purge_media(store, items), 0)
+        self.assertTrue(items["ig:A"]["media"][0]["key"])
+        store.delete = delete
+        self.assertEqual(purge_media(store, items), 1)
+
+    def test_kept_as_text_is_told_once(self):
+        store, told = LocalStore(tempfile.mkdtemp()), []
+
+        class Site:
+            def call(self, op, **body):
+                told.append((op, body["events"]))
+
+        def post(i, display="content", kinds=("video",), **more):
+            return {"id": i, "status": "ok", "ai": {"display": display, "content": "Notes", "title": "T"},
+                    "media": [{"type": k, "key": "k"} for k in kinds], **more}
+        store.put_json("data/overrides.json", {"ig:mine": "media"})
+        items = {p["id"]: p for p in (post("ig:1"), post("ig:2", kinds=("image", "image")), post("ig:3", "media"),
+                                      post("ig:mine"), post("up:4", kinds=("image",)), post("ig:5", ai={"display": "content"}))}
+        self.assertEqual(say_kept_as_text(store, items, Site()), 2)
+        self.assertEqual([(e["post"], e["did"]) for e in told[0][1]],
+                         [("ig:1", "kept as text, with its video in the bin"), ("ig:2", "kept as text, with its pictures in the bin")])
+        self.assertEqual(say_kept_as_text(store, items, Site()), 0)
+        items.update({p["id"]: p for p in (post(f"x:{n}") for n in range(11))})
+        self.assertEqual(say_kept_as_text(store, items, Site()), 11)
+        self.assertEqual([(e["title"], e["texts"]) for e in told[1][1]], [("11 posts", 11)])
+        self.assertEqual(len(told), 2)
 
 
 if __name__ == "__main__":
