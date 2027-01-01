@@ -115,7 +115,7 @@ The library is one file, newest first, and it's big. `library()` in `site/app.js
 
 1. **The guess.** The AI gets the signs of the last weeks: memories, questions and opened saves, messages to Claude Code by folder, edited documents, and commits in your public repositories (`pipeline/code.py`, by repository, because commits an agent makes carry its name). Saves are there too, but the code drops a guess that rests on them alone, or on fewer than two signs
 2. **Said and done.** What you said you'd do is added from your memories. It's closed only by a later sign, never by the words that promised it, and the sign is kept as the proof
-3. **The picks**, for each thing it found: four searches, then the AI chooses up to three saves, or none. One you opened isn't picked again, and one shown on three days without being opened gives up its place
+3. **The picks**, for each thing it found: six searches of a few words each, because a sentence matches nothing, then the AI chooses up to three saves, or none. One you opened isn't picked again, and one shown on three days without being opened gives up its place
 
 **Notifications** (`lib/push.js`, `site/sw.js`): on each device's own Monday morning if something fits, and for the owner when the sync has stopped for six hours. The push has no content. The device asks the site what to show
 

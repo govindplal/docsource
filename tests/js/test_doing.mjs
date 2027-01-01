@@ -36,7 +36,7 @@ assert.deepEqual((await working(env, TODAY)).doing, []);
 await remember(env, [{ text: "Will put the bakery's website online on Saturday", project: "bakery", at: "2027-01-01" }, { text: "Decided the bakery takes orders by email", project: "bakery", at: "2027-01-02" }], "Claude");
 await sign(env, "code", "bakery", TODAY - DAY);
 answers = [{ doing: [
-  { what: "getting the bakery's website ready to launch.", because: [1, 2, 2], searches: ["first orders small shop"], same_as: 0 },
+  { what: "getting the bakery's website ready to launch.", because: [1, 2, 2], searches: ["first orders small shop that bakes bread"], same_as: 0 },
   { what: "learning about shops", because: [99], searches: ["shops"], same_as: 0 }] }, // no real reasons: dropped
 { add: [{ n: 2, text: "Put the bakery's website online" }, { n: 50, text: "Made up" }], close: [] },
 { picks: [{ n: 1, why: "How a small shop got its first ten orders." }, { n: 1, why: "Again" }, { n: 40, why: "Made up" }] }];
@@ -47,6 +47,8 @@ assert.deepEqual(doing.map((d) => d.what), ["getting the bakery's website ready 
 assert.equal(doing[0].saves.length, 1);
 assert.equal(doing[0].saves[0].why, "How a small shop got its first ten orders");
 assert.deepEqual(said.map((s) => [s.text, s.state]), [["Put the bakery's website online", "open"]]);
+assert.match(asked.at(-1), /WHAT THEY SAID ABOUT IT BEFORE\n.*bakery/);
+assert.deepEqual(JSON.parse((await env.DB.prepare("SELECT searches FROM doing").first()).searches), ["first orders small shop"]); // a sentence finds nothing
 assert.match(asked.at(-3), /Worked with Claude Code in bakery: 1 message/);
 assert.match(asked.at(-3), /Changed the code of bakery: Checkout page works/);
 assert.match(await summary(env), /These days they're.*\n- getting the bakery's website/);
