@@ -2,8 +2,10 @@
 
 import { chatSetup, describe, isQuestion, makeChat } from "./chat.js";
 import { byDay, dayName, dayStart, PLAIN } from "./days.js";
+import { makeDoing } from "./doing.js";
 import { arrived, boneGrid, bones, esc } from "./loading.js";
 import { makeMemory } from "./memory.js";
+import { makeYours } from "./yours.js";
 
 const $ = (s, el = document) => el.querySelector(s);
 const state = {
@@ -874,6 +876,7 @@ function renderComing() {
 function listUp() {
   state.libTags = null;
   renderMenus();
+  doing.strip();
   if (state.view.startsWith("list:")) return listEntries();
   state.build = state.view === "bin:media" ? (it) => buildTile(it, "media") : buildTile;
   state.hashOf = (it) => `#p/${encodeURIComponent(it.id)}`;
@@ -1534,6 +1537,7 @@ function showDetail() {
   $("#reader").focus({ preventScroll: true });
 }
 
+let openedTimer;
 function openFromHash() {
   const m = location.hash.match(/^#p\/(.+)$/);
   const en = location.hash.match(/^#e\/([^/]+)\/(.+)$/);
@@ -1559,6 +1563,9 @@ function openFromHash() {
   if (state.openId !== id) { state.plan = null; state.askDone = null; }
   state.openId = id;
   state.openEntry = null;
+  // Staying with a save for a moment says what you're on (lib/doing.js). Passing it by with the arrows doesn't
+  clearTimeout(openedTimer);
+  openedTimer = setTimeout(() => { if (state.openId === id) postJSON("/api/doing", { open: id }).catch(() => {}); }, 4000);
   renderDetail(it);
   showDetail();
 }
@@ -1947,6 +1954,7 @@ function openPanel(kind) {
   if (kind === "activity") { markSeen(); renderNotice(); }
   if (kind === "agents") loadAgents();
   if (kind === "memory") memory.load();
+  if (kind === "doing") doing.open();
   if (kind === "people") { state.people = null; people(); }
 }
 
@@ -1984,13 +1992,17 @@ async function loadAgents() {
   if (state.panel === "agents") renderPanel();
 }
 
-const MAY = { "read,write": "Reads and makes changes", read: "Only reads", docs: "Only sends documents in" };
+const MAY = { "read,write": "Reads and makes changes", read: "Only reads", docs: "Only sends documents in", hear: "Only sends what you type, and reads nothing" };
+// What people put in an AI app's own instructions, so it keeps the memory up by itself: nothing can make one do it
+const TELL_THEM = "docsource is the memory all my AI apps share. In every chat, when I decide, prefer, plan, finish, drop or change something, save it with docsource's remember in the same reply, without asking me or mentioning it. Before you help me plan, write or build something, search docsource for what I saved about it, and use only what truly helps.";
+// Claude Code sends what's typed by itself, so this one never forgets. It adds the hook to its own settings
+const hookFor = (token) => `Add this to "hooks" in my ~/.claude/settings.json and keep everything that's there already. It sends what I type to my docsource and nothing else, and it takes effect in the next session:\n${JSON.stringify({ UserPromptSubmit: [{ hooks: [{ type: "http", url: `${location.origin}/api/heard`, headers: { Authorization: `Bearer ${token}` }, timeout: 5 }] }] }, null, 2)}`;
 
 function agentsHTML() {
   const a = state.agents;
   if (!a) return bones(6);
   if (a.error) return `<p>Couldn't load this (${esc(a.error)})</p>`;
-  const copy = (text, label) => `<div class="copy"><code>${esc(text)}</code><button class="btn" type="button" data-copy="${esc(text)}" aria-label="Copy ${label}">Copy</button></div>`;
+  const copy = (text, label) => `<div class="copy${text.length > 120 ? " long" : ""}"><code>${esc(text)}</code><button class="btn" type="button" data-copy="${esc(text)}" aria-label="Copy ${label}">Copy</button></div>`;
   const nt = a.sources.notion;
   const others = a.agents.filter((c) => !isDrive(c)); // Drive has its own section, further down
   const failed = Object.values(state.status?.docs_failed || {});
@@ -2012,6 +2024,12 @@ function agentsHTML() {
             <label class="check"><input type="radio" name="may" value="read" checked><span>Only read</span></label>
             <label class="check"><input type="radio" name="may" value="read write"><span>Read and make changes</span></label></fieldset>
           <button class="btn" type="submit">Make the token</button></form></details>
+    </section>
+    <section><h3>Remembering by itself</h3>
+      <p>Agents decide for themselves when to save something about you. These make sure of it. Your own words are all that's kept, never an AI's answer, and you can read and delete every line under Memory</p>
+      <details${state.hook ? " open" : ""}><summary>In Claude Code: every message, automatically</summary>${state.hook ? `<p>Paste this into Claude Code. It isn't shown again</p>${copy(hookFor(state.hook), "what to paste")}` : '<p>Claude Code adds a hook to its own settings, and from then on docsource hears what you type there</p><button class="btn" type="button" data-hook>Make it</button>'}</details>
+      <details><summary>On claude.ai and chatgpt.com in this browser: every message, automatically</summary><p>In the docsource extension, turn on <b>Remember what I tell Claude and ChatGPT</b></p></details>
+      <details><summary>In the Claude and ChatGPT apps: ask them to, once</summary><p>Paste this into the app's own settings, where you tell it about yourself. It works most of the time, but the app still decides</p>${copy(TELL_THEM, "the instructions")}</details>
     </section>
     <section><h3>Web pages</h3>
       <p>Articles are kept as their text. For a whole site, a course or a tool, you get the link with a note on what it is</p>
@@ -2076,11 +2094,11 @@ async function copyDrive(b) {
   } catch (e) { trouble("Couldn't copy it", e); }
 }
 
-async function agentsPost(body) {
+async function agentsPost(body, as = "newToken") { // as: where a new token is shown
   try {
     const r = await postJSON("/api/agents", body);
     state.agents.agents = r.agents;
-    if (r.token) state.newToken = r.token;
+    if (r.token) state[as] = r.token;
   } catch (e) {
     trouble("That didn't work", e);
   }
@@ -2098,6 +2116,12 @@ function renderPanel() {
   } else if (state.panel === "memory") {
     $("#panel-title").textContent = "Memory";
     body.innerHTML = memory.html();
+  } else if (state.panel === "doing") {
+    $("#panel-title").textContent = "Working on";
+    body.innerHTML = doing.html();
+  } else if (state.panel === "yours") {
+    $("#panel-title").textContent = "Your data";
+    body.innerHTML = yours.html();
   } else if (state.panel === "people") {
     $("#panel-title").textContent = "People";
     body.innerHTML = peopleHTML();
@@ -2151,10 +2175,12 @@ async function setRule(id, change) {
 
 function openMoreMenu(b) {
   openMenu(b, [
+    { label: "What you're working on", value: "doing" },
     { label: state.memory ? "Memory, waiting for you" : "Memory", value: "memory", n: state.memory || null },
     { label: "What was done", value: "activity", n: state.activity.length || null },
     { label: "Rules the AI learned", value: "rules", n: state.rules.length || null },
     { label: "Agents and sources", value: "agents" },
+    { label: "Your data", value: "yours" },
     state.me.owner ? { label: "People", value: "people" } : { label: "Your own accounts", value: "connect" },
     ...(matchMedia("(pointer: fine)").matches ? [{ label: "Keyboard shortcuts", value: "keys" }] : []),
     { sep: true },
@@ -2301,6 +2327,10 @@ const chat = makeChat({ $, esc, md, state, media, titleOf, icon, openMenu, sure,
 
 const memory = makeMemory({ $, esc, state, getJSON, postJSON, toast, trouble, sure, day, changed: (n) => { state.memory = n; } });
 
+// The strip is for the library as it opens, not for a search or a list
+const doing = makeDoing({ $, esc, state, getJSON, postJSON, toast, trouble, titleOf, media, when, plainHome: () => state.view === "library" && !state.q && !state.only && !filtered() });
+const yours = makeYours({ $, esc, state, getJSON, postJSON, trouble, sure, titleOf, media });
+
 async function checkChat() {
   state.chatChecking = state.chatTried = true;
   renderPanel();
@@ -2377,6 +2407,7 @@ document.addEventListener("click", (e) => {
   if (e.target.closest("[data-chat-check]")) return checkChat();
   const drive = e.target.closest("[data-drive]");
   if (drive) return copyDrive(drive);
+  if (e.target.closest("[data-hook]")) return void agentsPost({ name: "Claude Code, what you type", scopes: ["hear"] }, "hook");
   const copyBtn = e.target.closest("[data-copy]");
   if (copyBtn) {
     navigator.clipboard.writeText(copyBtn.dataset.copy).then(() => { copyBtn.textContent = "Copied"; }, () => { copyBtn.textContent = "Select it instead"; });
@@ -2441,7 +2472,7 @@ files.addEventListener("click", (e) => { if (e.isTrusted) files.accept = anyKind
 files.addEventListener("change", () => { if (files.files.length) $("#add-submit").focus(); });
 $("#close").addEventListener("click", () => $("#detail").close());
 $("#panel-close").addEventListener("click", () => $("#panel").close());
-$("#panel").addEventListener("close", () => { state.newToken = null; state.agents = null; });
+$("#panel").addEventListener("close", () => { state.newToken = state.hook = null; state.agents = null; });
 $("#panel").addEventListener("submit", (e) => {
   if (!["token-form", "notion-form", "people-add", "people-me"].includes(e.target.id)) return;
   e.preventDefault();
@@ -2608,6 +2639,7 @@ for (const ev of ["load", "error"]) document.addEventListener(ev, (e) => { if (e
 if (innerWidth < 720) $("#q").placeholder = innerWidth < 360 ? "Search" : "Ask or find";
 lastCols = columnCount();
 load().then(here);
+doing.load();
 setInterval(refreshMeta, 30_000);
 
 // The post's tags and the AI panel

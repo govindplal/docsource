@@ -10,6 +10,7 @@
 
 import { readJSON, writeJSON } from "../../lib/actions.js";
 import { ask, linesOf } from "../../lib/ask.js";
+import { sign } from "../../lib/doing.js";
 import { hear, summary } from "../../lib/memory.js";
 import { ID } from "../../lib/ids.js";
 import { callModal } from "../../lib/modal.js";
@@ -108,7 +109,7 @@ export async function onRequestPost({ request, data: { env }, waitUntil }) {
     if (message.length > 8000) return json({ error: "That's too long: keep it under 8,000 characters" }, 400);
     if (!CHAT.test(body.id)) return json({ error: "Unknown chat" }, 400);
     const about = ID.test(body.about?.id) ? { id: body.about.id, title: String(body.about.title || "").replace(/\s+/g, " ").slice(0, 200) } : null;
-    if (env.DB) waitUntil?.(hear(env, message).catch(() => {}));
+    if (env.DB) waitUntil?.(Promise.allSettled([hear(env, message), sign(env, "ask", message)]));
     const what = { origin: new URL(request.url).origin, id: body.id, message, about, zone: String(body.zone || "").slice(0, 60),
       claudeToo: body.with !== "docsource", later: (p) => waitUntil?.(p) };
     return new Response(stream(env, what, request.signal), { headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store, no-transform" } });

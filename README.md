@@ -36,6 +36,12 @@ It takes a minute or two. The AI also picks a category and tags, and hides posts
 - **Connected to** shows other things you saved about the same idea, and why. The connections make themselves. Press × on one that's wrong and it won't come back, or connect anything else yourself
 - **Pick several** to list, tag, move or bin them together
 
+**What you're working on**
+- docsource works it out every night from what you tell your AI apps, your documents, and what you ask and open here. You never type it in. When something you saved long ago fits, it's at the top of the library with the reason, and when nothing does, nothing shows
+- It also keeps what you said you'd do, and notices when you did it. Talking about something never counts as doing it
+- Wrong? Press **Not this** and it won't guess that again. **⋯ → What you're working on** shows all of it, with why it thinks so
+- There you can also turn on a notification for Monday mornings, with the saves that fit your week. On an iPhone, add docsource to your Home Screen first
+
 **Keeping it tidy**
 - Open anything and tell the AI what to do with it, such as "add this to places I want to visit and remove the post". It shows you a plan first, and can do the same for similar posts from then on
 - Removed things wait in the **Bin** until you empty it, so nothing disappears by accident
@@ -50,9 +56,13 @@ It takes a minute or two. The AI also picks a category and tags, and hides posts
 **It remembers you**
 - Tell docsource's chat, or an AI app you connected, how you like things, what you're working on or what changed, and every one of them knows it next time. **⋯ → Memory** shows all of it
 - It keeps a short summary of you: what's always true, what's going on now, and what it worked out from separate things you said, each with its reasons. New lines wait there until you keep them. You can change or forget anything
+- AI apps decide for themselves when to save something. To be sure of it, open **⋯ → Agents and sources → Remembering by itself**: Claude Code can send every message you type, and the extension can do the same on claude.ai and chatgpt.com. Only your own words are kept, never the answers
 
 **With Claude or another AI app**
 - Let it search your library, save things for you and share one memory of you with your other AI apps. In the app, add your site's address with `/mcp` at the end, such as `https://docsource.pages.dev/mcp`, as a custom connector. Then sign in and choose whether it may make changes. It can never delete anything for good
+
+**Taking it with you**
+- **⋯ → Your data** downloads your saves, documents, notes, memory and latest chats as one ZIP. Pictures and videos aren't in it. People you let in can delete everything of theirs there too
 
 ## Setting it up
 
@@ -151,7 +161,7 @@ Someone you remove can't get in any more. Their library is still in their own ac
 
 ## Is it private?
 
-Yes. The site opens only with your password, or to people you let in, who each see only their own library. Yours sits in your own Cloudflare storage. This repo holds only the code. To read and sort what you save, it's processed by Cloudflare's AI, and by Modal if you set it up. The chat's own AI runs on Cloudflare too. If you choose Claude there, what it looks up to answer you goes to Anthropic, through your Modal account. AI apps see your library only if you connect them, and you can disconnect them at any time
+Yes. The site opens only with your password, or to people you let in, who each see only their own library. Yours sits in your own Cloudflare storage. Notifications are sent empty, and your phone asks the site what to show, so nothing you saved passes through Google or Apple. This repo holds only the code. To read and sort what you save, it's processed by Cloudflare's AI, and by Modal if you set it up. The chat's own AI runs on Cloudflare too. If you choose Claude there, what it looks up to answer you goes to Anthropic, through your Modal account. AI apps see your library only if you connect them, and you can disconnect them at any time
 
 Curious how it works inside? See [How docsource works](docs/how-it-works.md)
 

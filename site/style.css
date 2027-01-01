@@ -583,6 +583,25 @@ dialog::backdrop { background: rgb(10 12 14 / .72); }
 .notice li + li { margin-top: 2px; }
 .notice .row { margin-left: auto; }
 
+/* What you're working on: a strip of the saves that fit it */
+.doing { display: block; }
+.doing-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 4px 20px; }
+.doing h2 { margin: 0; text-wrap: balance; }
+.doing .row { gap: 6px 18px; }
+.week { margin: 8px 0 0; font-size: 14.5px; line-height: 1.5; max-width: 78ch; }
+.week b { font-weight: 620; }
+.notice .fits, .fits { max-width: none; list-style: none; margin: 12px 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr)); gap: 6px 22px; }
+.notice .fits li + li { margin: 0; }
+.fits a { display: flex; gap: 12px; min-height: 56px; padding: 6px 0; text-decoration: none; }
+.fits img { flex: none; width: 56px; height: 56px; object-fit: cover; border-radius: var(--r-media); background: var(--table); }
+.fits a > span { min-width: 0; font-size: 14px; line-height: 1.4; color: var(--muted); }
+.fits b { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; font-size: 15px; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.fits b + span { display: block; }
+@media (hover: hover) { .fits a:hover b { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; } }
+.panel-body .fits { grid-template-columns: minmax(0, 1fr); margin: 4px 0 8px; }
+.panel-body .rule-top + .fits { margin-top: 2px; }
+.rules .row { margin-top: 8px; }
+
 /* Panels: what was done, and the rules */
 .panel { width: min(640px, 94vw); max-height: min(780px, 90vh); border: 0; border-radius: var(--r-panel); background: var(--paper); padding: 0; }
 .panel-inner { display: flex; flex-direction: column; max-height: min(780px, 90vh); }
@@ -628,6 +647,7 @@ dialog::backdrop { background: rgb(10 12 14 / .72); }
   .pick { white-space: nowrap; padding: 8px 7px 12px; }
   .notice { padding: 14px 14px 12px; }
   .notice .row { margin-left: 0; }
+  .doing .row .linkish { min-height: 44px; }
   .feed li { grid-template-columns: minmax(0, 1fr) auto; }
   .feed .when { grid-column: 1 / -1; }
   .panel { width: 100vw; max-width: none; max-height: 92dvh; margin: auto 0 0; border-radius: 14px 14px 0 0; }
@@ -656,11 +676,15 @@ dialog::backdrop { background: rgb(10 12 14 / .72); }
 .panel-body section .rules li:first-child { padding-top: 6px; }
 .panel-body section .rules .t { color: var(--ink); }
 .panel-body section .rules .linkish { margin: 0; }
+.panel-body section .rules li:last-child { border-bottom: 0; }
+.rule-top .linkish { flex: none; white-space: nowrap; }
 .panel-body section .rules .d { margin: 0; }
 .panel-body summary { cursor: pointer; font-size: 14.5px; font-weight: 560; padding: 6px 0; }
 .panel-body details[open] summary { margin-bottom: 6px; }
 .copy { display: flex; gap: 8px; margin: 0 0 12px; }
 .copy code { flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap; padding: 10px 12px; background: var(--table); border-radius: var(--r-control); font-size: 13.5px; }
+.copy.long { display: grid; justify-items: start; }
+.copy.long code { width: 100%; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
 .token { margin: 14px 0; padding: 14px 14px 2px; border: 1px solid var(--pencil); border-radius: var(--r-control); }
 .token b { color: var(--ink); }
 .steps { margin: 0 0 8px; padding-left: 1.3em; font-size: 14.5px; max-width: 62ch; }

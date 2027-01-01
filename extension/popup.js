@@ -20,6 +20,7 @@ async function render() {
     $("auto").checked = !!s.auto;
     $("every").value = String(s.everyHours);
   }
+  $("listen").checked = st.listening;
   const parts = [];
   if (x.importing) parts.push(`Importing from ${x.importing === "x" ? "X" : "Instagram"}: ${x.importCount || 0} found so far`);
   else if (x.checkingSince) parts.push("Checking your bookmarks and Saved page now");
@@ -41,6 +42,13 @@ $("page").onclick = async () => {
   const r = await ask({ type: "save-page", tab: { id: tab.id, url: tab.url, title: tab.title } });
   $("page-msg").textContent = r?.error || "Saved. The AI reads it now, and it's in your library in a few minutes";
   $("page").disabled = !r?.error;
+};
+// Chrome only asks while you're pressing something, so it's asked here and not in the background
+$("listen").onchange = async (e) => {
+  const on = e.target.checked;
+  const may = !on || await chrome.permissions.request({ origins: ["https://claude.ai/*", "https://chatgpt.com/*"] });
+  if (may) await ask({ type: "listen", on });
+  render();
 };
 $("check").onclick = async () => { await ask({ type: "check-now" }); render(); };
 $("send").onclick = async () => { await ask({ type: "send-now" }); render(); };

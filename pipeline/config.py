@@ -38,6 +38,8 @@ MAX_AUDIO_MINUTES = float(env("MAX_AUDIO_MINUTES", "8"))
 # Notion pages come in when this is set: a personal access token (or an internal connection's, for some pages only)
 # It's the owner's: anyone else's is with their library (config/notion.json)
 NOTION_TOKEN = None if PERSON else env("NOTION_TOKEN")
+# Whose public repositories say what the owner is working on (pipeline/code.py). GitHub sets this itself in Actions
+CODE_OF = None if PERSON else env("GITHUB_REPOSITORY_OWNER")
 NOTION_MINUTES = float(env("NOTION_MINUTES", "30"))  # at most this long a run, the rest next time
 
 R2_ACCOUNT_ID = env("R2_ACCOUNT_ID")

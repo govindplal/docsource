@@ -86,6 +86,7 @@ jobs:
       CF_VISION_MODEL: ${{ vars.CF_VISION_MODEL || '@cf/google/gemma-4-26b-a4b-it' }}
       CF_SPEECH_MODEL: ${{ vars.CF_SPEECH_MODEL || '@cf/openai/whisper-large-v3-turbo' }}
       NOTION_TOKEN: ${{ matrix.who == 'owner' && secrets.NOTION_TOKEN || '' }}   # optional: brings in the Notion pages you share with it. Anyone else's is with their library
+      GH_TOKEN: ${{ github.token }}   # only reads public repositories (pipeline/code.py), where the limit is higher with a token
       NOTION_MINUTES: ${{ vars.NOTION_MINUTES || '30' }}
       SEARCH_MINUTES: ${{ inputs.search_minutes || vars.SEARCH_MINUTES || '40' }}
     steps:

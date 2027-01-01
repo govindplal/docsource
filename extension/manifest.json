@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "docsource sync",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "Sends your X bookmarks, Instagram saves and useful web pages to your docsource library",
   "permissions": [
     "alarms",
@@ -15,6 +15,10 @@
     "https://twitter.com/*",
     "https://www.instagram.com/*",
     "https://docsource.pages.dev/*"
+  ],
+  "optional_host_permissions": [
+    "https://claude.ai/*",
+    "https://chatgpt.com/*"
   ],
   "background": {
     "service_worker": "background.js"

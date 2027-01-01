@@ -224,6 +224,29 @@ async function savePage(tab) {
   }
 }
 
+// What you type to Claude and ChatGPT, if you turned it on (listen.js). Chrome asks you for those two sites then, and
+// forgets them when you turn it off
+const AI_SITES = { origins: ["https://claude.ai/*", "https://chatgpt.com/*"] };
+const listening = async () => (await chrome.scripting.getRegisteredContentScripts({ ids: ["listen"] })).length > 0;
+async function listen(on) {
+  if (on === (await listening())) return;
+  if (on) await chrome.scripting.registerContentScripts([{ id: "listen", matches: AI_SITES.origins, js: ["listen.js"], runAt: "document_idle" }]).catch(() => {}); // asked twice at once
+  else { await chrome.scripting.unregisterContentScripts({ ids: ["listen"] }); await chrome.permissions.remove(AI_SITES); }
+}
+// From what Chrome says and not from the popup, which its question can close. An update of the extension drops the script
+// and keeps the permission
+const follow = async () => listen(await chrome.permissions.contains(AI_SITES));
+chrome.permissions.onAdded.addListener(follow);
+chrome.permissions.onRemoved.addListener(follow);
+chrome.runtime.onInstalled.addListener(follow);
+
+// shortcut: one that can't be sent is lost, not kept for later. Worth a queue if people are often signed out
+async function heard({ text, by }) {
+  const { site } = await settings();
+  const res = await fetch(`${site.replace(/\/+$/, "")}/api/memory`, { method: "POST", credentials: "include", headers: { "content-type": "application/json" }, body: JSON.stringify({ heard: text, by }) }).catch(() => null);
+  if (res?.status === 401) await log({ error: "Signed out of docsource: open your site in this Chrome and sign in", errorAt: Date.now() });
+}
+
 chrome.runtime.onMessage.addListener((msg, sender, reply) => {
   (async () => {
     switch (msg?.type) {
@@ -246,7 +269,7 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         return reply({ ok: true });
       case "get-state": {
         const { status = {}, pending = [], sent = {} } = await get(["status", "pending", "sent"]);
-        return reply({ settings: await settings(), status, pending: pending.length, sent: Object.keys(sent).length });
+        return reply({ settings: await settings(), listening: await listening(), status, pending: pending.length, sent: Object.keys(sent).length });
       }
       case "save-settings": {
         const s = await settings();
@@ -254,6 +277,12 @@ chrome.runtime.onMessage.addListener((msg, sender, reply) => {
         await schedule();
         return reply({ ok: true });
       }
+      case "listen":
+        await listen(msg.on);
+        return reply({ ok: true });
+      case "heard":
+        if (await listening()) await heard(msg); // a page opened before it was turned off
+        return reply({ ok: true });
       case "save-page":
         return reply(await savePage(msg.tab));
       case "check-now":

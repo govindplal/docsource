@@ -11,7 +11,7 @@ const O = "https://docsource.example", FN = new URL("../../functions/", import.m
 
 // Only the gate may touch the site's own env. Everything else gets a library from it, and the doors with their own
 // tokens and keys look up whose
-const doors = ["mcp.js", "api/ingest.js"];
+const doors = ["mcp.js", "api/ingest.js", "api/heard.js"];
 const routes = {};
 for (const f of readdirSync(FN, { recursive: true }).filter((n) => n.endsWith(".js") && n !== "_middleware.js")) {
   const code = readFileSync(new URL(f, FN), "utf8");
@@ -95,7 +95,7 @@ const kept = () => JSON.stringify([...env.MEDIA.files].filter(([k]) => !k.starts
   + JSON.stringify([...env.VECTORS.all]);
 const empty = kept(), site = ["/", "/index.html", "/app.js", "/sort", "/share?url=https://a.example/", "/oauth/authorize?client_id=x"];
 for (const path of site) { const r = await send(path, { cookie: jane }); assert.deepEqual([r.status, r.headers.get("location")], [303, "/connect"], path); }
-for (const path of [...Object.keys(routes).filter((r) => r.startsWith("/api/") && !["/api/cloud", "/api/start", "/api/ingest", "/api/sort-ai", "/api/search-sync"].includes(r)), "/media/up/1/0.jpg"]) {
+for (const path of [...Object.keys(routes).filter((r) => r.startsWith("/api/") && !["/api/cloud", "/api/start", "/api/ingest", "/api/heard", "/api/erase", "/api/sort-ai", "/api/search-sync"].includes(r)), "/media/up/1/0.jpg"]) {
   for (const method of ["GET", "POST"]) {
     const r = await send(path, { cookie: jane, method, ...(method === "POST" ? { body: "{}" } : {}) });
     assert.deepEqual([r.status, (await r.json()).error], [403, "Connect your Cloudflare account first"], `${method} ${path}`);

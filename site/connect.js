@@ -28,6 +28,7 @@ const modal = () => steps([
 const change = (x, name, how) => (x.state === "problem" ? how() : `<details><summary>Change the ${name} token</summary>${how()}</details>`);
 
 function html({ cloudflare: cf, modal: md }) {
+  if (cf.state === "leaving") return `<h1>Deleting your docsource</h1><p class="lede">It stopped before the end, so some of it is still in your Cloudflare account</p><button class="btn primary" type="button" data-leave>Delete the rest</button><p class="form-msg" role="status"></p>`;
   if (cf.state === "setting up" && !cf.live) return `<h1>Setting up your library</h1><p class="lede" role="status">It's being made in your own account, which takes about 5 minutes. You can close this and come back</p>${bones(2)}`;
   if (!cf.live) return `<h1>Connect your Cloudflare account</h1><p class="lede">Your library lives in an account of your own, on its free plan: 10 GB of files, your own search and your own AI every day. docsource opens once it's connected</p>${wrong(cf)}${cloudflare()}`;
   const gpu = `<section><h2>Modal, if you like</h2>${md.state === "setting up" ? `<p role="status">Setting it up. The first time takes about 10 minutes, and you can use docsource meanwhile</p>${bones(2)}`
@@ -67,5 +68,13 @@ page.addEventListener("submit", async (e) => {
     say.textContent = err.message;
     btn.disabled = false;
   }
+});
+page.addEventListener("click", async (e) => {
+  const btn = e.target.closest("[data-leave]");
+  if (!btn) return;
+  const say = page.querySelector(".form-msg");
+  btn.disabled = true;
+  say.textContent = "Deleting… Keep this open";
+  try { while (!(await ask({ leave: true })).left); location.assign("/logout"); } catch (err) { say.textContent = err.message; btn.disabled = false; }
 });
 load();

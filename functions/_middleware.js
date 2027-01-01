@@ -103,6 +103,8 @@ export async function onRequest({ request, env, next, data }) {
   if (url.pathname === "/manifest.webmanifest" || url.pathname.startsWith("/icons/")) return next();
   if (url.pathname.startsWith("/.well-known/")) return new Response("Not found", { status: 404 });
 
+  if (url.pathname === "/api/erase") return new Response("Not found", { status: 404 }); // only inside someone's own Worker (lib/cloud.js leave)
+
   data.env = env; // the owner's, and what the doors below start from
 
   // What the landing page is made of, and its waitlist: for anyone
@@ -147,7 +149,7 @@ export async function onRequest({ request, env, next, data }) {
 
   // Agents and the Drive script have no password either: each of these checks its own token (lib/agents.js),
   // which says whose library it opens. /oauth/authorize isn't here: allowing an agent in takes someone signed in
-  if (["/mcp", "/api/ingest", "/api/start", "/oauth/token", "/oauth/register"].includes(url.pathname)) return next();
+  if (["/mcp", "/api/ingest", "/api/heard", "/api/start", "/oauth/token", "/oauth/register"].includes(url.pathname)) return next();
 
   const cookie = readCookie(request, COOKIE) || "", who = cookie.match(/^([a-f0-9]{8})\./)?.[1] || "";
   const library = !sameString(cookie, await sessionToken(env.SITE_PASSWORD, who)) ? null : who ? await personOf(env, who) : env;

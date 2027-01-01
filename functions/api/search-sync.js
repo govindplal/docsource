@@ -5,7 +5,9 @@
 import { refuseUnlessSync, usedUp } from "../../lib/sync-key.js";
 import { logActivity, oneAtATime, run } from "../../lib/actions.js";
 import { syncSoon } from "../../lib/github.js";
+import { night } from "../../lib/doing.js";
 import { think } from "../../lib/memory.js";
+import { ring } from "../../lib/push.js";
 import { about, forget, near, words } from "../../lib/search-index.js";
 
 const EMBED_MODEL = "@cf/google/embeddinggemma-2";
@@ -31,7 +33,7 @@ export async function onRequestPost({ request, data: { env } }) {
       case "near": return json({ success: true, ...(await near(env, body.rows)) });
       case "sync": return json({ success: true, ...(await syncSoon(env)) }); // the clock: on Modal (cloud/brain.py), or lib/clock.js
       // The clock too. A failure is an answer, or it would be asked again at once
-      case "think": return json({ success: true, ...(env.AI ? await think(env, { quiet: true }).catch((e) => ({ reason: String(e?.message || e).slice(0, 200) })) : {}) });
+      case "think": return json({ success: true, ...(env.AI ? await tick(env).catch((e) => ({ reason: String(e?.message || e).slice(0, 200) })) : {}) });
       case "forget": return json({ success: true, ...(await forget(env, body.ids, body.vectors)) });
       case "vectors": return await vectors(env, body.upsert, body.delete);
       // A rule the AI learned, done to a new post the sync found matching it
@@ -51,6 +53,13 @@ export async function onRequestPost({ request, data: { env } }) {
     return json({ success: false, error: message, ...(usedUp(message) ? { code: 4006 } : {}) },
       usedUp(message) || /429|rate limit/i.test(message) ? 429 : 502);
   }
+}
+
+// What the clock is for, a step each time: what it was told first, then what you're working on, once a day
+async function tick(env) {
+  await ring(env).catch(() => {}); // the phone, on a Monday or when the sync has stopped
+  const thought = await think(env, { quiet: true });
+  return thought.more || thought.reason ? thought : night(env);
 }
 
 // One embedding per input: {text} or {image: base64 JPEG}. Returned as base64 float32 (768)

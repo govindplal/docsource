@@ -25,7 +25,7 @@ import tempfile
 import time
 from pathlib import Path
 
-TOOLS = ["search", "get", "recent", "count", "connections", "lists", "overview", "picture", "recall",  # looking
+TOOLS = ["search", "get", "recent", "count", "connections", "lists", "overview", "picture", "recall", "working_on",  # looking
          "save_note", "tag", "add_to_list", "connect"]  # doing, all of it undoable on the site
 KEEPING = ["remember", "forget"]  # only when their own message asks: the site hears the rest itself (lib/memory.js hear)
 ASKED = re.compile(r"\b(remember|forget|from now on)\b", re.I)
@@ -74,7 +74,7 @@ def doing(tool: str, given: dict) -> str:
             "recent": "Going through your saves", "count": "Counting", "connections": "Following connections", "lists": "Looking at your lists",
             "overview": "Looking over the library", "picture": "Looking at a picture", "save_note": "Saving a note",
             "tag": "Tagging", "add_to_list": "Adding to a list", "connect": "Connecting two saves",
-            "recall": "Thinking back", "remember": "Remembering that", "forget": "Forgetting that"}.get(tool, "Working")
+            "recall": "Thinking back", "working_on": "Looking at what you're working on", "remember": "Remembering that", "forget": "Forgetting that"}.get(tool, "Working")
 
 
 def trouble(text: str) -> dict:

@@ -125,8 +125,8 @@ assert.equal((await send("/mcp", { method: "POST", headers: bearer(fresh.access_
 assert.equal((await send("/mcp", { headers: bearer(fresh.access_token) })).status, 405);
 assert.equal((await old("ping", {}, fresh.access_token, { origin: "https://evil.com" })).status, 403);
 const names = (await (await old("tools/list")).json()).result.tools.map((t) => t.name);
-assert.ok(names.includes("search") && names.includes("save_note") && names.length === 19, names.join());
-assert.deepEqual((await (await old("tools/list", {}, readOnly.access_token)).json()).result.tools.map((t) => t.name), ["search", "get", "recent", "count", "connections", "lists", "overview", "picture", "recall"]);
+assert.ok(names.includes("search") && names.includes("save_note") && names.length === 20, names.join());
+assert.deepEqual((await (await old("tools/list", {}, readOnly.access_token)).json()).result.tools.map((t) => t.name), ["search", "get", "recent", "count", "connections", "lists", "overview", "picture", "recall", "working_on"]);
 const call = async (name, args = {}, t) => { const r = (await (await old("tools/call", { name, arguments: args }, t)).json()); if (r.error) return r; const c = r.result.content[0]; return r.result.isError ? { failed: c.text } : c.type === "image" ? c : JSON.parse(c.text); };
 
 let r = await call("search", { query: "biriyani" });

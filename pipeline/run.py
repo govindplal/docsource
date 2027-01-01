@@ -551,6 +551,14 @@ def sync() -> dict:
     except Exception as e:
         log(f"what was done: not told this run ({type(e).__name__}: {str(e)[:200]})")
 
+    if config.CODE_OF:
+        try:
+            from .code import commits
+
+            store.put_json("data/code.json", {"commits": commits(config.CODE_OF, config.env("GH_TOKEN"))})
+        except Exception as e:
+            log(f"your repositories: not read this run ({type(e).__name__})")
+
     # 4. The search index: words for every post, meaning and pictures for the library
     search_counts = None
     if config.SEARCH and time.time() < deadline:

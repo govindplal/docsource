@@ -50,7 +50,7 @@ For a large backlog there are two faster ways:
 
 `functions/mcp.js`, at `/mcp`, with the tools in `lib/tools.js`. It speaks the 2026-07-28 protocol and the earlier ones. Sign-in is OAuth with PKCE (`lib/oauth.js`); tokens are stored only as hashes (`lib/agents.js`)
 
-- **Reading:** `search`, `get`, `recent`, `count`, `connections`, `lists`, `overview`, `picture`, `recall`. `search` ranks and leaves weak matches out; `recent` and `count` are exact, with the same filters
+- **Reading:** `search`, `get`, `recent`, `count`, `connections`, `lists`, `overview`, `picture`, `recall`, `working_on`. `search` ranks and leaves weak matches out; `recent` and `count` are exact, with the same filters
 - **Changing:** `save_note`, `update_note`, `tag`, `add_to_list`, `connect`, `move_to_bin`, `restore`, `save_link`, `remember`, `forget`
 
 Agents read from D1, where the sync keeps a short card for each thing: the whole library file is too big to open on every call
@@ -93,6 +93,7 @@ They connect their Cloudflare account, and later their Modal if they like, on `/
 - **Their clock** is in their Worker (`lib/clock.js`): every 10 minutes it thinks over what it was told, and once an hour it asks for their sync
 - **Their rules** need a GPU, so they wait until they connect their own Modal, and the site says so. "Tell the AI" uses their own Workers AI until then
 - **When the code changes**, the same job gives everyone's Worker the new one
+- **If they leave** (`leave` in `lib/cloud.js`), their files go first, through `functions/api/erase.js`, which answers only inside someone's own Worker. Then the Worker, database, search index and bucket, and last what this site knows about them
 - **If something goes wrong**, they read why on the site. The log on GitHub is public, so it only has their id
 
 ## Opening fast
@@ -103,10 +104,20 @@ The library is one file, newest first, and it's big. `library()` in `site/app.js
 
 `lib/memory.js`, in three D1 tables the site makes itself, apart from what you saved. **⋯ → Memory** is `site/memory.js`
 
-- **What goes in:** what agents send with `remember`, what you type on the Memory page, and what you say about yourself in the chat. From the chat it only takes your own messages, never an answer or a saved page. An outside agent is told the same, but that part is up to the agent. Anything that looks like a password, key or card number is refused
+- **What goes in:** what agents send with `remember`, what you type on the Memory page, and what you say about yourself in the chat, to Claude Code (a hook posts each message to `functions/api/heard.js`, with a token that can do nothing else) or on claude.ai and chatgpt.com (`extension/listen.js`, off until you turn it on). From those it only takes your own messages, never an answer or a saved page. An outside agent is told the same, but that part is up to the agent. Anything that looks like a password, key or card number is refused
 - **Thinking it over:** a clock (on Modal, or in someone's own Worker) asks for it once you've been quiet for 10 minutes. Claude does it if it's connected, else Gemma 4 on Workers AI. It decides what's always true, true now or past, what ends on a day, and what replaces what. A replaced memory stays as history, and an older one can't replace a newer one
 - **The summary** is about 1,000 tokens. "Right now" comes straight from the memories. New "always" lines and conclusions wait for you, and each names the memories behind it: the code drops a line without real ones (two for a conclusion), and takes it out when one of them changes. One you call wrong isn't worked out again
 - **Reading it:** the summary is in the chat's instructions and in what an agent gets when it connects, so nobody has to ask for it. `recall` finds the rest by words and meaning, with what each replaced. `forget` is for good
+
+## What you're working on
+
+`lib/doing.js`, shown by `site/doing.js`. Once a day, just after midnight UTC when the free AI starts afresh, the same clock that thinks over the memory also takes these steps, one per call to stay inside the free plan's CPU time
+
+1. **The guess.** The AI gets the signs of the last weeks: memories, questions and opened saves, messages to Claude Code by folder, edited documents, and commits in your public repositories (`pipeline/code.py`, by repository, because commits an agent makes carry its name). Saves are there too, but the code drops a guess that rests on them alone, or on fewer than two signs
+2. **Said and done.** What you said you'd do is added from your memories. It's closed only by a later sign, never by the words that promised it, and the sign is kept as the proof
+3. **The picks**, for each thing it found: four searches, then the AI chooses up to three saves, or none. One you opened isn't picked again, and one shown on three days without being opened gives up its place
+
+**Notifications** (`lib/push.js`, `site/sw.js`): on each device's own Monday morning if something fits, and for the owner when the sync has stopped for six hours. The push has no content. The device asks the site what to show
 
 ## Your changes, and rules
 

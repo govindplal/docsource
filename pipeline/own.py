@@ -163,6 +163,8 @@ def connect() -> None:
     own, trouble = root.get_json(file_of(who)), False
     if own["state"] != "ready":
         try:
+            if own["account"] == config.R2_ACCOUNT_ID:  # everything has the same name there, so it would be the owner's library
+                raise Trouble("This is the Cloudflare account of whoever runs this docsource. Connect one of your own")
             if not own.get("key"):
                 own = note(key=secrets.token_hex(32))
             own = note(url=Cloudflare(own["account"], own["token"]).set_up(who, own["key"]))

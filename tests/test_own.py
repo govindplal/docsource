@@ -105,6 +105,14 @@ class Own(unittest.TestCase):
         self.root.put_json(own.file_of(WHO), {**now, "state": "setting up"})
         self.assertEqual(self.connect(Account())["state"], "ready")  # and again, once it's mended
 
+    def test_the_owners_account_is_refused(self):
+        account = Account()
+        with mock.patch.object(own.config, "R2_ACCOUNT_ID", "acc"), self.assertRaises(SystemExit):
+            self.connect(account)
+        now = self.root.get_json(own.file_of(WHO))
+        self.assertEqual((now["state"], now.get("live"), account.asked), ("problem", None, []))
+        self.assertIn("Connect one of your own", now["why"])
+
     def test_a_cancelled_token_is_told_and_isnt_a_failure(self):
         self.root.put_json(own.file_of(WHO), {"account": "acc", "id": "tid", "token": TOKEN, "state": "ready", "live": True, "url": "https://w", "key": "k"})
         gone = Exception("no")
