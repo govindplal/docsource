@@ -13,7 +13,7 @@ from __future__ import annotations
 import json
 import re
 
-PROMPT_VERSION = "sort-2"
+PROMPT_VERSION = "sort-3"  # a new one has every post kept on its caption alone read again (cloud/brain.py)
 
 # (label, what belongs there). The label is what the site shows.
 CATEGORIES = [
@@ -99,10 +99,13 @@ Write title, summary, reason and content in English, even when the post isn't.
 Answer with JSON only."""
 
 CAPTION_NOTE = """This time you only have the post's words, not its pictures or sound. on_screen_text isn't asked.
-sure: true only when the words alone make clear what the post is, its category and whether it's useful,
-and, for a useful post you'd keep as text, the words already hold its useful information.
-false when the useful part is probably in the video or pictures (spoken tips, a list shown on screen,
-steps, a place's name) or when the words say little (just emojis, hashtags or a tag-a-friend line)."""
+sure: would someone who read only these words miss nothing by never opening the pictures or video?
+true only when the words alone make clear what the post is, its category and whether it's useful, and already
+hold all its useful information: every item, step, name and number it promises is written out.
+false when the words point to something they don't give ("swipe", "watch till the end", "12 rules" without the
+12 rules, "here's how" without the how), when the useful part is probably spoken or shown on screen, when a
+place, dish, product or tool isn't named, or when the words say little (emojis, hashtags, a slogan, a
+tag-a-friend line). When you can't tell, false."""
 
 
 def post_words(item: dict) -> str:
@@ -165,6 +168,24 @@ def meaningful(text: str) -> bool:
     return len(re.findall(r"[^\W\d_]+", rest)) >= 3
 
 
+_LOOP = re.compile(r"(.{2,60}?)\1{3,}", re.S)  # the same thing four times in a row
+
+
+def spoken(text: str) -> str:
+    """What was said, without the loops Whisper falls into when it can't follow (Malayalam, often). Nothing when
+    that was a good part of it: the rest is no better then, or when it isn't speech at all."""
+    text = (text or "").strip()
+    kept = _LOOP.sub(r"\1", text)
+    return kept if meaningful(kept) and len(kept) > 0.7 * len(text) else ""
+
+
+def spoken_segments(segments: list) -> list:
+    """The same for [[start, end, text], …]."""
+    if not spoken(" ".join(s[2] for s in segments)):
+        return []
+    return [[a, b, t] for a, b, t in ((a, b, _LOOP.sub(r"\1", t)) for a, b, t in segments) if t.strip()]
+
+
 def parse_json(raw: str) -> dict:
     text = (raw or "").strip()
     fenced = re.match(r"^```(?:json)?\s*(.*?)\s*```$", text, re.S)
@@ -215,6 +236,19 @@ def caption_is_enough(ai: dict, item: dict) -> bool:
     if category in ("Places to visit", "Food and restaurants") and not _text(ai.get("place")):
         return False
     return True
+
+
+def read_again(item: dict) -> str:
+    """For a post sorted before this version of the question: "caption" when only its caption was read, "media"
+    when it has more pictures than were looked at then (4), or what was heard isn't speech. Else nothing."""
+    ai = item.get("ai") or {}
+    if ai.get("prompt") == PROMPT_VERSION:
+        return ""
+    if ai.get("step") == "caption":
+        return "caption"
+    media = [m for m in item.get("media") or [] if m.get("key")]
+    many = len(media) > 1 and sum(2 if m.get("type") == "video" else 1 for m in media) > 4
+    return "media" if many or ai.get("transcript") and not spoken(ai["transcript"]) else ""
 
 
 # Fields an already-sorted post (from the laptop page) gets added, without changing its own choices

@@ -145,13 +145,12 @@ def _transcribe(video: Path, workdir: Path, n: int) -> tuple[str, str, list]:
     if not track:
         return "", "", []
     res = _wa_run(config.CF_SPEECH_MODEL, {"audio": _b64(track), "task": "transcribe", "vad_filter": True})
-    text = (res.get("text") or "").strip()
+    text = sorting.spoken(res.get("text"))
     language = ((res.get("transcription_info") or {}).get("language") or "").strip()
     segments = [[round(float(s.get("start") or 0), 1), round(float(s.get("end") or 0), 1), (s.get("text") or "").strip()]
                 for s in (res.get("segments") or []) if isinstance(s, dict) and (s.get("text") or "").strip()]
-    if not sorting.meaningful(text):
-        segments = []
-    elif not segments:
+    segments = sorting.spoken_segments(segments)
+    if text and not segments:
         segments = [[-1, -1, text]]  # said, but without times
     return text, language, segments
 
@@ -220,7 +219,7 @@ def analyze(item: dict, files: list[tuple[Path, str]], workdir: Path, always_loo
     enough = sorting.caption_is_enough(first, item)
     if only_read or enough and not always_look:
         read = sorting.clean(first, model=_model_label(""), sorted_on="sync", step="caption")
-        return {**read, "look": read["useful"] or not enough} if only_read else read
+        return {**read, "look": not enough} if only_read else read
 
     # Step 2: look and listen
     videos = [p for p, kind in files if kind == "video"]
@@ -242,7 +241,7 @@ def analyze(item: dict, files: list[tuple[Path, str]], workdir: Path, always_loo
     for n, video in enumerate(videos[:2]):
         text, _language, segments = _transcribe(video, workdir, n)
         timed[video.stem] = segments
-        if text and sorting.meaningful(text):
+        if text:
             said.append(text)
     transcript = "\n\n".join(said)
 

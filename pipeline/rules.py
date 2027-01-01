@@ -4,7 +4,7 @@ A rule (data/rules.json, made by functions/api/act.js when you confirm a plan) s
 for (a sentence, and the categories they're in) and what to do: the actions you confirmed, run by the
 site's lib/actions.js, so a rule does exactly what you saw.
 
-Runs once a night, while the GPU is on for the night's other work.
+Runs while the GPU is on for the posts that wait to be watched, or when enough wait for a rule.
 - New posts: checked against each rule.
 - Older posts: once you've been away for a while (data/settings.json away_minutes, 30 by default),
   every rule that hasn't been done to older posts yet is checked against all of them.

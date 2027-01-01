@@ -105,7 +105,7 @@ Without this, new things can take a few hours to arrive: GitHub is meant to look
 On your site, open **⋯ → Agents and sources**. Each one has its steps there
 
 ### 9. Rules and plans (if you want them)
-It works as it is. With a GPU as well, the AI looks at your new saves, listens to their videos and does your rules every night, which leaves the free daily AI for search and chat. Make a [Modal](https://modal.com) account (it gives $30 of computing a month for free), add its token to GitHub's secrets as `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`, then run **Actions → AI for planning and rules (Modal)**. It also makes the hourly sync really start every hour, which GitHub alone often doesn't. Set a budget under Modal's billing settings, so it stops at the free credits instead of charging you
+It works as it is. With a GPU as well, the AI watches the saves whose caption doesn't say it all there, a batch at a time, and does your rules, which leaves the free daily AI for search and chat. Make a [Modal](https://modal.com) account (it gives $30 of computing a month for free), add its token to GitHub's secrets as `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`, then run **Actions → AI for planning and rules (Modal)**. It also makes the hourly sync really start every hour, which GitHub alone often doesn't. Set a budget under Modal's billing settings, so it stops at the free credits instead of charging you
 
 ### Chat with Claude
 The chat works without this, on docsource's own free AI. With this, Claude answers first, and the free AI steps in when Claude can't. It runs Claude Code, Anthropic's own program, on your Modal account and signed in as you. You need a Claude plan (Pro or above) and the Modal account from step 9
@@ -129,7 +129,7 @@ On docsource.pages.dev, people who aren't signed in see a page about docsource, 
 
 **What they do first.** docsource opens for them once they've connected a Cloudflare account of their own. After signing in they get a page that takes them through it: make a free account, switch on storage (Cloudflare asks for a payment card, and the first 10 GB are free), make a token and paste it. Setting up takes about 5 minutes. Their library, search and AI are in that account, on its free plan, and nothing they save is ever kept in yours. They can't see your library, and the site doesn't show you theirs
 
-**Modal, if they like.** From the same page, later under **⋯ → Your own accounts**, they can connect their own [Modal](https://modal.com), so the AI looks at their saves at night and does their rules on their own GPU credits. Until they do, their rules wait and everything else works: nothing of theirs ever runs on your Modal. Your GitHub does the syncing, for each person apart, so nobody's sync waits for anyone else's
+**Modal, if they like.** From the same page, later under **⋯ → Your own accounts**, they can connect their own [Modal](https://modal.com), so the AI watches their saves and does their rules on their own GPU credits. Until they do, their rules wait and everything else works: nothing of theirs ever runs on your Modal. Your GitHub does the syncing, for each person apart, so nobody's sync waits for anyone else's
 
 docsource keeps the tokens they paste in your storage. They open only what docsource needs in their account, but whoever can open your Cloudflare account could use them, so let in people who trust you. They can cancel a token at Cloudflare or Modal at any time
 

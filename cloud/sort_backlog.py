@@ -31,7 +31,7 @@ VISION_MODEL = "google/gemma-4-26B-A4B-it"
 SPEECH_MODEL = "openai/whisper-large-v3-turbo"
 MODEL_LABEL = VISION_MODEL.split("/")[-1]
 
-MAX_IMAGES = 4           # pictures or frames per post
+MAX_IMAGES = 10          # pictures or frames per post
 MAX_SIDE = 896           # pixels, longest side of each picture
 MAX_AUDIO_SECONDS = 600  # longer videos: only the first ten minutes are transcribed
 CHUNK = 64               # posts per GPU batch when looking and listening
@@ -50,7 +50,7 @@ def pending_ids(keys: list[str]) -> set[str]:
     """Ids with a result already waiting in ai/ (ai/x_123.json → x:123)."""
     ids = set()
     for key in keys:
-        m = re.match(r"^ai/(x|ig)_(.+)\.json$", key)
+        m = re.match(r"^ai/(x|ig|up)_(.+)\.json$", key)
         if m:
             ids.add(f"{m.group(1)}:{m.group(2)}")
     return ids
@@ -99,9 +99,9 @@ def jpeg_b64(src: Path, at: float | None = None) -> str | None:
 
 
 def video_frames(src: Path, count: int) -> list[str]:
+    """Up to `count`, one every 5 seconds or so, but 4 at least."""
     duration = _duration(src)
-    if duration < 2:
-        count = 1
+    count = 1 if duration < 2 else min(count, max(4, int(duration // 5)))
     frames = [jpeg_b64(src, duration * (i + 0.5) / count if duration else 0) for i in range(count)]
     return [f for f in frames if f]
 
@@ -127,7 +127,7 @@ def prepare(item: dict, fetch, workdir: Path) -> dict:
 
     media, names = media_of(item), [name for name, _ in search.media_list(item)]
     videos = [m for m in media if m.get("type") == "video"]
-    frames_each = MAX_IMAGES if len(media) == 1 and videos else 2
+    frames_each = MAX_IMAGES if len(media) == 1 else 2 if 2 * len(media) <= MAX_IMAGES else 1  # so each one is seen
     images: list[str] = []
     sounds: dict = {}
     folder = Path(tempfile.mkdtemp(dir=workdir))
@@ -249,14 +249,14 @@ class R2:
         self.s3.delete_object(Bucket=self.bucket, Key=key)
 
 
-# ---------- the models, and what's done with them (cloud/brain.py uses these every night) ----------
+# ---------- the models, and what's done with them (cloud/brain.py uses these too) ----------
 
 def thinker():
     """Gemma 4: say(conversations, json=schema or choice=[…]) → its answers, None where it couldn't."""
     from vllm import LLM, SamplingParams
     from vllm.sampling_params import StructuredOutputsParams
 
-    llm = LLM(model=VISION_MODEL, max_model_len=16384, gpu_memory_utilization=0.80,
+    llm = LLM(model=VISION_MODEL, max_model_len=24576, gpu_memory_utilization=0.80,
               limit_mm_per_prompt={"image": MAX_IMAGES}, mm_processor_kwargs={"max_soft_tokens": 280},
               enable_prefix_caching=True)
 
@@ -345,7 +345,7 @@ def heard_in(posts: list[tuple[str, dict]], hear) -> dict[str, dict]:
     clips = [(i, name, a) for i, sounds in posts for name, a in sounds.items() if a is not None]
     out: dict = {}
     for (i, name, _), said in zip(clips, hear([a for _, _, a in clips])):
-        out.setdefault(i, {})[name] = said
+        out.setdefault(i, {})[name] = said and {"text": sorting.spoken(said.get("text")), "chunks": said.get("chunks")}
     return out
 
 
@@ -355,7 +355,7 @@ def keep_segments(store, item_id: str, sounds: dict, heard: dict) -> bool:
 
     if any(a is not None and heard.get(name) is None for name, a in sounds.items()):
         return False
-    said = {name: segments_from(heard[name].get("chunks")) if a is not None and sorting.meaningful(heard[name].get("text") or "") else []
+    said = {name: sorting.spoken_segments(segments_from(heard[name].get("chunks"))) if a is not None and heard[name]["text"] else []
             for name, a in sounds.items()}
     store.put_json(search.segments_key(item_id), {"id": item_id, "model": SPEECH_MODEL.split("/")[-1], "media": said, "at": int(time.time())})
     return True
@@ -371,11 +371,11 @@ def look_and_listen(store, posts: list[dict], say, hear, done, deadline: float |
         for p in ready:
             said = heard.get(p["item"]["id"], {})
             texts = [(said[n] or {}).get("text") or "" for n in p["sounds"] if n in said]
-            p["transcript"] = "\n\n".join(t.strip() for t in texts if sorting.meaningful(t))
+            p["transcript"] = "\n\n".join(t for t in texts if t)
             if p["sounds"] and p["all_heard"]:
                 keep_segments(store, p["item"]["id"], p["sounds"], said)
         found = {p["item"]["id"]: ai and full_result(ai, p["transcript"], "media") for p, ai in
-                 zip(ready, answers(say([conversation(p) for p in ready], json=sorting.FULL_SCHEMA) if ready else []))}
+                 zip(ready, answers(say([conversation(p) for p in ready], json=sorting.FULL_SCHEMA, max_tokens=4000) if ready else []))}
         done([(it, found.get(it["id"])) for it in batch])
 
 

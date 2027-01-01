@@ -1,6 +1,6 @@
-# Deploys the nightly run on Modal (cloud/brain.py), on Modal's monthly credits: once a night a GPU looks at new posts,
+# Deploys what watches posts on Modal (cloud/brain.py), on Modal's monthly credits: when enough wait, a GPU looks at them,
 # listens to their videos and does your rules, then stops. Runs by itself when that code changes.
-# "Try it" does a night's work now (a few minutes of GPU). Needs the same secrets as "AI backlog (Modal)".
+# "Try it" does what waits now (a few minutes of GPU). Needs the same secrets as "AI backlog (Modal)".
 name: AI for planning and rules (Modal)
 
 on:
@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       test:
-        description: "Try it: do a night's work now"
+        description: "Try it: watch what waits now"
         type: boolean
         default: false
 
@@ -23,7 +23,7 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 80
     env:
       MODAL_TOKEN_ID: ${{ secrets.MODAL_TOKEN_ID }}
       MODAL_TOKEN_SECRET: ${{ secrets.MODAL_TOKEN_SECRET }}

@@ -1,5 +1,5 @@
 """Tell the site about an app on Modal, in R2: `python cloud/publish.py [app] [key]`. For the chat, where it is
-(lib/modal.js reads it). For the nightly run, that there is one (pipeline/run.py and functions/api/meta.js do)."""
+(lib/modal.js reads it). For what watches posts, that there is one (pipeline/run.py and functions/api/meta.js do)."""
 import json
 import os
 import sys
@@ -13,7 +13,7 @@ s3 = boto3.client("s3", endpoint_url=f"https://{os.environ['R2_ACCOUNT_ID']}.r2.
                   aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"], region_name="auto")
 bucket = os.environ.get("R2_BUCKET") or "docsource"
 if app == "docsource-brain":
-    now = {"night": True}
+    now = {"watches": True}
 else:
     try:
         now = json.loads(s3.get_object(Bucket=bucket, Key=key)["Body"].read())

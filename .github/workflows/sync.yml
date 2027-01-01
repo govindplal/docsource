@@ -4,8 +4,7 @@ name: sync
 # (Cloudflare Workers AI) how to show each one. Merges results from the
 # "Sort on this computer" page too. Runs hourly, when you press "Run workflow", and (if the site has a
 # GITHUB_TOKEN) right after you add links on the site and when your laptop comes on (the extension
-# asks). Each run ends by asking Modal whether it's time
-# for the nightly run, which looks, listens and does your rules (cloud/brain.py).
+# asks). Each run ends by asking Modal whether enough posts wait to be watched there, and for your rules (cloud/brain.py).
 # Everyone you let in (lib/people.js) has a sync of their own, on a machine of its own: they run side by side, and
 # only two of the same person's ever wait for each other.
 on:
@@ -148,12 +147,12 @@ jobs:
         if: steps.setup.outputs.ready == 'true' && !inputs.check && inputs.eval == ''
         run: python -m pipeline sync
 
-      - name: The nightly run on Modal
-        # Looking, listening and your rules (cloud/brain.py). Asks whether it's time and returns at once
+      - name: Watching and rules on Modal
+        # Looking, listening and your rules (cloud/brain.py). Asks whether enough waits and returns at once
         if: always() && steps.setup.outputs.ready == 'true' && !inputs.check && inputs.eval == ''
         env:
           MODAL_TOKEN_ID: ${{ matrix.who == 'owner' && secrets.MODAL_TOKEN_ID || '' }}   # anyone else's rules run on their own Modal, or wait for one
           MODAL_TOKEN_SECRET: ${{ matrix.who == 'owner' && secrets.MODAL_TOKEN_SECRET || '' }}
         run: |
           pip install -q modal==1.7.1
-          python -m pipeline rules || echo "::warning::Couldn't ask Modal about the nightly run"
+          python -m pipeline rules || echo "::warning::Couldn't ask Modal to watch what waits"

@@ -35,7 +35,7 @@ from pathlib import Path
 
 import requests
 
-from . import config, docs, media as mediautil, weights
+from . import config, docs, media as mediautil, sorting, weights
 from .store import Store
 
 VERSION = 1           # bump to rebuild everything
@@ -490,6 +490,22 @@ def index(store: Store, items: dict[str, dict], deadline: float, proof, transcri
 
     # 2. What each post should have now
     seg_keys = set(store.list("search/segments/"))
+    if not state.get("spoken"):  # once: the loops Whisper fell into before they were taken out (sorting.spoken)
+        def tidy(key: str) -> bool:
+            data = store.get_json(key, None) or {}
+            media = {name: sorting.spoken_segments(segs) for name, segs in (data.get("media") or {}).items()}
+            if media != (data.get("media") or {}):
+                store.put_json(key, {**data, "media": media})
+                return True
+            return False
+
+        with ThreadPoolExecutor(16) as pool:
+            tidied = {key for key, changed in zip(seg_keys, pool.map(tidy, seg_keys)) if changed}
+        for i, entry in known.items():
+            if segments_key(i) in tidied:
+                entry["w"] = ""  # indexed again
+        state["spoken"] = True
+        log(f"search: took what wasn't speech out of {len(tidied)} posts")
 
     def segments_of(i: str) -> dict | None:
         key = segments_key(i)

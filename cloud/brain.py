@@ -1,16 +1,17 @@
-"""What docsource does on a GPU, once a night, on Modal's credits instead of Workers AI's free allowance.
+"""What docsource does on a GPU, in batches, on Modal's credits instead of Workers AI's free allowance.
 
-- night: Gemma 4 (vLLM) and Whisper on one GPU, in one start. It looks at the posts that came in and listens to
-  their videos, looks again at posts kept as text that only had their caption read, writes down what's said in
-  videos search doesn't know yet, and does your rules (pipeline/rules.py). It stops when that's done, or after
-  NIGHT_MINUTES. Results go to ai/ in R2 and join the library at the next sync.
-- rules: started by the sync each time it finishes (.github/workflows/sync.yml). At night, if there's anything to
-  do, it starts the GPU, once. It changes posts through the site's own code (lib/actions.js), with a key in R2
-  (auth/modal-rules/) that the site checks.
+Every new post has its caption read by the sync, on Workers AI (pipeline/run.py). When the caption says it all, that's
+it. When it doesn't, the post is flagged (needs_ai) and waits here to be watched.
+
+- rules: asked by the sync each time it finishes (.github/workflows/sync.yml). Starts the GPU once BATCH posts wait, or
+  once nothing new has come for QUIET, and never for nothing.
+- watch: Gemma 4 (vLLM) and Whisper on one GPU, in one start. It looks at the flagged posts and listens to their
+  videos, and does your rules (pipeline/rules.py). When the question it's asked has changed (PROMPT_VERSION in
+  pipeline/sorting.py), it also goes through older posts once: captions again, then those that need more. It stops
+  when that's done, or after WATCH_MINUTES. Results go to ai/ in R2 and join the library at the next sync. Rules
+  change posts through the site's own code (lib/actions.js), with a key in R2 (auth/modal-rules/) that the site checks.
 - clock: asks the site to start a sync every hour, and to think over what it was told about you. GitHub's own hourly schedule skips most of its turns.
 
-During the day new posts only have their captions read, on Workers AI (pipeline/run.py), which also plans what
-you tell the AI to do (functions/api/instruct.js).
 Deployed by .github/workflows/brain.yml, which also tells the site it's there (config/modal.json).
 """
 
@@ -25,10 +26,9 @@ from cloud import sort_backlog as job
 
 APP_NAME = "docsource-brain"
 SITE_URL = os.environ.get("SITE_URL", "https://docsource.pages.dev").rstrip("/")
-NIGHT_HOUR = 20      # shortcut: from 20:00 UTC (1:30 in India), the same for everyone. A setting when someone lives elsewhere
-NIGHT_MINUTES = 15   # what's left waits for the next night
-LOOKS = 200          # posts looked at in a night, new ones first
-LISTENS = 100        # videos search doesn't know yet
+BATCH = 30          # posts waiting that are worth a start, which alone costs as much as watching 75
+QUIET = 4 * 3600    # seconds: with fewer, it starts once nothing new has come for this long. At most 6 starts a day
+WATCH_MINUTES = 50  # what's left waits for the next sync
 
 models = modal.Volume.from_name("docsource-models", create_if_missing=True)  # weights, kept between starts
 gpu_image = (
@@ -74,58 +74,79 @@ class Site:
         self.store.delete(f"auth/modal-rules/{self.key}.json")
 
 
-# ---------- the night (tested in tests/test_cloud_backlog.py) ----------
+# ---------- what waits, and doing it (tested in tests/test_cloud_backlog.py) ----------
 
-def night_work(store, items: dict[str, dict], failed: set[str]) -> dict:
-    """look: new posts, then ones kept as text from their caption alone. listen: videos search doesn't know yet.
-    rules: (rule, post) to check, and backfill: rules due for older posts. Newest first. What failed before is left out."""
-    from pipeline import rules as logic, search
+def waiting(store, items: dict[str, dict], failed: set[str]) -> dict:
+    """look: posts to watch. read: captions to read first, which decides whether to. rules: (rule, post) to check, and
+    backfill: rules due for older posts. Newest first. What failed before is left out."""
+    from pipeline import rules as logic, search, sorting
 
-    site, waiting = search.site_state(store), job.pending_ids(store.keys("ai/")) | failed
-    posts = sorted((it for i, it in items.items() if it.get("status") == "ok" and job.media_of(it)
-                    and i not in waiting and i not in site["deleted"] and i not in site["bin"]),
-                   key=lambda it: it.get("saved_at") or 0, reverse=True)
-    new = [it for it in posts if it.get("needs_ai")]
-    unseen = [it for it in posts if not it.get("needs_ai") and it.get("platform") != "up" and (it.get("ai") or {}).get("step") == "caption"
-              and search.display_of(it, site) == "content" and search.is_visible(it, site)]
-    look = (new + unseen)[:LOOKS]
-    known = set(store.keys("search/segments/")) | {search.segments_key(i) for i in failed | {it["id"] for it in look}}
+    site, skip = search.site_state(store), job.pending_ids(store.keys("ai/")) | failed
+    look, read = [], []
+    for i, it in sorted(items.items(), key=lambda x: x[1].get("saved_at") or 0, reverse=True):
+        if it.get("status") != "ok" or not job.media_of(it) or i in skip or i in site["deleted"] or i in site["bin"]:
+            continue
+        if it.get("needs_ai"):
+            (look if it.get("ai") or it.get("platform") == "up" else read).append(it)
+        elif not it.get("doc") and search.is_visible(it, site) and (again := sorting.read_again(it)):
+            (read if again == "caption" else look).append(it)
     todo = logic.work(store, items)
-    return {"look": look, "listen": job.videos_to_transcribe(list(items.values()), site, known, LISTENS),
-            "rules": todo["pairs"], "backfill": todo["backfill"]}
+    return {"look": look, "read": read, "rules": todo["pairs"], "backfill": todo["backfill"]}
 
 
-def do_night(store, items: dict[str, dict], failed: set[str], site: Site, say, hear, deadline: float) -> dict:
-    """Everything night_work found. Returns how many of each, and what failed (not tried again)."""
-    from pipeline import rules as logic
+def time_to_start(todo: dict, last: dict, now: float) -> bool:
+    """last: the run before (data/watch.json), with when it started, when it finished and whether all went well."""
+    posts = {it["id"]: it for it in todo["look"] + todo["read"] + [it for _, it in todo["rules"]]}
+    since = now - (last.get("started") or 0)
+    if not posts or (not last.get("finished") and since < (WATCH_MINUTES + 15) * 60):
+        return False  # nothing to do, or it's at it now
+    if len(posts) >= BATCH and last.get("ok", True):
+        return True
+    return since >= QUIET and now - max(it.get("fetched_at") or 0 for it in posts.values()) >= QUIET
 
-    todo, bad = night_work(store, items, failed), []
-    status = {"state": "sorting", "started_at": int(time.time()), "total": len(todo["look"]), "sorted": 0, "heard": 0}
+
+def work_through(store, items: dict[str, dict], failed: set[str], site: Site, say, hear, deadline: float) -> dict:
+    """Everything that waits. Returns how many of each, and what failed (not tried again)."""
+    from pipeline import rules as logic, sorting
+
+    todo, bad = waiting(store, items, failed), []
+    status = {"state": "sorting", "started_at": int(time.time()), "total": len(todo["look"]) + len(todo["read"]), "sorted": 0, "watched": 0}
 
     def report(**more) -> None:
         status.update(updated_at=int(time.time()), **more)
         store.put_json("data/ai_job.json", status)
 
-    def looked(pairs: list) -> None:
+    def keep(it: dict, ai: dict) -> None:
+        again = not it.get("needs_ai")
+        if again:  # you've seen it since: only how it's shown and its text get better, not where it is
+            ai = {**ai, **{k: it["ai"][k] for k in ("category", "useful") if k in it["ai"]}}
+        store.put_json(job.result_key(it["id"]), {"id": it["id"], "ai": ai, "again": again, "saved_at": int(time.time() * 1000)})
+        it["ai"], it["needs_ai"] = ai, False  # the rules see it as it is now
+        status["sorted"] += 1
+
+    def watched(pairs: list) -> None:
         for it, ai in pairs:
-            if not ai:
+            if ai:
+                keep(it, ai)
+                status["watched"] += 1
+            else:
                 bad.append(it["id"])
-                continue
-            again = not it.get("needs_ai")
-            if again:  # you've seen it since: only how it's shown and its text get better, not where it is
-                ai = {**ai, **{k: it["ai"][k] for k in ("category", "useful") if k in it["ai"]}}
-            store.put_json(job.result_key(it["id"]), {"id": it["id"], "ai": ai, "again": again, "saved_at": int(time.time() * 1000)})
-            it["ai"], it["needs_ai"] = ai, False  # the rules see it as it is now
-            status["sorted"] += 1
         report()
 
-    def heard(pairs: list) -> None:
-        bad.extend(it["id"] for it, ok in pairs if not ok)
-        status["heard"] += len(pairs)
-
     report()
-    job.look_and_listen(store, todo["look"], say, hear, looked, deadline)
-    job.transcribe(store, todo["listen"], hear, heard, deadline)
+    look = list(todo["look"])
+    for start in range(0, len(todo["read"]), job.TEXT_CHUNK):
+        batch = todo["read"][start:start + job.TEXT_CHUNK]
+        for it, ai in zip(batch, job.answers(say([job.caption_conversation(it) for it in batch], json=sorting.CAPTION_SCHEMA))):
+            if not ai or not sorting.caption_is_enough(ai, it):
+                look.append(it)
+            elif it.get("ai"):  # it said it all before too
+                keep(it, {**it["ai"], "prompt": sorting.PROMPT_VERSION})
+            else:
+                keep(it, job.full_result(ai, "", "caption"))
+        report()
+    print(f"captions read: {len(todo['read'])}, to watch: {len(look)}", flush=True)
+    job.look_and_listen(store, look, say, hear, watched, deadline)
     check = lambda convs: [(t or "unsure").strip().lower() for t in say(convs, max_tokens=4, temperature=0, choice=["yes", "no", "unsure"])]
     done = logic.run(store, items, site, check=check, deadline=deadline + 180)
     report(state="done", finished_at=int(time.time()), rules=done, failed=len(bad))
@@ -137,16 +158,17 @@ def _items(store) -> dict[str, dict]:
 
 
 @app.function(gpu="A100-80GB", image=gpu_image, volumes={"/models": models}, secrets=[r2_secret], cpu=8.0, memory=32768,
-              timeout=(NIGHT_MINUTES + 10) * 60, scaledown_window=2, max_containers=1)
-def night() -> dict:
+              timeout=(WATCH_MINUTES + 15) * 60, scaledown_window=2, max_containers=1)
+def watch() -> dict:
     started, store = time.time(), job.R2()
+    last = {**(store.get_json("data/watch.json", None) or {}), "started": int(started), "finished": None, "ok": False}
+    store.put_json("data/watch.json", last)
     site = Site(store)
     try:
-        last = store.get_json("data/night.json", None) or {}
         say = job.thinker()
         print(f"model ready in {time.time() - started:.0f}s", flush=True)
-        done = do_night(store, _items(store), set(last.get("failed") or []), site, say, job.listener(), started + NIGHT_MINUTES * 60)
-        store.put_json("data/night.json", {**last, "failed": [*(last.get("failed") or []), *done.pop("bad")][-2000:]})
+        done = work_through(store, _items(store), set(last.get("failed") or []), site, say, job.listener(), started + WATCH_MINUTES * 60)
+        last.update(ok=not done["rules"]["failed"], failed=[*(last.get("failed") or []), *done.pop("bad")][-2000:])
         models.commit()
         print(f"{json.dumps(done)} in {time.time() - started:.0f}s", flush=True)
         return done
@@ -154,12 +176,13 @@ def night() -> dict:
         store.put_json("data/ai_job.json", {"state": "failed", "error": f"{type(e).__name__}: {str(e)[:300]}", "updated_at": int(time.time())})
         raise
     finally:
+        store.put_json("data/watch.json", {**last, "finished": int(time.time())})
         site.close()
 
 
 @app.function(image=light_image, secrets=[r2_secret], timeout=3600, max_containers=1)
 def rules() -> dict:
-    """After each sync: at night, once, starts the GPU if there's work for it."""
+    """After each sync: starts the GPU when enough waits, or has waited long enough."""
     from pipeline import rules as logic
 
     store = job.R2()
@@ -167,18 +190,15 @@ def rules() -> dict:
     for key in store.keys("auth/modal-call/"):
         if (store.age(key) or 0) > 3600:
             store.delete(key)
-    utc, last = time.gmtime(), store.get_json("data/night.json", None) or {}
-    today = time.strftime("%Y-%m-%d", utc)
-    if utc.tm_hour < NIGHT_HOUR or last.get("day") == today:
-        return {"waiting": "for the night"}
-    items = _items(store)
-    todo = night_work(store, items, set(last.get("failed") or []))
-    if todo["look"] or todo["listen"] or todo["rules"]:
-        store.put_json("data/night.json", {**last, "day": today})
-        night.spawn()
-    elif todo["backfill"]:  # no older posts for a new rule: that only needs noting
+    items, last = _items(store), store.get_json("data/watch.json", None) or {}
+    todo = waiting(store, items, set(last.get("failed") or []))
+    start = time_to_start(todo, last, time.time())
+    if start:
+        store.put_json("data/watch.json", {**last, "started": int(time.time()), "finished": None})
+        watch.spawn()
+    elif todo["backfill"] and not todo["rules"]:  # no older posts for a new rule: that only needs noting
         logic.run(store, items, None, check=lambda convs: [])
-    found = {k: len(v) for k, v in todo.items()}
+    found = {**{k: len(v) for k, v in todo.items()}, "started": start}
     print(found, flush=True)
     return found
 
@@ -202,5 +222,5 @@ def clock() -> dict:
 
 @app.local_entrypoint()
 def main():
-    """modal run cloud/brain.py: a night's work now, on a GPU."""
-    print(night.remote())
+    """modal run cloud/brain.py: everything that waits, now."""
+    print(watch.remote())

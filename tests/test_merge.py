@@ -93,22 +93,23 @@ class MergeTests(unittest.TestCase):
         store.delete = delete
         self.assertEqual(purge_media(store, items), 1)
 
-    def test_looking_waits_for_the_night(self):
-        """With Modal, a new post only has its caption read. After two nights without a look, the sync does it."""
+    def test_only_what_the_caption_leaves_out_waits_for_modal(self):
+        """With Modal, a new post has its caption read, and is flagged when that isn't enough. After two days without a look, the sync does it."""
         said = {"title": "T", "category": "AI and Claude", "useful": True, "display": "content", "content": "C", "sure": True}
         new = lambda **k: {"id": "ig:1", "platform": "ig", "media": [{"type": "video", "key": "k"}], "ai": None, "fetched_at": time.time(), **k}
         files, work = [(Path("v.mp4"), "video")], Path(tempfile.mkdtemp())
 
-        def sort(item, night=True, **more):
-            with mock.patch.object(run, "_night", [night]), mock.patch.object(analyze, "enabled", return_value=True), \
+        def sort(item, modal=True, **more):
+            with mock.patch.object(run, "_modal", [modal]), mock.patch.object(analyze, "enabled", return_value=True), \
                     mock.patch.object(analyze, "paused", return_value=False), mock.patch.object(analyze, "_ask_vision", return_value={**said, **more}):
                 run._run_ai(item, files, work)
             return item["needs_ai"], item["ai"]["display"], item["ai"]["step"], "look" in item["ai"]
-        self.assertEqual(sort(new()), (True, "media", "caption", False))  # sure or not, it's worth a look
+        self.assertEqual(sort(new()), (False, "content", "caption", False))  # the caption says it all
+        self.assertEqual(sort(new(), sure=False), (True, "media", "caption", False))  # it doesn't: flagged
         self.assertEqual(sort(new(), category="Just for fun"), (False, "content", "caption", False))  # just for fun: hidden, never looked at
         self.assertEqual(sort(new(), category="Just for fun", sure=False)[0], True)
-        self.assertEqual(sort(new(), night=False), (False, "content", "caption", False))  # no Modal: as ever
-        late = new(fetched_at=time.time() - run.NIGHTS - 1, ai={"title": "T", "step": "caption"}, needs_ai=True)
+        self.assertEqual(sort(new(), modal=False, sure=True), (False, "content", "caption", False))  # no Modal: as ever
+        late = new(fetched_at=time.time() - run.MODAL_WAIT - 1, ai={"title": "T", "step": "caption"}, needs_ai=True)
         self.assertEqual(sort(late), (False, "content", "caption", False))
 
     def test_kept_as_text_is_told_once(self):

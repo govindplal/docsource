@@ -396,7 +396,7 @@ function renderStatus() {
       ? `AI sorting in the cloud: ${done.toLocaleString()} of ${job.total.toLocaleString()}`
       : `AI sorting in the cloud is starting (${job.total.toLocaleString()} posts)`);
   }
-  if (needAI && !jobLive) parts.push(state.modal ? `${needAI} for the AI to look at tonight` : `${needAI} waiting for AI`);
+  if (needAI && !jobLive) parts.push(state.modal ? `${needAI} waiting for the AI to watch` : `${needAI} waiting for AI`);
   const sj = s.search_job;
   if (sj && ["starting", "loading model", "transcribing"].includes(sj.state) && Date.now() / 1000 - sj.updated_at < 1200) {
     parts.push(`Listening to videos for search: ${(sj.done || 0).toLocaleString()} of ${(sj.total || 0).toLocaleString()}`);
@@ -1197,7 +1197,7 @@ function factsHTML(it) {
   else if (place === "hidden") out.push(state.notSaved.has(it.id) ? "Hidden: it isn't in your Instagram saves, maybe you only liked it" : `Hidden${state.keep[it.id] === false ? "" : " by the AI, as not useful"}`);
   else if (place !== "library") out.push(`In ${viewName(place)}`);
   if (allMedia(it).length) {
-    if (it.needs_ai) out.push(state.modal && it.ai ? "The AI has only read the caption so far, and looks at the rest tonight" : "The AI hasn't looked at it yet");
+    if (it.needs_ai) out.push(state.modal && it.ai ? "The caption doesn't say it all, so the AI will look at the rest in a few hours" : "The AI hasn't looked at it yet");
     else if (state.overrides[it.id]) out.push(`Shown as ${displayOf(it) === "content" ? "text" : "media"}: your choice`);
     else if (ai.reason) out.push(`Shown as ${displayOf(it) === "content" ? "text" : "media"}: ${ai.reason}`);
   }
@@ -1695,7 +1695,7 @@ function describeAct(a) {
 }
 const describeActs = (acts) => joinWords(acts.map(describeAct).filter(Boolean));
 
-// Rules run on Modal at night: the AI checks each post in the rule's categories against the post it came from
+// Rules run on Modal, with the next batch: the AI checks each post in the rule's categories against the post it came from
 function ruleWhen(r) {
   const cats = r.categories?.length ? ` in ${joinWords(r.categories, "or")}` : "";
   return r.condition ? `the AI finds a post${cats} fits “${r.condition}”` : `the AI finds a post${cats} is like the one it came from`;
@@ -1710,7 +1710,7 @@ function ruleScope(rule) {
   if (!state.modal) return noModal();
   const away = awayMinutes();
   const which = rule.categories?.length ? `posts in ${joinWords(rule.categories, "or")} that are like this one` : `posts that fit “${rule.condition}”`;
-  return `The AI checks ${which}: every night${away ? ", new ones and older ones" : ", new ones only"}. Ones it isn't sure about are left as they are`;
+  return `The AI checks ${which}: new ones within a few hours${away ? `, older ones once you've been away ${awayWords(away)}` : ""}. Ones it isn't sure about are left as they are`;
 }
 
 const ruleName = (by) => state.rules.find((r) => `rule:${r.id}` === by)?.name;
@@ -2122,14 +2122,14 @@ function renderPanel() {
     const rules = [...state.rules].reverse();
     body.innerHTML = (state.modal ? "" : `<p><strong>${noModal()}</strong></p>`) + (!rules.length
       ? `<p>No rules yet. Open a post, tell the AI what to do with it, and keep “Do the same to posts like it” ticked: the AI then does it to posts of the same kind, new ones as they come in and older ones once you've been away</p>`
-      : `<p>The AI on Modal checks each post against the post a rule came from: when it's the same kind, the rule is done to it; when it's not, or the AI isn't sure, it's left as it is. It runs once a night</p>
+      : `<p>The AI on Modal checks each post against the post a rule came from: when it's the same kind, the rule is done to it; when it's not, or the AI isn't sure, it's left as it is. New posts are checked within a few hours</p>
         <div class="row"><span id="away-label">Do rules to older posts once I've been away</span><button class="pick boxed" id="away-pick" type="button" aria-haspopup="menu" aria-expanded="false" aria-labelledby="away-label away-pick"><span>${esc(awayMinutes() ? awayWords(awayMinutes()) : "never")}</span>${CHEVRON}</button></div>
         <ol class="rules">${rules.map((r) => {
         const n = uses.get(`rule:${r.id}`) || 0;
         const st = state.ruleState[r.id] || {};
         const older = st.backfill === "done"
           ? `Older posts: checked ${(st.older_checked || 0).toLocaleString()} on ${day(st.backfill_at)}, done to ${(st.older_matched || 0).toLocaleString()}${st.older_unsure ? `, ${st.older_unsure.toLocaleString()} left as the AI wasn't sure` : ""}`
-          : awayMinutes() ? `Older posts: the next night, once you've been away ${awayWords(awayMinutes())}` : "Older posts: left as they are";
+          : awayMinutes() ? `Older posts: once you've been away ${awayWords(awayMinutes())}` : "Older posts: left as they are";
         return `<li><div class="rule-top"><p class="t">${esc(r.name)}</p>
           <label class="switch"><input type="checkbox" data-rule-toggle="${esc(r.id)}"${r.enabled ? " checked" : ""}><span>${r.enabled ? "On" : "Off"}</span></label></div>
           <p class="d">When <b>${esc(ruleWhen(r))}</b>, it will <b>${esc(describeActs(r.actions))}</b></p>

@@ -49,6 +49,14 @@ class SortingRuleTests(unittest.TestCase):
         self.assertTrue(sorting.caption_is_enough({"sure": True, "category": "Food and restaurants",
                                                    "place": "Kashi Art Cafe, Fort Kochi"}, item))
 
+    def test_loops_are_not_speech(self):
+        said = "First, open the file. Then, write one test for it."
+        self.assertEqual(sorting.spoken(said), said)
+        self.assertEqual(sorting.spoken(said + " la la la la la la"), said + " la")
+        self.assertEqual(sorting.spoken("Now about IT careers. " + "அல்லுங்கள் ஜூனியே " * 30 + "IT-ODIT" + "-E" * 90), "")
+        self.assertEqual(sorting.spoken_segments([[0.0, 9.0, said], [9.0, 12.0, "no no no no no "]]), [[0.0, 9.0, said], [9.0, 12.0, "no "]])
+        self.assertEqual(sorting.spoken_segments([[0.0, 9.0, "so it is so it is so it is so it is so it is "]]), [])
+
     def test_prompts(self):
         item = {"platform": "ig", "author": {"handle": "a"}, "text": "Best biryani in Kochi",
                 "media": [{"type": "video", "key": "k"}]}
@@ -134,26 +142,32 @@ class BacklogTests(unittest.TestCase):
         item = {**self.items()[2], "media": [{"type": "image", "key": "media/x/9/0.jpg"}]}
         self.assertIn("error", job.prepare(item, self.fetch, self.dir))
 
-    def test_a_night(self):
-        """One GPU start: looks at what's new and at text made from a caption alone, listens, does the rules."""
+    def test_more_pictures_than_before(self):
+        pictures = lambda n: {"id": "ig:P", "media": [{"type": "image", "key": "media/x/3/0.jpg"}] * n}
+        self.assertEqual([len(job.prepare(pictures(n), self.fetch, self.dir)["images"]) for n in (1, 7, 12)], [1, 7, 10])
+
+    def test_what_waits_and_working_through_it(self):
+        """Flagged posts are watched. Older ones are asked about once more, and watched when the caption isn't enough."""
         store = LocalStore(tempfile.mkdtemp())
         store.fetch, store.keys = self.fetch, store.list
-        read = {"display": "content", "content": "From the caption", "step": "caption", "category": "AI and Claude", "useful": True, "title": "T"}
+        old = {"display": "content", "content": "From the caption", "step": "caption", "category": "AI and Claude", "useful": True, "title": "T", "prompt": "sort-2"}
         a, silent, picture, *_ = self.items()
-        picture = {**picture, "needs_ai": False, "ai": read}
-        listen = {**a, "id": "ig:L", "needs_ai": False, "ai": {**read, "display": "media", "step": "media"}, "saved_at": 9}
-        fun = {**a, "id": "ig:F", "needs_ai": False, "ai": {**read, "useful": False}}
-        mine = {**picture, "id": "up:1", "platform": "up"}
-        broken = {**picture, "id": "x:9", "needs_ai": True, "media": [{"type": "image", "key": "media/x/9/0.jpg"}]}
-        items = {it["id"]: it for it in (a, silent, picture, listen, fun, mine, broken)}
-        a["fetched_at"] = 2e9
+        a = {**a, "ai": {"title": "Five tools"}, "fetched_at": 2e9}
+        picture = {**picture, "needs_ai": False}
+        full, thin = {**picture, "id": "x:F", "text": "says it all", "ai": old}, {**picture, "id": "x:T", "text": "swipe", "ai": old}
+        unread = {**silent, "text": "says it all", "ai": None}
+        seen = {**old, "step": "media"}
+        many = {**picture, "id": "ig:M", "ai": seen, "media": picture["media"] * 7}
+        loops = {**picture, "id": "ig:L", "ai": {**seen, "transcript": "and so and so and so and so and so and so"}}
+        left = [{**picture, "id": "x:S", "ai": seen}, {**picture, "id": "x:N", "ai": {**old, "prompt": sorting.PROMPT_VERSION}},
+                {**picture, "id": "ig:H", "ai": {**old, "useful": False}}, {**many, "id": "ig:N", "ai": {**seen, "prompt": sorting.PROMPT_VERSION}}]
+        broken = {**picture, "id": "x:9", "needs_ai": True, "ai": {}, "platform": "up", "media": [{"type": "image", "key": "media/x/9/0.jpg"}]}
+        items = {it["id"]: it for it in (a, unread, full, thin, many, loops, broken, *left)}
         store.put_json("data/rules.json", {"rules": [{"id": "r", "enabled": True, "created_at": 1e12, "condition": "tools", "actions": [{"type": "hide"}]}]})
         store.put_json("data/settings.json", {"away_minutes": 0})
-        todo = brain.night_work(store, items, set())
-        self.assertEqual([it["id"] for it in todo["look"]], ["ig:A", "x:9", "x:2", "x:3"])  # new ones first
-        self.assertEqual([it["id"] for it in todo["listen"]], ["ig:L"])  # not the ones it's about to look at, nor just for fun
-        self.assertEqual([it["id"] for it in brain.night_work(store, items, {"x:9", "ig:L"})["look"] + brain.night_work(store, items, {"ig:L"})["listen"]],
-                         ["ig:A", "x:2", "x:3"])
+        ids = lambda todo: ({it["id"] for it in todo["look"]}, {it["id"] for it in todo["read"]})
+        self.assertEqual(ids(brain.waiting(store, items, set())), ({"ig:A", "ig:M", "ig:L", "x:9"}, {"x:2", "x:F", "x:T"}))
+        self.assertEqual(ids(brain.waiting(store, items, {"x:9", "x:T"})), ({"ig:A", "ig:M", "ig:L"}, {"x:2", "x:F"}))
         applied = []
 
         class Site:
@@ -163,51 +177,54 @@ class BacklogTests(unittest.TestCase):
         def say(convs, **shape):
             if "choice" in shape:
                 return ["yes"] * len(convs)
-            return [json.dumps({"title": "Looked", "display": "content", "content": "From the video", "category": "Food and restaurants", "useful": True,
-                                "place": "", "tags": [], "kind": "tip"})] * len(convs)
+            words = [c[0]["content"] if isinstance(c[0]["content"], str) else "" for c in convs]
+            return [json.dumps({"title": "Read" if w else "Watched", "display": "content", "content": "All of it", "category": "Food and restaurants", "useful": True,
+                                "place": "Kashi", "tags": [], "kind": "tip", "sure": "says it all" in w}) for w in words]
         hear = lambda sounds: [{"text": "here are three tools", "chunks": [{"timestamp": (0.0, 2.0), "text": "here are three tools"}]} for _ in sounds]
-        done = brain.do_night(store, items, set(), Site(), say, hear, time.time() + 60)
-        self.assertEqual((done["sorted"], done["heard"], done["bad"], done["state"]), (3, 1, ["x:9"], "done"))
-        first, again = store.get_json("ai/ig_A.json"), store.get_json("ai/x_3.json")
-        self.assertEqual((first["again"], first["ai"]["category"], first["ai"]["transcript"], first["ai"]["step"]),
-                         (False, "Food and restaurants", "here are three tools", "media"))
-        self.assertEqual((again["again"], again["ai"]["category"], again["ai"]["content"]), (True, "AI and Claude", "From the video"))  # stays where you saw it
-        for name in ("ig_A", "ig_L"):
-            self.assertEqual(store.get_json(f"search/segments/{name}.json")["media"], {"0": [[0.0, 2.0, "here are three tools"]]})
-        self.assertEqual(store.get_json("search/segments/x_2.json")["media"], {"0": []})  # silent
-        self.assertEqual(applied, [("apply", "ig:A", "Looked")])  # the rule saw it as it is now
-        # The next sync takes them in; then there's nothing left to look at
-        merge_browser_results(store, {i: dict(it) for i, it in items.items()})
-        kept = {"x:3": {**picture, "needs_ai": False, "ai": dict(read)}, "x:7": {"id": "x:7", "needs_ai": False, "ai": {**read, "step": "media"}}}
-        store.put_json("ai/x_7.json", again | {"id": "x:7"})
-        merge_browser_results(store, kept)
-        self.assertEqual([kept[i]["ai"]["content"] for i in ("x:3", "x:7")], ["From the video", "From the caption"])
+        done = brain.work_through(store, items, set(), Site(), say, hear, time.time() + 60)
+        self.assertEqual((done["total"], done["sorted"], done["watched"], done["bad"], done["state"]), (7, 6, 4, ["x:9"], "done"))
+        got = lambda name: store.get_json(f"ai/{name}.json")
+        told = lambda name: (got(name)["again"], got(name)["ai"]["title"], got(name)["ai"]["category"], got(name)["ai"]["step"], got(name)["ai"]["prompt"])
+        self.assertEqual(told("ig_A"), (False, "Watched", "Food and restaurants", "media", sorting.PROMPT_VERSION))
+        self.assertEqual(told("x_2"), (False, "Read", "Food and restaurants", "caption", sorting.PROMPT_VERSION))  # not watched: the caption said it all
+        self.assertEqual(told("x_F"), (True, "T", "AI and Claude", "caption", sorting.PROMPT_VERSION))  # as it was
+        self.assertEqual(told("x_T"), (True, "Watched", "AI and Claude", "media", sorting.PROMPT_VERSION))  # stays where you saw it
+        self.assertEqual(got("ig_A")["ai"]["transcript"], "here are three tools")
+        self.assertEqual(store.get_json("search/segments/ig_A.json")["media"], {"0": [[0.0, 2.0, "here are three tools"]]})
+        self.assertEqual(applied, [("apply", "ig:A", "Watched")])  # the rule saw it as it is now
+        # The next sync takes them in; then nothing waits
+        fresh = {i: dict(it) for i, it in items.items()}
+        merge_browser_results(store, fresh)
+        self.assertEqual((fresh["ig:M"]["ai"]["content"], fresh["ig:A"]["needs_ai"]), ("All of it", False))
         for key in store.list("ai/"):
             store.delete(key)
-        self.assertEqual([len(v) for v in brain.night_work(store, items, set(done["bad"])).values()], [0, 0, 0, 0])
+        self.assertEqual([len(v) for v in brain.waiting(store, fresh, set(done["bad"])).values()], [0, 0, 0, 0])
 
-    def test_the_gpu_starts_once_a_night_and_only_for_work(self):
+    def test_when_the_gpu_starts(self):
+        now, hour = 1e9, 3600
+        posts = lambda n, age: {"look": [{"id": f"x:{i}", "fetched_at": now - age * hour} for i in range(n)], "read": [], "rules": [], "backfill": []}
+        ran = lambda ago, **k: {"started": now - ago * hour, "finished": now - ago * hour + 300, "ok": True, **k}
+        for why, want, todo, last in [
+            ("nothing waits", False, posts(0, 9), {}),
+            ("enough", True, posts(brain.BATCH, 0), ran(1)),
+            ("one short, and still coming in", False, posts(brain.BATCH - 1, 1), ran(9)),
+            ("a few, nothing new for hours", True, posts(2, 5), ran(9)),
+            ("a few, but it has only just run", False, posts(2, 5), ran(1)),
+            ("it's at it", False, posts(99, 5), ran(0.5, finished=None)),
+            ("it was cut off", True, posts(99, 5), ran(2, finished=None)),
+            ("it failed", False, posts(99, 5), ran(1, ok=False)),
+            ("it failed hours ago", True, posts(99, 5), ran(5, ok=False)),
+        ]:
+            self.assertEqual(brain.time_to_start(todo, last, now), want, why)
+
+    def test_the_sync_asks_and_it_starts_once(self):
         store = LocalStore(tempfile.mkdtemp())
         store.keys = store.list
         store.put_json("data/index.json", {"items": self.items()})
-        at = lambda hour, day=1: mock.patch.object(brain.time, "gmtime", return_value=time.struct_time((2027, 1, day, hour, 0, 0, 0, 1, 0)))
-        with mock.patch.object(job, "R2", return_value=store), mock.patch.object(brain, "night") as night:
-            ask = lambda: brain.rules.local()
-            with at(12):
-                ask()
-            self.assertFalse(night.spawn.called)  # the day
-            with at(20):
-                ask()
-            with at(21):
-                ask()
-            self.assertEqual(night.spawn.call_count, 1)
-            with at(20, 2):
-                ask()
-            self.assertEqual(night.spawn.call_count, 2)
-            store.put_json("data/index.json", {"items": []})
-            with at(20, 3):
-                ask()
-            self.assertEqual(night.spawn.call_count, 2)  # nothing to do
+        with mock.patch.object(job, "R2", return_value=store), mock.patch.object(brain, "watch") as watch:
+            brain.rules.local()
+            brain.rules.local()
+            self.assertEqual(watch.spawn.call_count, 1)
 
     def test_results(self):
         raw = {"category": "Food and restaurants", "useful": True, "place": "Kashi, Fort Kochi", "display": "media",
