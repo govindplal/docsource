@@ -19,6 +19,7 @@ import json
 import os
 import secrets
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 import modal
 
@@ -116,34 +117,40 @@ def work_through(store, items: dict[str, dict], failed: set[str], site: Site, sa
         status.update(updated_at=int(time.time()), **more)
         store.put_json("data/ai_job.json", status)
 
-    def keep(it: dict, ai: dict) -> None:
+    def save(pair: tuple) -> bool:
+        it, ai = pair
         again = not it.get("needs_ai")
         if again:  # you've seen it since: only how it's shown and its text get better, not where it is
             ai = {**ai, **{k: it["ai"][k] for k in ("category", "useful") if k in it["ai"]}}
-        store.put_json(job.result_key(it["id"]), {"id": it["id"], "ai": ai, "again": again, "saved_at": int(time.time() * 1000)})
+        try:
+            store.put_json(job.result_key(it["id"]), {"id": it["id"], "ai": ai, "again": again, "saved_at": int(time.time() * 1000)})
+        except Exception as e:  # it still waits, so the next run does it
+            print(f"one wasn't saved ({type(e).__name__})", flush=True)
+            return False
         it["ai"], it["needs_ai"] = ai, False  # the rules see it as it is now
-        status["sorted"] += 1
+        return True
+
+    def keep(pairs: list) -> int:
+        with ThreadPoolExecutor(16) as pool:
+            kept = sum(pool.map(save, pairs))
+        status["sorted"] += kept
+        return kept
 
     def watched(pairs: list) -> None:
-        for it, ai in pairs:
-            if ai:
-                keep(it, ai)
-                status["watched"] += 1
-            else:
-                bad.append(it["id"])
+        status["watched"] += keep([(it, ai) for it, ai in pairs if ai])
+        bad.extend(it["id"] for it, ai in pairs if not ai)
         report()
 
     report()
     look = list(todo["look"])
     for start in range(0, len(todo["read"]), job.TEXT_CHUNK):
-        batch = todo["read"][start:start + job.TEXT_CHUNK]
+        batch, enough = todo["read"][start:start + job.TEXT_CHUNK], []
         for it, ai in zip(batch, job.answers(say([job.caption_conversation(it) for it in batch], json=sorting.CAPTION_SCHEMA))):
             if not ai or not sorting.caption_is_enough(ai, it):
                 look.append(it)
-            elif it.get("ai"):  # it said it all before too
-                keep(it, {**it["ai"], "prompt": sorting.PROMPT_VERSION})
-            else:
-                keep(it, job.full_result(ai, "", "caption"))
+            else:  # one read before stays as it is
+                enough.append((it, {**it["ai"], "prompt": sorting.PROMPT_VERSION} if it.get("ai") else job.full_result(ai, "", "caption")))
+        keep(enough)
         report()
     print(f"captions read: {len(todo['read'])}, to watch: {len(look)}", flush=True)
     job.look_and_listen(store, look, say, hear, watched, deadline)

@@ -196,6 +196,13 @@ class BacklogTests(unittest.TestCase):
         fresh = {i: dict(it) for i, it in items.items()}
         merge_browser_results(store, fresh)
         self.assertEqual((fresh["ig:M"]["ai"]["content"], fresh["ig:A"]["needs_ai"]), ("All of it", False))
+        # One that can't be saved doesn't stop the others, and isn't given up on
+        put, two = store.put_json, {i: {**thin, "id": i, "ai": old} for i in ("x:G", "x:H")}
+        store.put_json = lambda key, data: 1 / 0 if key == "ai/x_G.json" else put(key, data)
+        again = brain.work_through(store, two, set(), Site(), say, hear, time.time() + 60)
+        store.put_json = put
+        self.assertEqual((again["total"], again["sorted"], again["bad"]), (2, 1, []))
+        self.assertEqual(ids(brain.waiting(store, two, set())), (set(), {"x:G"}))
         for key in store.list("ai/"):
             store.delete(key)
         self.assertEqual([len(v) for v in brain.waiting(store, fresh, set(done["bad"])).values()], [0, 0, 0, 0])

@@ -208,7 +208,7 @@ class R2:
             aws_access_key_id=os.environ["R2_ACCESS_KEY_ID"],
             aws_secret_access_key=os.environ["R2_SECRET_ACCESS_KEY"],
             region_name="auto",
-            config=Config(max_pool_connections=64, retries={"max_attempts": 6, "mode": "standard"}),
+            config=Config(max_pool_connections=64, retries={"max_attempts": 10, "mode": "standard"}),
         )
 
     def get_json(self, key: str, default=None):
