@@ -175,7 +175,7 @@ def run(store, items: dict[str, dict], site, check, now: float | None = None, de
                 counts["failed"] += 1
                 if it["id"] not in st.setdefault("retry", []):
                     st["retry"].append(it["id"])
-                log(f"rules: {rule.get('name')} on {it['id']} failed ({str(e)[:160]})")
+                log(f"rules: one failed ({type(e).__name__})")  # GitHub's logs are public: not which rule or post
                 continue
             if it["id"] in st.get("retry", []):
                 st["retry"].remove(it["id"])
