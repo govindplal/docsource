@@ -59,78 +59,60 @@ def cmd_smoke() -> None:
 
 
 def cmd_check() -> None:
-    """Writes and reads one small file in R2 and makes one small AI request."""
-    from . import analyze, config
+    """A one-time measurement of what a post costs on Workers AI. Changes nothing, and prints averages only."""
+    import random, resource, tempfile
+    from pathlib import Path
+    from . import analyze
+    from .store import open_store
 
-    ok = True
+    store, CAP = open_store(), 3500
+    items = [it for it in store.get_json("data/index.json", {})["items"]
+             if it.get("status") == "ok" and it.get("platform") in ("ig", "x") and it.get("media") and all(m.get("key") for m in it["media"])]
+    random.Random(7).shuffle(items)
+    analyze.MAX_WA_IMAGES = analyze.WA_FRAMES = 10
+    calls, run = [], analyze._wa_run
+
+    def counted(model, payload, timeout=240):
+        t = time.time(); res = run(model, payload, timeout); u = res.get("usage") or {}
+        speech = "whisper" in model
+        minutes = float((res.get("transcription_info") or {}).get("duration") or 0) / 60
+        n = minutes * 46.63 if speech else (u.get("prompt_tokens", 0) * 9.091 + u.get("completion_tokens", 0) * 27.273) / 1000
+        c = payload if speech else payload["messages"][0]["content"]
+        calls.append({"kind": "speech" if speech else "look" if any(x["type"] == "image_url" for x in c) else "caption", "n": n, "s": time.time() - t,
+                      "in": u.get("prompt_tokens", 0), "out": u.get("completion_tokens", 0), "pics": 0 if speech else sum(x["type"] == "image_url" for x in c), "min": minutes})
+        return res
+
+    analyze._wa_run = counted
+    enough = posts = failed = files_n = size = 0
+    cpu0, start, why = resource.getrusage(resource.RUSAGE_CHILDREN), time.time(), "sample done"
     try:
-        from .store import open_store
-
-        store = open_store()
-        stamp = int(time.time())
-        store.put_json("data/healthcheck.json", {"checked_at": stamp})
-        back = store.get_json("data/healthcheck.json", {})
-        assert back.get("checked_at") == stamp, "read back a different value"
-        print(f"::notice title=storage::R2 bucket {config.R2_BUCKET} can be written and read")
-    except BaseException as e:
-        ok = False
-        print(f"::error title=storage::{type(e).__name__}: {str(e)[:300]}")
-
-    if analyze.enabled():
-        try:
-            import subprocess
-
-            tmp = Path(tempfile.mkdtemp(prefix="ds-check-"))
-            video = tmp / "check.mp4"
-            subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=10:duration=3",
-                            "-f", "lavfi", "-i", "sine=frequency=440:duration=3", "-c:v", "libx264",
-                            "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(video)], check=True)
-            item = {"id": "x:0", "platform": "x", "author": {"handle": "docsource"},
-                    "text": "A settings check: a colour test pattern with a tone"}
-            try:
-                result = analyze.analyze(item, [(video, "video")], tmp, always_look=True)
-            finally:
-                analyze.finish()
-            print(f"::notice title=workers ai::{result['model']} answered through the {analyze.backend()}: "
-                  f"{result['title']!r}, {result['category']}, shown as {result['display']}")
-        except Exception as e:
-            if "allowance" in str(e):
-                print(f"::warning title=workers ai::the settings work, but today's free allowance is used up: {str(e)[:200]}")
-            else:
-                ok = False
-                print(f"::error title=workers ai::{type(e).__name__}: {str(e)[:300]}")
-    else:
-        ok = False
-        print("::error title=ai::No AI is set up: the R2 settings (for the site's Workers AI) are missing")
-    if analyze.backend() == "site" and config.SEARCH:
-        # Search: the database and vector index bindings, and one text and two picture embeddings
-        try:
-            import base64
-            import subprocess
-
-            from . import search
-
-            site = search.Site(analyze._site_proof)
-            ready = site.call("status")
-            print(f"::notice title=search::database {'ready' if ready.get('db') else 'missing'}, vector index "
-                  f"{'ready' if ready.get('vectors') else 'missing'}")
-            pictures = []
-            for colour in ("red", "blue"):
-                r = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color=c={colour}:size=256x256",
-                                    "-frames:v", "1", "-f", "image2pipe", "-vcodec", "mjpeg", "pipe:1"], capture_output=True)
-                pictures.append(base64.b64encode(r.stdout).decode())
-            vecs = site.embed([{"text": "task: search result | query: a red square"},
-                               {"image": pictures[0]}, {"image": pictures[1]}])
-            q, red, blue = (search.shorten(search.decode(v)) for v in vecs)
-            dot = lambda a, b: sum(x * y for x, y in zip(a, b))
-            print(f"::notice title=search::embeddings {len(search.decode(vecs[0]))} long; 'a red square' is "
-                  f"{dot(q, red):.3f} close to a red picture and {dot(q, blue):.3f} to a blue one")
-        except Exception as e:
-            ok = False
-            print(f"::error title=search::{type(e).__name__}: {str(e)[:300]}")
-        finally:
-            analyze.finish()
-    sys.exit(0 if ok else 1)
+        for it in items[:25]:
+            if sum(c["n"] for c in calls) > CAP:
+                why = "reached the cap"; break
+            with tempfile.TemporaryDirectory() as d:
+                files = []
+                for i, m in enumerate(it["media"]):
+                    data = store.get_bytes(m["key"]) or b""
+                    path = Path(d) / f"{i}{Path(m['key']).suffix}"; path.write_bytes(data)
+                    size += len(data); files_n += 1
+                    files.append((path, m["type"]))
+                try:
+                    out = analyze.analyze(it, files, Path(d))
+                    posts += 1; enough += out.get("step") == "caption"
+                except analyze.RateLimited:
+                    why = "the day's free allowance ran out"; break
+                except Exception as e:
+                    failed += 1; print("one failed:", type(e).__name__)
+    finally:
+        analyze.finish()
+    cpu = resource.getrusage(resource.RUSAGE_CHILDREN)
+    print(f"RESULT posts={posts} failed={failed} caption_enough={enough} why={why} MB_per_post={size / 1e6 / max(1, posts):.1f} files_per_post={files_n / max(1, posts):.1f} "
+          f"seconds_per_post={(time.time() - start) / max(1, posts):.1f} ffmpeg_cpu_s_per_post={(cpu.ru_utime + cpu.ru_stime - cpu0.ru_utime - cpu0.ru_stime) / max(1, posts):.1f} neurons={sum(c['n'] for c in calls):.0f}")
+    for k in ("caption", "look", "speech"):
+        cs = [c for c in calls if c["kind"] == k]
+        if cs:
+            avg = lambda f: sum(c[f] for c in cs) / len(cs)
+            print(f"RESULT {k}: calls={len(cs)} neurons={avg('n'):.1f} seconds={avg('s'):.1f} in={avg('in'):.0f} out={avg('out'):.0f} pics={avg('pics'):.1f} minutes={avg('min'):.2f}")
 
 
 def main() -> None:
