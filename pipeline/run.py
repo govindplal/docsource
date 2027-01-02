@@ -294,7 +294,7 @@ MANY_TEXTS = 10  # more than this in one run get one line together
 
 
 def say_kept_as_text(store: Store, items: dict[str, dict], site) -> int:
-    """Tell What was done which posts the AI newly kept as text, their pictures and videos now in the
+    """Tell Activity which posts the AI newly kept as text, their pictures and videos now in the
     bin. Each post is told once."""
     from .search import media_binned
 
@@ -543,7 +543,7 @@ def sync() -> dict:
                     save()
                     last_save = time.time()
 
-    # For What was done: the posts kept as text
+    # For Activity: the posts kept as text
     try:
         from . import search
 

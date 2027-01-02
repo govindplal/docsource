@@ -24,39 +24,41 @@ It takes a minute or two. The AI also picks a category and tags, and hides posts
 
 **On your phone**
 - **Android:** open your docsource site in Chrome, then ⋮ → Add to Home screen → Install. From then on, tap **Share** on any page and pick docsource
-- **iPhone:** use a small shortcut. The steps are on the site, under ⋯ → Agents and sources → Web pages
+- **iPhone:** use a small shortcut. The steps are on the site, under ⋯ → Connected apps → Web pages
 
 **Finding things**
 - Type what you remember, in your own words: "biriyani place in Kochi", "the video with the brown notebook". It searches what's written, said and shown. Pictures and videos in the bin, and in posts hidden as just for fun, are left out
-- Narrow it down by source, kind, category or tag
+- In the **Library**, narrow it down by topic, source, type, tag or folder, or to what you haven't opened yet with **Unread**
 
 **Going through what you saved**
-- The library opens with the last four days you saved something, grouped by day. Everything older is under **Earlier**
-- Open one, and everything you can do with it is one press away: put it on a list, tag it, tell the AI, or bin it and go on to the next. Changed your mind? Press **Undo**
-- **Connected to** shows other things you saved about the same idea, and why. The connections make themselves. Press × on one that's wrong and it won't come back, or connect anything else yourself
-- **Pick several** to list, tag, move or bin them together
+- **Home** shows what fits what you're doing right now, what you saved last, and a few things you never opened, different ones each day
+- The **Library** is all of it as a wall of pictures, grouped by day. Everything older than the last four days you saved something is under **Earlier**
+- Open one, and everything you can do with it is one press away: archive it, add it to a list, tag it, or delete it and go on to the next. Changed your mind? Press **Undo**
+- **Archive** what you're done with. It leaves Home and the Library, and search still finds it
+- **Related** shows other things you saved about the same idea, and why. Press × on one that's wrong and it won't come back, or link anything else yourself
+- **Select** several to archive, list, tag, move or delete them together
 
 **What you're working on**
-- docsource works it out every night from what you tell your AI apps, your documents, and what you ask and open here. You never type it in. When something you saved long ago fits, it's at the top of the library with the reason, and when nothing does, nothing shows
+- docsource works it out every night from what you tell your AI apps, your documents, and what you think about and open here. You never type it in. When something you saved long ago fits, it's at the top of Home with the reason
 - It also keeps what you said you'd do, and notices when you did it. Talking about something never counts as doing it
-- Wrong? Press **Not this** and it won't guess that again. **⋯ → What you're working on** shows all of it, with why it thinks so
+- Wrong? Press **Not interested** and you won't see it again. **⋯ → What you're working on** shows all of it, with the reasons
 - There you can also turn on a notification for Monday mornings, with the saves that fit your week. On an iPhone, add docsource to your Home Screen first
 
 **Keeping it tidy**
-- Open anything and tell the AI what to do with it, such as "add this to places I want to visit and remove the post". It shows you a plan first, and can do the same for similar posts from then on
-- Removed things wait in the **Bin** until you empty it, so nothing disappears by accident
-- When the AI has looked at a post and keeps it as text, its pictures and videos go to **Binned media**. Each one opens the post it came from. Take it out, or delete the files for good and keep the text. Pictures you add yourself are never moved there
-- **⋯ → What was done** lists what your rules, your AIs and docsource did, and the home page tells you what happened while you were away
+- On anything you open, press **Do something with it** and say it in your own words, such as "add this to places I want to visit and delete the post". You see the plan first, and the same can be done for similar saves from then on. Those are under **⋯ → Rules**
+- Deleted things wait in the **Bin** until you empty it, so nothing disappears by accident
+- When the AI has looked at a post and keeps it as text, its photos and videos go to **Folders → Photos and videos in the bin**. Each one opens the post it came from. Take it out, or delete the files forever and keep the text. Pictures you add yourself are never moved there
+- **⋯ → Activity** lists what your rules, your AI apps and docsource did, and Home tells you what happened while you were away
 
 **Thinking it through**
-- Type a question in the search box and press Enter: "how many of my saves mention pricing?", "which restaurants in Kochi did I save?", "where do these roadmaps disagree?". The chat opens beside your library and answers from what you saved. Counts are exact, and a button shows you the saves behind them
-- It links what it mentions, and can tag, list, connect or note things when you ask. **Chat** opens it too, and so does **More → Talk about it** on an open save
-- docsource's own AI answers, for free. If you connect your Claude plan, Claude answers instead, and the free AI takes over whenever Claude can't, such as when your plan's limit is reached. [How to connect it](#chat-with-claude)
+- Type a question in the search box and press Enter: "how many of my saves mention pricing?", "which restaurants in Kochi did I save?", "where do these roadmaps disagree?". **Think** opens beside your library and answers from what you saved. Counts are exact, and a button shows you the saves behind them
+- It links what it mentions, and can tag, list, connect or note things when you ask. The **Think** tab opens it too, and so does **Think about this** on an open save
+- What you read there is written by docsource's own AI, for free. If you connect your Claude plan, Claude answers instead, and the free AI takes over whenever Claude can't, such as when your plan's limit is reached. [How to connect it](#chat-with-claude)
 
 **It remembers you**
-- Tell docsource's chat, or an AI app you connected, how you like things, what you're working on or what changed, and every one of them knows it next time. **⋯ → Memory** shows all of it
+- Say in Think, or in an AI app you connected, how you like things, what you're working on or what changed, and every one of them knows it next time. **⋯ → Memory** shows all of it
 - It keeps a short summary of you: what's always true, what's going on now, and what it worked out from separate things you said, each with its reasons. New lines wait there until you keep them. You can change or forget anything
-- AI apps decide for themselves when to save something. To be sure of it, open **⋯ → Agents and sources → Remembering by itself**: Claude Code can send every message you type, and the extension can do the same on claude.ai and chatgpt.com. Only your own words are kept, never the answers
+- AI apps decide for themselves when to save something. To be sure of it, open **⋯ → Connected apps → Remember what I say in other apps**: Claude Code can send every message you type, and the extension can do the same on claude.ai and chatgpt.com. Only your own words are kept, never the answers
 
 **With Claude or another AI app**
 - Let it search your library, save things for you and share one memory of you with your other AI apps. In the app, add your site's address with `/mcp` at the end, such as `https://docsource.pages.dev/mcp`, as a custom connector. Then sign in and choose whether it may make changes. It can never delete anything for good
@@ -112,7 +114,7 @@ Without this, new things can take a few hours to arrive: GitHub is meant to look
 4. Click the extension. Put in your Instagram username, and your site's address if it's different, then press **All X bookmarks** and **All Instagram saves** to bring in what you have
 
 ### 8. Notion, Google Drive and Claude (if you want them)
-On your site, open **⋯ → Agents and sources**. Each one has its steps there
+On your site, open **⋯ → Connected apps**. Each one has its steps there
 
 ### 9. Rules and plans (if you want them)
 It works as it is. With a GPU as well, the AI watches the saves whose caption doesn't say it all there, a batch at a time, and does your rules, which leaves the free daily AI for search and chat. Make a [Modal](https://modal.com) account (it gives $30 of computing a month for free), add its token to GitHub's secrets as `MODAL_TOKEN_ID` and `MODAL_TOKEN_SECRET`, then run **Actions → AI for planning and rules (Modal)**. It also makes the hourly sync really start every hour, which GitHub alone often doesn't. Set a budget under Modal's billing settings, so it stops at the free credits instead of charging you
@@ -120,7 +122,7 @@ It works as it is. With a GPU as well, the AI watches the saves whose caption do
 ### Chat with Claude
 The chat works without this, on docsource's own free AI. With this, Claude answers first, and the free AI steps in when Claude can't. It runs Claude Code, Anthropic's own program, on your Modal account and signed in as you. You need a Claude plan (Pro or above) and the Modal account from step 9
 1. On GitHub, run **Actions → Chat with Claude (Modal)**
-2. On your site, open **⋯ → Agents and sources → Chat with Claude** and follow the steps there
+2. On your site, open **⋯ → Connected apps → Think, with Claude** and follow the steps there
 
 Your token stays in your own Modal account, and is for your own use: don't put someone else's in, or share your copy's password so others can chat on your plan. The chat uses the same limits as Claude itself. The small machine it runs on stops 5 minutes after your last message
 
@@ -139,7 +141,7 @@ On docsource.pages.dev, people who aren't signed in see a page about docsource, 
 
 **What they do first.** docsource opens for them once they've connected a Cloudflare account of their own. After signing in they get a page that takes them through it: make a free account, switch on storage (Cloudflare asks for a payment card, and the first 10 GB are free), make a token and paste it. Setting up takes about 5 minutes. Their library, search and AI are in that account, on its free plan, and nothing they save is ever kept in yours. They can't see your library, and the site doesn't show you theirs
 
-**Modal, if they like.** From the same page, later under **⋯ → Your own accounts**, they can connect their own [Modal](https://modal.com), so the AI watches their saves and does their rules on their own GPU credits. Until they do, their rules wait and everything else works: nothing of theirs ever runs on your Modal. Your GitHub does the syncing, for each person apart, so nobody's sync waits for anyone else's
+**Modal, if they like.** From the same page, later under **⋯ → Your accounts**, they can connect their own [Modal](https://modal.com), so the AI watches their saves and does their rules on their own GPU credits. Until they do, their rules wait and everything else works: nothing of theirs ever runs on your Modal. Your GitHub does the syncing, for each person apart, so nobody's sync waits for anyone else's
 
 docsource keeps the tokens they paste in your storage. They open only what docsource needs in their account, but whoever can open your Cloudflare account could use them, so let in people who trust you. They can cancel a token at Cloudflare or Modal at any time
 
@@ -155,7 +157,7 @@ Someone you remove can't get in any more. Their library is still in their own ac
 | "Today's free answers are used up" | The free AI is shared between the chat and sorting what you save, and starts again each day at midnight UTC (5:30 in the morning in India). Search still works |
 | "Waiting for AI" for a long time | The free AI allowance for the day is used up. It carries on tomorrow |
 | Nothing has synced for days | On GitHub, open the **Actions** tab. If it says the workflow is paused, switch it on again |
-| Edits in Notion stopped arriving | The Notion token has expired. Make a new one and replace the `NOTION_TOKEN` secret, or, if someone let you in, change it in **⋯ → Agents and sources** |
+| Edits in Notion stopped arriving | The Notion token has expired. Make a new one and replace the `NOTION_TOKEN` secret, or, if someone let you in, change it in **⋯ → Connected apps** |
 | Google signs someone in, but docsource says they aren't on the list | Add the exact address they chose at Google, in **⋯ → People** |
 | A new version of the extension is out | Download the ZIP again, replace the folder, and press the reload arrow on its card in `chrome://extensions` |
 

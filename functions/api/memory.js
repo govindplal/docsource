@@ -15,7 +15,7 @@ const json = (data, status = 200) => Response.json(data, { status, headers: { "c
 const tried = async (does) => {
   try { return json((await does()) || { ok: true }); } catch (e) {
     const why = String(e?.message || e).slice(0, 200);
-    return json({ error: usedUp(why) ? "The free AI is used up for today, so it thinks about this tomorrow" : why }, 400);
+    return json({ error: usedUp(why) ? "That's all the free thinking for today, so this one waits until tomorrow" : why }, 400);
   }
 };
 

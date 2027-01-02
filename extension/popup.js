@@ -40,7 +40,7 @@ $("page").onclick = async () => {
   $("page-msg").textContent = "Saving…";
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   const r = await ask({ type: "save-page", tab: { id: tab.id, url: tab.url, title: tab.title } });
-  $("page-msg").textContent = r?.error || "Saved. The AI reads it now, and it's in your library in a few minutes";
+  $("page-msg").textContent = r?.error || "Saved. It's in your library in a few minutes";
   $("page").disabled = !r?.error;
 };
 // Chrome only asks while you're pressing something, so it's asked here and not in the background

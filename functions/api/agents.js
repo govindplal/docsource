@@ -1,4 +1,4 @@
-// The "Agents and sources" panel: what's connected to docsource, and where documents come from.
+// The "Connected apps" panel: what's connected to docsource, and where documents come from.
 //   GET    connections, and how Notion and Drive are doing
 //   POST   { name, scopes }  makes a token, shown once
 //   POST   { revoke: id }    disconnects one

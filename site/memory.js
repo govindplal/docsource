@@ -16,7 +16,7 @@ export function makeMemory({ $, esc, state, getJSON, postJSON, toast, trouble, s
     try { const r = await postJSON("/api/memory", body); await load(); return r; } catch (e) { trouble(failed, e); return null; }
   }
 
-  const from = (m) => [day(m.at / 1000), m.by === "you" ? "you" : m.by === "chat" ? "said in the chat" : `through ${esc(m.by)}`, m.project && esc(m.project),
+  const from = (m) => [day(m.at / 1000), m.by === "you" ? "you" : m.by === "chat" ? "said in Think" : `through ${esc(m.by)}`, m.project && esc(m.project),
     m.until && `${m.until > Date.now() ? "until" : "over since"} ${day(m.until / 1000)}`].filter(Boolean).join(", ");
   const why = (l) => `<details><summary>Why</summary><ul class="because">${l.because.map((m) => `<li>${esc(m.text)} <span>${from(m)}</span></li>`).join("")}</ul></details>`;
   const lines = (title, note, list, more) => (list.length ? `<section><h3>${title}</h3>${note ? `<p>${note}</p>` : ""}<ol class="rules lines">${list.map((l) => `<li><p class="t">${esc(l.text)}</p>${more(l)}</li>`).join("")}</ol></section>` : "");
@@ -29,13 +29,13 @@ export function makeMemory({ $, esc, state, getJSON, postJSON, toast, trouble, s
   function html() {
     if (!data) return bones(8);
     const known = data.always.length + data.now.length + data.worked_out.length;
-    return `<p>${data.total ? "What docsource and the agents you connect know about you. They all start with the summary, and look up the rest when they need it" : "Nothing yet. Tell it something below, or just talk: what you say about yourself in the chat, or to an agent you connected, is remembered"}</p>
+    return `<p>${data.total ? "What docsource and the apps you connected know about you. They all start with the summary, and look up the rest when they need it" : "Nothing yet. Write something below, or just think out loud: what you say about yourself here, or in an app you connected, is remembered"}</p>
       ${data.waiting.length ? `<section class="waiting"><div class="rule-top"><h3>Waiting for you</h3>${data.waiting.length > 1 ? `<button class="btn small primary" type="button" data-memory-keep="">Keep all ${data.waiting.length}</button>` : ""}</div>
         <p>These join the summary when you keep them</p>
         <ol class="rules lines">${data.waiting.map((l) => `<li><p class="t">${esc(l.text)}</p>${l.part === "worked_out" ? '<p class="d">Worked out, nobody said it</p>' : ""}${why(l)}<div class="row"><button class="btn small" type="button" data-memory-keep="${l.id}">Keep</button><button class="btn small" type="button" data-memory-wrong="${l.id}">Not right</button></div></li>`).join("")}</ol></section>` : ""}
       ${lines("Always true", "", data.always, (l) => `${why(l)}<button class="linkish" type="button" data-memory-wrong="${l.id}">Not right</button>`)}
       ${lines("Right now", "The latest, until it changes or its day passes", data.now, (m) => `<p class="d">${from(m)}</p>`)}
-      ${lines("Worked out about you", "From separate things you said. Agents are told these are guesses", data.worked_out, (l) => `${why(l)}<button class="linkish" type="button" data-memory-wrong="${l.id}">Not right</button>`)}
+      ${lines("Worked out about you", "From separate things you said. Other apps are told these are guesses", data.worked_out, (l) => `${why(l)}<button class="linkish" type="button" data-memory-wrong="${l.id}">Not right</button>`)}
       <section><h3>Everything it remembers${data.total ? ` <span class="n">${data.total.toLocaleString()}</span>` : ""}</h3>
         <form id="memory-add"><textarea name="text" rows="2" placeholder="I prefer… I'm working on… One thing a line" aria-label="Tell it something"></textarea><button class="btn small">Remember</button></form>
         ${data.unseen ? `<p class="mem-new">${data.unseen.toLocaleString()} new ${data.unseen === 1 ? "thing" : "things"} to think over. It does that within the hour <button class="linkish" type="button" data-memory-think${busy ? " disabled" : ""}>${busy ? "Thinking…" : "Do it now"}</button></p>` : ""}

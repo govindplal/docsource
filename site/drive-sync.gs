@@ -5,7 +5,7 @@
  * What it sends: Google Docs, Sheets and Slides, PDFs, Word, PowerPoint, Excel, EPUB, Markdown, text and
  * CSV files in that folder and the folders inside it. Nothing outside it is sent.
  *
- * Set up, once: copy this from docsource (⋯ menu, Agents and sources, Google Drive), which fills in the token
+ * Set up, once: copy this from docsource (⋯ menu, Connected apps, Google Drive), which fills in the token
  * below. Paste it at script.google.com, run the function `start` and allow it. It then runs every hour.
  *
  * To stop: run `stop`. A file you delete, or take out of the folder, stays in docsource until you bin it there.
@@ -97,7 +97,7 @@ function send(file) {
 
 function ask(method, payload) {
   const token = TOKEN || PropertiesService.getScriptProperties().getProperty("TOKEN");
-  if (!token) throw new Error("Copy the script again from docsource (Agents and sources, Google Drive): it comes with its token");
+  if (!token) throw new Error("Copy the script again from docsource (Connected apps, Google Drive): it comes with its token");
   const res = UrlFetchApp.fetch(`${SITE}/api/ingest`, { method, headers: { Authorization: `Bearer ${token}` }, muteHttpExceptions: true, ...(payload ? { payload } : {}) });
   if (res.getResponseCode() !== 200) throw new Error(`docsource said ${res.getResponseCode()}: ${res.getContentText().slice(0, 200)}`);
   return res;

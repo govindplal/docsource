@@ -91,7 +91,7 @@ They connect their Cloudflare account, and later their Modal if they like, on `/
 - **They keep using this site.** The gate passes what they ask on to their Worker, with a key only the two know, and it answers nobody else. So their requests, files, search and AI all count on their own free plan. Signing in and agents' connections stay here
 - **Their sync** still runs on this repo's GitHub, but works in their account from start to end (`become` in `pipeline/own.py`)
 - **Their clock** is in their Worker (`lib/clock.js`): every 10 minutes it thinks over what it was told, and once an hour it asks for their sync
-- **Their rules** need a GPU, so they wait until they connect their own Modal, and the site says so. "Tell the AI" uses their own Workers AI until then
+- **Their rules** need a GPU, so they wait until they connect their own Modal, and the site says so. "Do something with it" uses their own Workers AI until then
 - **When the code changes**, the same job gives everyone's Worker the new one
 - **If they leave** (`leave` in `lib/cloud.js`), their files go first, through `functions/api/erase.js`, which answers only inside someone's own Worker. Then the Worker, database, search index and bucket, and last what this site knows about them
 - **If something goes wrong**, they read why on the site. The log on GitHub is public, so it only has their id
@@ -113,6 +113,8 @@ The library is one file, newest first, and it's big. `library()` in `site/app.js
 
 `lib/doing.js`, shown by `site/doing.js`. Once a day, just after midnight UTC when the free AI starts afresh, the same clock that thinks over the memory also takes these steps, one per call to stay inside the free plan's CPU time
 
+It's most of Home. The rest of Home is what you saved last and four saves you never opened, different ones each day: D1's `opened` table has every save you opened for a few seconds. **Archive** is a folder by that name (`data/groups.json`), which Home, the Library and these suggestions leave out and search doesn't
+
 1. **The guess.** The AI gets the signs of the last weeks: memories, questions and opened saves, messages to Claude Code by folder, edited documents, and commits in your public repositories (`pipeline/code.py`, by repository, because commits an agent makes carry its name). Saves are there too, but the code drops a guess that rests on them alone, or on fewer than two signs
 2. **Said and done.** What you said you'd do is added from your memories. It's closed only by a later sign, never by the words that promised it, and the sign is kept as the proof
 3. **The picks**, for each thing it found: six searches of a few words each, because a sentence matches nothing, then the AI chooses up to three saves, or none. One you opened isn't picked again, and one shown on three days without being opened gives up its place
@@ -132,7 +134,7 @@ Everything done to a post, by you, a rule or an agent, goes through `lib/actions
 
 Then it stops, after 50 minutes at most, and what's left waits for the next hour. What it couldn't read isn't tried again (`data/watch.json`). Results join the library at the next sync. When the question it's asked changes (`PROMPT_VERSION` in `pipeline/sorting.py`), every older post goes through it once more: its caption first, then the rest if that isn't enough. Actions → **AI for planning and rules (Modal)** deploys it, by itself whenever that code changes, and its "Try it" does what waits at once
 
-"Tell the AI" (`functions/api/instruct.js`) is planned by Gemma 4 on Workers AI, about 40 neurons a time. When part of what you said has nothing in the plan, it's asked again
+"Do something with it" (`functions/api/instruct.js`) is planned by Gemma 4 on Workers AI, about 40 neurons a time. When part of what you said has nothing in the plan, it's asked again
 
 ## Connections
 

@@ -2,10 +2,10 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
   <meta name="robots" content="noindex, nofollow">
-  <meta name="theme-color" content="#E8EBEE" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#1D2024" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#F1F3F6" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0B0D12" media="(prefers-color-scheme: dark)">
   <title>docsource</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23191C21'/%3E%3Cpath d='M7 21c5 2 12 2 18-2' stroke='%23FF7468' stroke-width='3' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
   <link rel="manifest" href="/manifest.webmanifest">
@@ -13,65 +13,72 @@
   <script>try{var t=localStorage.getItem("theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}</script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=Source+Serif+4:ital,opsz,wght@0,8..60,400..600;1,8..60,400&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&display=swap">
   <link rel="stylesheet" href="/style.css">
 </head>
 <body>
+  <div id="glow" aria-hidden="true"></div>
   <header class="top">
-    <div class="bar">
-      <a class="wordmark" href="/" aria-label="docsource, all saved posts">docsource</a>
+    <a class="wordmark" href="/" aria-label="docsource, home">docsource</a>
+    <nav class="bar" aria-label="Main">
       <label class="search">
-        <span class="sr">Search saved posts</span>
-        <input id="q" type="search" placeholder="Search, or ask a question" autocomplete="off" enterkeyhint="search" aria-keyshortcuts="/">
+        <svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M8 3a5 5 0 1 0 0 10A5 5 0 0 0 8 3zM11.8 11.8L15 15"/></svg>
+        <span class="sr">Search what you saved</span>
+        <input id="q" type="search" placeholder="Search" autocomplete="off" enterkeyhint="search" aria-keyshortcuts="/">
       </label>
-      <button class="btn chat-open" type="button" aria-keyshortcuts="c" title="Chat (C)" hidden>Chat</button>
-      <button id="add-open" class="btn primary" type="button">Add</button>
-      <button class="icon-btn plain theme" type="button" aria-label="Light or dark"></button>
-      <button id="more-open" class="icon-btn plain" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More: what was done, rules, sign out"><svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="3.5" cy="9" r="1.6"/><circle cx="9" cy="9" r="1.6"/><circle cx="14.5" cy="9" r="1.6"/></svg></button>
-    </div>
-    <nav class="filters" aria-label="Filter saved posts">
-      <div class="group" role="group" aria-label="Source">
-        <button class="chip" data-f="src" data-v="all" aria-pressed="true">All</button>
-        <button class="chip" data-f="src" data-v="x" aria-pressed="false">X</button>
-        <button class="chip" data-f="src" data-v="ig" aria-pressed="false">Instagram</button>
-        <button class="chip" data-f="src" data-v="wb" aria-pressed="false">Web</button>
-        <button class="chip" data-f="src" data-v="docs" aria-pressed="false">Documents</button>
+      <div class="tabs">
+        <a href="/" data-at="home"><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M3 8.3L9 3.4l6 4.9V15H3z"/></svg>Home</a>
+        <a href="/?at=library" data-at="library"><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M3 3h5v5H3zM10 3h5v5h-5zM3 10h5v5H3zM10 10h5v5h-5z"/></svg>Library</a>
+        <button class="chat-open" type="button" aria-keyshortcuts="c" hidden><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M3 4h12v8H8.6L5.5 14.6V12H3z"/></svg>Think</button>
       </div>
-      <div class="group picks" role="group" aria-label="What to show">
-        <button id="view" class="pick" type="button" aria-haspopup="menu" aria-expanded="false" data-name="Where" hidden><span>Library</span></button>
-        <button id="type" class="pick" type="button" aria-haspopup="menu" aria-expanded="false" data-name="Kind"><span>All kinds</span></button>
-        <button id="cat" class="pick" type="button" aria-haspopup="menu" aria-expanded="false" data-name="Category" hidden><span>All categories</span></button>
-        <button id="tag" class="pick" type="button" aria-haspopup="menu" aria-expanded="false" data-name="Tag" hidden><span>All tags</span></button>
-      </div>
-      <button id="filter" class="pick" type="button" aria-haspopup="menu" aria-expanded="false"><span>Filter</span></button>
-      <p id="status" class="status" aria-live="polite"></p>
     </nav>
+    <div class="tools">
+      <button id="add-open" class="btn primary" type="button" aria-label="Add"><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M9 3.5v11M3.5 9h11"/></svg><span>Add</span></button>
+      <button class="icon-btn plain theme" type="button" aria-label="Light or dark"></button>
+      <button id="more-open" class="icon-btn plain" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Menu"><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M4 9h.01M9 9h.01M14 9h.01"/></svg></button>
+    </div>
   </header>
 
   <main>
-    <h1 class="sr">Your library</h1>
-    <section id="notice" class="notice" aria-live="polite" hidden></section>
-    <section id="doing" class="notice doing" aria-label="What you're working on" hidden></section>
-    <button id="ask" class="ask" type="button" hidden><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M3 4h12v8H8.6L5.5 14.6V12H3z"/></svg><span>Ask <b></b></span><kbd>Enter</kbd></button>
-    <p id="count" class="count"></p>
-    <div id="bulk" class="bulk" hidden>
-      <button id="bulk-move" class="pick boxed" type="button" aria-haspopup="menu" aria-expanded="false"><span>Move these to</span></button>
-      <button id="bulk-restore" class="btn" type="button">Restore these</button>
-      <button id="bulk-delete" class="linkish danger" type="button">Delete these for good</button>
-      <button id="bulk-drop-list" class="linkish danger" type="button">Delete this list</button>
-    </div>
-    <div id="grid"></div>
-    <div id="more" class="more" aria-hidden="true"></div>
+    <h1 class="sr" id="page-name">Home</h1>
+    <section id="home" hidden>
+      <div id="doing"></div>
+      <div id="notice" class="notice" aria-live="polite" hidden></div>
+      <div id="strips"></div>
+    </section>
+    <section id="library" hidden>
+      <div class="filters" role="group" aria-label="Filter">
+        <div id="topics" class="group"></div>
+        <div class="group picks">
+          <button id="cat" class="pick" type="button" aria-haspopup="menu" aria-expanded="false" data-name="Topic"><span>Topics</span></button>
+          <button id="src" class="pick" type="button" aria-haspopup="menu" aria-expanded="false" data-name="Source"><span>Source</span></button>
+          <button id="type" class="pick" type="button" aria-haspopup="menu" aria-expanded="false" data-name="Type"><span>Type</span></button>
+          <button id="tag" class="pick" type="button" aria-haspopup="menu" aria-expanded="false" data-name="Tag" hidden><span>Tag</span></button>
+          <button id="view" class="pick" type="button" aria-haspopup="menu" aria-expanded="false" data-name="Folder"><span>Folders</span></button>
+        </div>
+        <button id="filter" class="pick" type="button" aria-haspopup="menu" aria-expanded="false"><span>Filter</span></button>
+        <button id="select" class="pill" type="button" aria-keyshortcuts="s">Select</button>
+        <div id="sizes" class="sizes" role="group" aria-label="Picture size"><button type="button" data-size="s">Small</button><button type="button" data-size="m">Medium</button><button type="button" data-size="l">Large</button></div>
+      </div>
+      <button id="ask" class="ask" type="button" hidden><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M3 4h12v8H8.6L5.5 14.6V12H3z"/></svg><span>Think it through: <b></b></span><kbd>Enter</kbd></button>
+      <p id="count" class="count"></p>
+      <div id="bulk" class="bulk" hidden>
+        <button id="bulk-move" class="pick" type="button" aria-haspopup="menu" aria-expanded="false"><span>Move these to</span></button>
+        <button id="bulk-restore" class="btn" type="button">Restore these</button>
+        <button id="bulk-delete" class="linkish danger" type="button">Delete these forever</button>
+        <button id="bulk-drop-list" class="linkish danger" type="button">Delete this list</button>
+      </div>
+      <div id="grid"></div>
+      <div id="more" class="more" aria-hidden="true"></div>
+      <div id="picked" class="picked" role="toolbar" aria-label="What to do with the selected ones" hidden></div>
+    </section>
     <section id="empty" class="empty" hidden></section>
-    <div id="picked" class="picked" role="toolbar" aria-label="What to do with the ones you picked" hidden></div>
   </main>
 
-  <button class="chat-open under-thumb" type="button" aria-label="Chat" hidden><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M3 4h12v8H8.6L5.5 14.6V12H3z"/></svg></button>
-
-  <dialog id="chat" class="chat" aria-label="Chat">
+  <dialog id="chat" class="chat" aria-label="Think">
     <header>
-      <button class="pick" id="chat-pick" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Your chats"><span id="chat-title">New chat</span><svg viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4"/></svg></button>
-      <button class="icon-btn plain" id="chat-new" type="button" aria-label="New chat" title="New chat"><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M9 3.5v11M3.5 9h11"/></svg></button>
+      <button class="pick" id="chat-pick" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Earlier thoughts"><span id="chat-title">New</span><svg viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4"/></svg></button>
+      <button class="icon-btn plain" id="chat-new" type="button" aria-label="New" title="New"><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M9 3.5v11M3.5 9h11"/></svg></button>
       <button class="icon-btn plain" id="chat-close" type="button" aria-label="Close" title="Close (Esc)"><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M4.5 4.5l9 9M13.5 4.5l-9 9"/></svg></button>
     </header>
     <div class="chat-log" id="chat-log" role="log" aria-live="off" tabindex="0" aria-label="What was said"></div>
@@ -80,7 +87,7 @@
       <div class="chat-on" id="chat-about" hidden></div>
       <div class="chat-box">
         <label class="sr" for="chat-message">Your message</label>
-        <textarea id="chat-message" name="message" rows="1" maxlength="8000" placeholder="Ask about what you saved" autocomplete="off"></textarea>
+        <textarea id="chat-message" name="message" rows="1" maxlength="8000" placeholder="What's on your mind?" autocomplete="off"></textarea>
         <button id="chat-send" type="submit" aria-label="Send"></button>
       </div>
       <button class="pick" id="chat-with" type="button" aria-haspopup="menu" aria-expanded="false" aria-label="Who answers" hidden><span></span><svg viewBox="0 0 10 6" aria-hidden="true"><path d="M1 1l4 4 4-4"/></svg></button>
@@ -88,24 +95,21 @@
   </dialog>
 
   <dialog id="detail" class="detail" aria-label="Saved post">
-    <div class="detail-inner">
-      <div class="stage" id="stage"></div>
-      <div class="side">
-        <div class="detail-nav">
-          <button class="icon-btn plain" id="prev" type="button" aria-label="Previous" title="Previous (←)"><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M11 4L6 9l5 5"/></svg></button>
-          <span id="where" class="where"></span>
-          <button class="icon-btn plain" id="next" type="button" aria-label="Next" title="Next (→)"><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M7 4l5 5-5 5"/></svg></button>
-          <button class="icon-btn plain" id="close" type="button" aria-label="Close" title="Close (Esc)"><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M4.5 4.5l9 9M13.5 4.5l-9 9"/></svg></button>
-        </div>
-        <div class="detail-acts" id="acts" role="toolbar" aria-label="Do something with this"></div>
-        <div class="reader" id="reader" tabindex="-1"></div>
+    <div class="detail-inner" tabindex="-1">
+      <div class="detail-nav">
+        <button class="back" id="close" type="button" title="Back (Esc)"><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M11 4L6 9l5 5"/></svg><span></span></button>
+        <button class="icon-btn plain" id="prev" type="button" aria-label="Previous" title="Previous (←)"><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M11 4L6 9l5 5"/></svg></button>
+        <button class="icon-btn plain" id="next" type="button" aria-label="Next" title="Next (→)"><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M7 4l5 5-5 5"/></svg></button>
       </div>
+      <div class="stage" id="stage"></div>
+      <div class="reader" id="reader"></div>
+      <div class="detail-acts" id="acts" role="toolbar" aria-label="Do something with this"></div>
     </div>
   </dialog>
 
   <dialog id="panel" class="panel" aria-labelledby="panel-title">
     <div class="panel-inner">
-      <header><h2 id="panel-title"></h2><button class="icon-btn plain" id="panel-close" type="button" aria-label="Close">&#215;</button></header>
+      <header><h2 id="panel-title"></h2><button class="icon-btn plain" id="panel-close" type="button" aria-label="Close"><svg viewBox="0 0 18 18" class="line" aria-hidden="true"><path d="M4.5 4.5l9 9M13.5 4.5l-9 9"/></svg></button></header>
       <div class="panel-body" id="panel-body"></div>
     </div>
   </dialog>
@@ -121,12 +125,12 @@
 
   <dialog id="add" class="add" aria-labelledby="add-title">
     <form id="add-form" method="dialog">
-      <h2 id="add-title">Add to docsource</h2>
+      <h2 id="add-title">Add</h2>
       <label class="field">
-        <span>Paste links, or write a note</span>
+        <span>Paste a link, or write a note</span>
         <textarea name="links" rows="5" placeholder="https://…&#10;or a thought you want to keep"></textarea>
       </label>
-      <button id="add-photos" class="btn" type="button">Choose photos</button>
+      <button id="add-photos" class="btn" type="button">Upload photos</button>
       <label class="field drop">
         <span>Or choose files, or drop them anywhere on the page: PDF, Word, PowerPoint, Excel, EPUB, text and pictures up to 25 MB each, or your Instagram export</span>
         <input type="file" name="doc" multiple accept=".pdf,.docx,.pptx,.xlsx,.epub,.md,.txt,.csv,.html,.jpg,.jpeg,.png,.webp,.zip,.json,.jsonl">

@@ -20,6 +20,6 @@ export async function onRequestGet({ request, data: { env }, waitUntil }) {
   }
   waitUntil(startSync(env).catch(() => {}));
   const what = pages[0] ? new URL(pages[0].url).hostname.replace(/^www\./, "") : "The post";
-  return page(`<h1>Saved</h1><p>${esc(get("title") || what)}</p><p class="why">The AI reads it now, and it's in your library in a few minutes. You can go back</p>
+  return page(`<h1>Saved</h1><p>${esc(get("title") || what)}</p><p class="why">It's in your library in a few minutes. You can go back</p>
 <div class="row"><a class="btn go" href="/">Open docsource</a></div>`);
 }

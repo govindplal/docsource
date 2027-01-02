@@ -11,7 +11,7 @@ Runs while the GPU is on for the posts that wait to be watched, or when enough w
 
 Every candidate goes to the AI with the rule and the post it was learned from: "yes" gets the
 actions; "no" and "unsure" are left untouched. Posts not sorted yet wait. Each rule asks about each
-post once (data/rules_state.json, which only this code writes). What was done shows on the site.
+post once (data/rules_state.json, which only this code writes). Activity shows it on the site.
 """
 from __future__ import annotations
 

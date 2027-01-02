@@ -39,7 +39,7 @@ export async function onRequestPost({ request, data: { env } }) {
       // A rule the AI learned, done to a new post the sync found matching it
       case "apply": return json({ success: true, ...(await oneAtATime(env, () =>
         run(env, body.post, body.actions, `rule:${String(body.rule || "").slice(0, 40)}`))) });
-      // Posts the AI kept as text, for What was done: one line each, or one for many
+      // Posts the AI kept as text, for Activity: one line each, or one for many
       case "texts": {
         const events = (Array.isArray(body.events) ? body.events : []).slice(0, 20).map((e) => ({ by: "sync", post: String(e?.post || "").slice(0, 200),
           title: String(e?.title || "").slice(0, 120), did: String(e?.did || "").slice(0, 200), texts: Math.max(1, Number(e?.texts) || 1) }));

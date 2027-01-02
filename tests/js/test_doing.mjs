@@ -58,6 +58,7 @@ assert.match((await used(["read"])).working_on[0].saves_that_fit[0].link, /^http
 // A save you opened isn't picked again, and one shown on three days gives up its place
 const first = doing[0].saves[0].id;
 await post({ open: first });
+assert.deepEqual((await working(env, TODAY)).opened, [first]);
 for (const d of [0, 1, 2]) await sign(env, "saw", "ig:3", TODAY + d * DAY);
 // Planning it again isn't doing it, and a promise can't prove itself or be proved by something older
 await remember(env, [{ text: "Is still planning the launch", project: "bakery", at: "2027-01-05" }], "Claude");
@@ -80,13 +81,14 @@ assert.deepEqual(doing[0].saves, []); // nothing fits, and that's fine
 
 // Nothing fits: once more with other words, that come from what the library has, and then it stops for the day
 await env.DB.prepare("UPDATE posts SET card = json_set(card, '$.tags', json('[\"Bread\", \"photos\"]')) WHERE id = 'x:2'").run();
-answers = [{ doing: [{ what: "the bakery's website", because: [1, 2], searches: ["oven repair"], same_as: 1 }] }, { add: [], close: [] },
+await env.MEDIA.put("data/groups.json", JSON.stringify({ "x:4": "Archive" }));
+answers = [{ doing: [{ what: "the bakery's website", because: [1, 2], searches: ["first orders"], same_as: 1 }] }, { add: [], close: [] },
   { picks: [], searches: ["photos sell bread that people walk in for"] }, { picks: [{ n: 1, why: "What light does to a loaf" }], searches: [] }];
 assert.equal(await all(TODAY + 4 * DAY), 4);
 ({ doing } = await working(env, TODAY + 4 * DAY));
 assert.deepEqual(doing[0].saves, [{ id: "x:2", why: "What light does to a loaf" }]);
 assert.match(asked.at(-4), /TAGS\nbread, photos/);
-assert.match(asked.at(-2), /TRIED\noven repair\n\nTAGS\nbread, photos\n\nSAVES\nNone/);
+assert.match(asked.at(-2), /TRIED\nfirst orders\n\nTAGS\nbread, photos\n\nSAVES\nNone/); // the archived one isn't offered
 assert.ok(!asked.at(-1).includes("TAGS")); // no third go
 assert.equal(await all(TODAY + 4 * DAY + 3600e3), 0);
 

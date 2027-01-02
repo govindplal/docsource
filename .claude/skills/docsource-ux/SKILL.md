@@ -8,13 +8,19 @@ description: How docsource should feel to use. Read before changing anything in 
 docsource is where one person goes back to what they saved. The look is settled; the work is in how it feels.
 
 ## Keep the look
-- Cool grey table, white paper, ink, and one red: the grease pencil. Red means *picked, matched, connected or careful*, never decoration
-- The hand-drawn underline marks what's chosen. Archivo for the interface, Source Serif for reading
+- A cool ground, white tiles and Geist, the same as the landing page. Colour comes from what they saved: its pictures, the soft light of one behind Home, and a deep green, blue or rust card for a note, a file or a page without a picture
+- What's chosen is solid ink. Everything else you can press is a quiet pill. Red is only for what can't be undone and for what went wrong
 - Use the tokens in `site/style.css`. A new colour, font or shadow needs a reason
-- No trailing full stops in the interface. Plain words: say what it does for the person, not how it works
+- No trailing full stops in the interface
+
+## The words
+- Words people know from the apps they use every day: Archive, Delete, Bin, Unread, Folders, Related, See all, Dismiss, Undo. If someone would have to guess, it's the wrong word
+- Nothing on a button, tab or box says AI, ask or chat. Using docsource should feel like thinking something through: "What's on your mind?", "Think about this", "Think it through"
+- Never pretend either. Connected apps says plainly that Think is written by AI and by which one, the line under the box says who answers, and asked sincerely, it says it's an AI
+- No scores, progress bars or counts of what's left. Coming back to things is never homework
 
 ## The job
-1. Going through saves is the main task. From an open one, everything you'd do next is in reach whatever its length: list, tag, tell the AI, bin, next
+1. Going through saves is the main task. From an open one, everything you'd do next is in reach whatever its length: archive, list, tag, delete, next
 2. What a save *says* comes first, what you can change comes last or in **More**
 3. Four choices or fewer at a time. More than that goes in a menu, with the current choice shown on its button
 

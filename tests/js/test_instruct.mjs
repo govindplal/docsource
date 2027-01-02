@@ -18,7 +18,7 @@ assert.equal(seen.response_format.type, "json_object"); // fell back
 const bad = await onRequestPost({ request: req({ instruction: "", post: { id: "ig:abc" } }), data: { env } });
 assert.equal(bad.status, 400);
 const used = await (await onRequestPost({ request: req({ instruction: "x", post: { id: "ig:abc" } }), data: { env: { ...env, AI: { run: async () => { throw new Error("4006: daily free allocation") } } } } })).json();
-assert.match(used.error, /allowance/);
+assert.match(used.error, /free use is used up/);
 console.log("instruct tests passed:", r.summary);
 
 // The checklist format, with junk after the object, and a retry after an unreadable answer
@@ -52,5 +52,5 @@ console.log("cut-off answer read:", r3.summary);
   assert.deepEqual((await ask()).actions.map((a) => a.type), ["list", "tag", "bin"]);
   assert.equal(temps.length, 2);
   answers.fill("not json"); temps.length = 0;
-  assert.match((await ask()).error, /couldn't plan/);
+  assert.match((await ask()).error, /couldn't be planned/);
 }

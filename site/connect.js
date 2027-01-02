@@ -1,5 +1,5 @@
 // Your own Cloudflare account, which docsource needs before anything opens, and your own Modal, which it doesn't
-// (functions/api/cloud.js). Later this page is under ⋯ → Your own accounts.
+// (functions/api/cloud.js). Later this page is under ⋯ → Your accounts.
 
 import { bones, esc } from "./loading.js";
 
@@ -30,9 +30,9 @@ const change = (x, name, how) => (x.state === "problem" ? how() : `<details><sum
 function html({ cloudflare: cf, modal: md }) {
   if (cf.state === "leaving") return `<h1>Deleting your docsource</h1><p class="lede">It stopped before the end, so some of it is still in your Cloudflare account</p><button class="btn primary" type="button" data-leave>Delete the rest</button><p class="form-msg" role="status"></p>`;
   if (cf.state === "setting up" && !cf.live) return `<h1>Setting up your library</h1><p class="lede" role="status">It's being made in your own account, which takes about 5 minutes. You can close this and come back</p>${bones(2)}`;
-  if (!cf.live) return `<h1>Connect your Cloudflare account</h1><p class="lede">Your library lives in an account of your own, on its free plan: 10 GB of files, your own search and your own AI every day. docsource opens once it's connected</p>${wrong(cf)}${cloudflare()}`;
+  if (!cf.live) return `<h1>Connect your Cloudflare account</h1><p class="lede">Your library lives in an account of your own, on its free plan: 10 GB of files, and what it takes to search and sort it every day. docsource opens once it's connected</p>${wrong(cf)}${cloudflare()}`;
   const gpu = `<section><h2>Modal, if you like</h2>${md.state === "setting up" ? `<p role="status">Setting it up. The first time takes about 10 minutes, and you can use docsource meanwhile</p>${bones(2)}`
-    : `<p>${md.live ? "Connected. When a caption doesn't say it all, the AI watches the post on your own GPU credits, a batch at a time, and does your rules" : "With it, the AI watches the saves whose caption doesn't say it all on your own GPU credits, which leaves your free daily AI for search and chat. Rules, which sort new saves the way you showed the AI once, need it. Everything else works without it, and you can do this later, from the menu"}</p>
+    : `<p>${md.live ? "Connected. When a caption doesn't say it all, the video is watched on your own GPU credits, a batch at a time, and your rules are done" : "With it, videos whose caption doesn't say it all are watched on your own GPU credits, which leaves your free daily use for search and Think. Rules, which sort new saves the way you showed once, need it. Everything else works without it, and you can do this later, from the menu"}</p>
       ${wrong(md)}${md.live ? change(md, "Modal", modal) : `<details><summary>Connect Modal</summary>${modal()}</details>`}`}</section>`;
   const token = `<section>${wrong(cf)}${cf.state === "setting up" ? '<p role="status">Changing the Cloudflare token</p>' : change(cf, "Cloudflare", cloudflare)}</section>`;
   return `<h1>Your library is ready</h1><p class="lede">It's in your own Cloudflare account, on your own free plan</p>

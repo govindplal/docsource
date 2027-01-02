@@ -119,11 +119,11 @@ function closeCutOff(t) {
     else if (c === "{" || c === "[") stack.push(c === "{" ? "}" : "]");
     else if (c === "}" || c === "]") stack.pop();
   }
-  if (inString || !stack.length) throw new Error("the AI's answer wasn't readable");
+  if (inString || !stack.length) throw new Error("the plan came back garbled");
   try {
     return JSON.parse(t.trimEnd().replace(/,$/, "") + stack.reverse().join(""));
   } catch {
-    throw new Error("the AI's answer wasn't readable");
+    throw new Error("the plan came back garbled");
   }
 }
 
@@ -149,7 +149,7 @@ function answer(plan) {
 }
 
 const failed = (message) => json({
-  error: /neuron|4006|allocation/i.test(message) ? "The AI's free allowance for today is used up, try again tomorrow" : `The AI couldn't plan that (${message.slice(0, 160)})`,
+  error: /neuron|4006|allocation/i.test(message) ? "Today's free use is used up, try again tomorrow" : `That couldn't be planned (${message.slice(0, 160)})`,
 }, 502);
 
 export async function onRequestPost({ request, data: { env } }) {
