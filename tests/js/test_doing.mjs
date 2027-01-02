@@ -78,6 +78,18 @@ assert.equal(said[0].state, "open");
 assert.ok(!asked.at(-1).includes("neighbours") && asked.at(-1).includes("by email"), asked.at(-1));
 assert.deepEqual(doing[0].saves, []); // nothing fits, and that's fine
 
+// Nothing fits: once more with other words, that come from what the library has, and then it stops for the day
+await env.DB.prepare("UPDATE posts SET card = json_set(card, '$.tags', json('[\"Bread\", \"photos\"]')) WHERE id = 'x:2'").run();
+answers = [{ doing: [{ what: "the bakery's website", because: [1, 2], searches: ["oven repair"], same_as: 1 }] }, { add: [], close: [] },
+  { picks: [], searches: ["photos sell bread that people walk in for"] }, { picks: [{ n: 1, why: "What light does to a loaf" }], searches: [] }];
+assert.equal(await all(TODAY + 4 * DAY), 4);
+({ doing } = await working(env, TODAY + 4 * DAY));
+assert.deepEqual(doing[0].saves, [{ id: "x:2", why: "What light does to a loaf" }]);
+assert.match(asked.at(-4), /TAGS\nbread, photos/);
+assert.match(asked.at(-2), /TRIED\noven repair\n\nTAGS\nbread, photos\n\nSAVES\nNone/);
+assert.ok(!asked.at(-1).includes("TAGS")); // no third go
+assert.equal(await all(TODAY + 4 * DAY + 3600e3), 0);
+
 // Done once a sign says so, with how it knows
 await remember(env, [{ text: "Put the bakery's website online", project: "bakery", at: "2027-01-08" }], "Claude");
 answers = [{ doing: [] }, { add: [], close: [{ open: 1, how: "done", by: 1 }] }];
