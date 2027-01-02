@@ -28,10 +28,10 @@ It takes a minute or two. The AI also picks a category and tags, and hides posts
 
 **Finding things**
 - Type what you remember, in your own words: "biriyani place in Kochi", "the video with the brown notebook". It searches what's written, said and shown. Pictures and videos in the bin, and in posts hidden as just for fun, are left out
-- In the **Library**, narrow it down by topic, source, type, tag or folder, or to what you haven't opened yet with **Unread**
+- In the **Library**, narrow it down by topic, source, type, tag or folder
 
 **Going through what you saved**
-- **Home** shows what fits what you're doing right now, what you saved last, and a few things you never opened, different ones each day
+- **Home** shows what fits what you're doing right now, and what you saved last
 - The **Library** is all of it as a wall of pictures, grouped by day. Everything older than the last four days you saved something is under **Earlier**
 - Open one, and everything you can do with it is one press away: archive it, add it to a list, tag it, or delete it and go on to the next. Changed your mind? Press **Undo**
 - **Archive** what you're done with. It leaves Home and the Library, and search still finds it

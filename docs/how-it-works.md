@@ -113,7 +113,7 @@ The library is one file, newest first, and it's big. `library()` in `site/app.js
 
 `lib/doing.js`, shown by `site/doing.js`. Once a day, just after midnight UTC when the free AI starts afresh, the same clock that thinks over the memory also takes these steps, one per call to stay inside the free plan's CPU time
 
-It's most of Home. The rest of Home is what you saved last and four saves you never opened, different ones each day: D1's `opened` table has every save you opened for a few seconds. **Archive** is a folder by that name (`data/groups.json`), which Home, the Library and these suggestions leave out and search doesn't
+It's most of Home. The rest of Home is what you saved last. **Archive** is a folder by that name (`data/groups.json`), which Home, the Library and these suggestions leave out and search doesn't
 
 1. **The guess.** The AI gets the signs of the last weeks: memories, questions and opened saves, messages to Claude Code by folder, edited documents, and commits in your public repositories (`pipeline/code.py`, by repository, because commits an agent makes carry its name). Saves are there too, but the code drops a guess that rests on them alone, or on fewer than two signs
 2. **Said and done.** What you said you'd do is added from your memories. It's closed only by a later sign, never by the words that promised it, and the sign is kept as the proof

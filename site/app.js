@@ -12,8 +12,7 @@ const state = {
   items: [], partial: false, byId: new Map(), // partial: only the newest are here yet
   overrides: {}, keep: {}, notSaved: new Set(), status: {},
   at: "home", // Home, or the library
-  src: "all", type: "all", q: "", cat: "all", tag: "all", view: "library", unread: "", groups: {}, deleted: new Set(),
-  opened: new Set(), read: new Set(), // what you ever opened (site/doing.js), and that as it was when you chose Unread, so one you open now stays
+  src: "all", type: "all", q: "", cat: "all", tag: "all", view: "library", groups: {}, deleted: new Set(),
   tags: {}, // your tags: id → { add: [yours], hide: [the sorted ones you removed] }
   bin: {}, // posts waiting in the bin: id → { at, by }
   mediaGone: new Set(), // posts kept as text whose pictures and videos you deleted from the bin
@@ -208,7 +207,6 @@ function matches(it) {
     return !!state.onlyIds?.has(it.id) && !!place && (state.only.includes("include_hidden") || !["bin", "hidden"].includes(place));
   }
   if (!inView(it)) return false;
-  if (state.unread && state.read.has(it.id)) return false;
   if (state.cat !== "all" && categoryOf(it) !== (state.cat === "none" ? "" : state.cat)) return false;
   if (state.tag !== "all" && !hasTag(it, state.tag)) return false;
   if (state.src === "docs" ? !DOCS.includes(it.platform) : state.src !== "all" && it.platform !== state.src) return false;
@@ -638,7 +636,7 @@ function renderMenus() {
 
   const chip = (k, v, label, on) => `<button class="pill" type="button" data-chip="${k}" data-v="${esc(on ? LOOK[k] : v)}" aria-pressed="${on}">${esc(label)}${on ? icon(ICONS.x) : ""}</button>`;
   const was = document.activeElement?.dataset?.chip && document.activeElement.textContent;
-  $("#topics").innerHTML = inList ? "" : chip("unread", "1", "Unread", !!state.unread) + most.map((c) => chip("cat", c, c, state.cat === c)).join("");
+  $("#topics").innerHTML = inList ? "" : most.map((c) => chip("cat", c, c, state.cat === c)).join("");
   if (was) [...$("#topics").children].find((b) => b.textContent === was)?.focus({ preventScroll: true });
   // The rest is behind one button: source, type and tag, and on a phone all of them
   const on = behind().filter((k) => state[k] !== LOOK[k] && !(k === "cat" && chipped));
@@ -659,7 +657,7 @@ function openFilterMenu(b) {
 }
 
 // ---------- what you're looking at, in the address: a reload keeps it, and Back goes back ----------
-const LOOK = { q: "", src: "all", type: "all", view: "library", cat: "all", tag: "all", unread: "", only: "" };
+const LOOK = { q: "", src: "all", type: "all", view: "library", cat: "all", tag: "all", only: "" };
 const lookOf = (k) => (k === "q" ? state.qRaw || "" : state[k]);
 const filtered = () => Object.keys(LOOK).some((k) => k !== "view" && lookOf(k) !== LOOK[k]);
 
@@ -692,7 +690,6 @@ function readURL() {
 const noQuery = () => { $("#q").value = ""; if (state.qRaw || state.q) setQuery("", true); };
 // Look at something else in the library: a source, a topic, a folder…
 function look(change = {}) {
-  state.read = new Set(state.opened);
   go("library", { only: "", ...change });
 }
 function clearLook() {
@@ -916,7 +913,7 @@ function listUp() {
   } else if (state.view === "bin") count.textContent = n ? "Deleted saves stay here until you empty the bin" : "";
   else if (state.view === "bin:media") count.textContent = n ? "These saves are kept as text. Their photos and videos stay here until you delete them" : "";
   else if (state.view === "hidden") count.textContent = n ? "Left out of your library, mostly posts that were only for fun" : "";
-  else if (filtered() && !state.unread && n && !state.partial) count.textContent = some;
+  else if (filtered() && n && !state.partial) count.textContent = some;
   if (filtered() && (state.only || [...$("#topics").querySelectorAll('[aria-pressed="true"]')].length !== 1)) {
     const tools = document.createElement("span");
     tools.className = "count-tools";
@@ -958,7 +955,6 @@ function renderEmpty(total, n) {
      <p>Add photos, notes, files, links to posts and pages, or your Instagram export. They show up here in a few minutes, sorted for you</p>
      <button class="btn primary" type="button" data-open-add>Add something</button>`
     : state.q ? `<h2>No results</h2><p>Try fewer words, or say it another way</p>${clear}`
-    : state.unread && filtered() ? `<h2>You're all caught up</h2><p>You've opened everything here</p>${clear}`
     : state.view === ARCHIVE && !total ? "<h2>Nothing archived yet</h2><p>Archive what you're done with. It leaves Home and the library, and search still finds it</p>"
     : `<h2>Nothing here</h2><p>${total ? "No saves fit all of these filters" : "What you put here shows up here"}</p>${total ? clear : ""}`;
 }
@@ -974,20 +970,12 @@ function tileFor(x) {
 function renderHome() {
   if (state.at !== "home" || !state.items.length) return;
   doing.home();
-  const here = state.items.filter((it) => placeOf(it) === "library" && displayOf(it) !== "gone"), fresh = here.slice(0, 4);
-  // Four you never opened, different ones each day
-  const today = Math.floor(dayStart() / 86400), order = (id) => [...id].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16777619) >>> 0, today);
-  const old = !doing.known() || state.partial ? [] : here.slice(4).filter((it) => !state.opened.has(it.id)).map((it) => [order(it.id), it]).sort((a, b) => a[0] - b[0]).slice(0, 4).map(([, it]) => it);
-  const rows = [["Recently saved", fresh, ""], ["You haven't opened these yet", old, "1"]].filter(([, its]) => its.length);
-  const el = $("#strips"), now = JSON.stringify(rows.map(([name, its]) => [name, its.map((it) => [it.id, displayOf(it), titleOf(it)])]));
+  const fresh = state.items.filter((it) => placeOf(it) === "library" && displayOf(it) !== "gone").slice(0, 4);
+  const el = $("#strips"), now = JSON.stringify(fresh.map((it) => [it.id, displayOf(it), titleOf(it)]));
   if (el.dataset.was === now) return; // drawn again only when it changed
   el.dataset.was = now;
-  el.replaceChildren(...rows.map(([name, its, see]) => {
-    const row = document.createElement("section");
-    row.innerHTML = `<div class="sect"><h2>${name}</h2><button class="linkish" type="button" data-see="${see}">See all</button></div><div class="fresh"></div>`;
-    row.lastChild.append(...its.map((it) => buildTile(it)));
-    return row;
-  }));
+  el.innerHTML = fresh.length ? '<div class="sect"><h2>Recently saved</h2><button class="linkish" type="button" data-see>See all</button></div><div class="fresh"></div>' : "";
+  el.querySelector(".fresh")?.append(...fresh.map((it) => buildTile(it)));
 }
 
 const nearEnd = new IntersectionObserver((entries) => {
@@ -1609,7 +1597,7 @@ function openFromHash() {
   state.openEntry = null;
   // Staying with a save for a moment says what you're on (lib/doing.js). Passing it by with the arrows doesn't
   clearTimeout(openedTimer);
-  openedTimer = setTimeout(() => { if (state.openId === id) { state.opened.add(id); postJSON("/api/doing", { open: id }).catch(() => {}); } }, 4000);
+  openedTimer = setTimeout(() => { if (state.openId === id) postJSON("/api/doing", { open: id }).catch(() => {}); }, 4000);
   renderDetail(it);
   showDetail();
 }
@@ -2406,10 +2394,7 @@ const chat = makeChat({ $, esc, md, state, media, titleOf, icon, openMenu, sure,
 
 const memory = makeMemory({ $, esc, state, getJSON, postJSON, toast, trouble, sure, day, changed: (n) => { state.memory = n; } });
 
-const doing = makeDoing({ $, esc, state, getJSON, postJSON, toast, trouble, titleOf, media, whoOf, pictureOf, kindOf, when, here: (it) => placeOf(it) === "library", drawn: () => {
-  if (state.unread && !state.read.size) { state.read = new Set(state.opened); if (state.items.length) apply(); } // the address said Unread
-  renderHome();
-} });
+const doing = makeDoing({ $, esc, state, getJSON, postJSON, toast, trouble, titleOf, media, whoOf, pictureOf, kindOf, when, here: (it) => placeOf(it) === "library", drawn: () => renderHome() });
 const yours = makeYours({ $, esc, state, getJSON, postJSON, trouble, sure, titleOf, media });
 
 async function checkChat() {
@@ -2449,7 +2434,7 @@ document.addEventListener("click", (e) => {
   const size = e.target.closest("[data-size]:not(html)");
   if (size) return setSize(size.dataset.size);
   const all = e.target.closest("[data-see]");
-  if (all) { noQuery(); return look({ ...LOOK, unread: all.dataset.see }); }
+  if (all) { noQuery(); return look(LOOK); }
   if (e.target.closest("[data-reload]")) return location.reload();
   const picked = e.target.closest("[data-picked]");
   if (picked) return doPicked(picked);
@@ -2611,7 +2596,7 @@ window.addEventListener("hashchange", () => {
   } else state.depth = 0;
   openFromHash();
 });
-window.addEventListener("popstate", () => { if (state.items.length && readURL()) { state.read = new Set(state.opened); apply(); window.scrollTo(0, 0); } });
+window.addEventListener("popstate", () => { if (state.items.length && readURL()) { apply(); window.scrollTo(0, 0); } });
 history.scrollRestoration = "auto";
 
 let qTimer, searchTimer, searchSeq = 0;

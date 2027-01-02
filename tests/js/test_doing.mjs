@@ -58,7 +58,6 @@ assert.match((await used(["read"])).working_on[0].saves_that_fit[0].link, /^http
 // A save you opened isn't picked again, and one shown on three days gives up its place
 const first = doing[0].saves[0].id;
 await post({ open: first });
-assert.deepEqual((await working(env, TODAY)).opened, [first]);
 for (const d of [0, 1, 2]) await sign(env, "saw", "ig:3", TODAY + d * DAY);
 // Planning it again isn't doing it, and a promise can't prove itself or be proved by something older
 await remember(env, [{ text: "Is still planning the launch", project: "bakery", at: "2027-01-05" }], "Claude");

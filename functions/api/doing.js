@@ -1,6 +1,6 @@
 // What you're working on, the saves that fit it, and what you said you'd do (lib/doing.js). And the phone's Monday
 // note (lib/push.js).
-//   GET                         { doing, said, opened, key }        ?note=1  what the notification says
+//   GET                         { doing, said, key }        ?note=1  what the notification says
 //   POST { no: id }             you aren't working on that                { yes: id }  you are after all
 //   POST { open: id }           you opened a save                         { saw: [ids] }  the picks you were shown today
 //   POST { said: id, state }    open, done or dropped
@@ -13,7 +13,7 @@ const json = (data, status = 200) => Response.json(data, { status, headers: { "c
 
 export async function onRequestGet({ request, data: { env } }) {
   if (new URL(request.url).searchParams.has("note")) return json(await note(env));
-  if (!env.DB) return json({ doing: [], said: [], opened: [] });
+  if (!env.DB) return json({ doing: [], said: [] });
   const [all, key] = await Promise.all([working(env), keyFor(env)]);
   return json({ ...all, key });
 }

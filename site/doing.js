@@ -10,17 +10,15 @@ const stored = (k, v) => { try { if (v === undefined) return JSON.parse(localSto
 export const weekOf = (at = Date.now()) => { const d = new Date(at); return new Date(d.getFullYear(), d.getMonth(), d.getDate() - ((d.getDay() + 6) % 7)).getTime(); };
 
 export function makeDoing({ $, esc, state, getJSON, postJSON, toast, trouble, titleOf, media, whoOf, pictureOf, kindOf, when, here, drawn }) {
-  let data = null, failed = "", device = null; // device: whether this one gets notifications, null until known
+  let data = stored(KEPT), failed = "", device = null; // device: whether this one gets notifications, null until known
   let at = null, asked = false; // which of the things you're doing Home is about, and whether you asked why
-  const got = (d) => { data = d; for (const id of d?.opened || []) state.opened.add(id); };
-  got(stored(KEPT));
   const saved = (d) => d.saves.filter((s) => state.byId.has(s.id) && here(state.byId.get(s.id)));
   const shown = () => state.panel === "doing";
   const draw = () => { drawn(); if (shown()) $("#panel-body").innerHTML = html(); };
   const change = async (body, what) => { try { await postJSON("/api/doing", body); return true; } catch (e) { trouble(what, e); return false; } };
 
   async function load() {
-    try { got(await getJSON("/api/doing")); failed = ""; stored(KEPT, data); } catch (e) { failed = e.message; }
+    try { data = await getJSON("/api/doing"); failed = ""; stored(KEPT, data); } catch (e) { failed = e.message; }
     draw();
   }
 
@@ -140,5 +138,5 @@ export function makeDoing({ $, esc, state, getJSON, postJSON, toast, trouble, ti
     if (await change({ said, state: to }, "Couldn't change it")) { stored(KEPT, data); toast(to === "done" ? "Marked as done" : to === "dropped" ? "Dismissed" : "Not done after all", { undo: async () => { if (await change({ said, state: from.state }, "Couldn't put it back")) load(); } }); } else { data = was; draw(); }
   });
 
-  return { load, home, cards, known: () => !!data, html, open: async () => { load(); device = !!(await ringing().catch(() => null)); if (shown()) draw(); } };
+  return { load, home, cards, html, open: async () => { load(); device = !!(await ringing().catch(() => null)); if (shown()) draw(); } };
 }

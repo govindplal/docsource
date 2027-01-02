@@ -14,10 +14,10 @@ docsource is where one person goes back to what they saved. The look is settled;
 - No trailing full stops in the interface
 
 ## The words
-- Words people know from the apps they use every day: Archive, Delete, Bin, Unread, Folders, Related, See all, Dismiss, Undo. If someone would have to guess, it's the wrong word
+- Words people know from the apps they use every day: Archive, Delete, Bin, Folders, Related, See all, Dismiss, Undo. If someone would have to guess, it's the wrong word
 - Nothing on a button, tab or box says AI, ask or chat. Using docsource should feel like thinking something through: "What's on your mind?", "Think about this", "Think it through"
 - Never pretend either. Connected apps says plainly that Think is written by AI and by which one, the line under the box says who answers, and asked sincerely, it says it's an AI
-- No scores, progress bars or counts of what's left. Coming back to things is never homework
+- No scores, progress bars or counts of what's left. Coming back to things is never homework. Nothing is unread either: they often read it where they saved it
 
 ## The job
 1. Going through saves is the main task. From an open one, everything you'd do next is in reach whatever its length: archive, list, tag, delete, next
